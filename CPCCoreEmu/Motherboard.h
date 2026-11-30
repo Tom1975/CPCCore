@@ -10,7 +10,10 @@
 #include "DMA.h"
 #include "Bus.h"
 #include "IPlayback.h"
-#include "PrinterDefault.h"
+#include "PrinterPort.h"
+#include "IdlePrinter.h"
+#include "Dmp2000.h"
+#include "Digiblaster.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -66,7 +69,7 @@ public:
    virtual void SetConfigurationManager(IConfiguration * configuration_manager) {
       psg_.SetConfigurationManager(configuration_manager);//keyboardhandler_.SetConfigurationManager(configuration_manager);
    }
-   virtual void SetDirectories(IDirectories * dir) {default_printer_.SetDirectories(dir);}
+   virtual void SetDirectories(IDirectories * /*dir*/) {}
    void SetLog(ILog* log) { fdc_.SetLog(log); crtc_.SetLog(log); signals_.SetLog(log); ppi_.SetLog(log); }
    void SetNotifier(IFdcNotify* notifier) { fdc_.SetNotifier(notifier); tape_.SetNotifier(notifier); }
    
@@ -105,10 +108,18 @@ public:
    PPI8255* GetPPI() { return &ppi_; }
    CSig* GetSig() { return &signals_; }
    Z80* GetProc() { return &z80_; };
-   IPrinterPort* GetPrinter() { return printer_; };
+   // Printer connector, and the devices that can be plugged into it
+   PrinterPort* GetPrinterPort() { return &printer_port_; }
+   IdlePrinter* GetIdlePrinter() { return &idle_printer_; }
+   Dmp2000* GetDmp2000() { return &dmp2000_; }
+   Digiblaster* GetDigiblaster() { return &digiblaster_; }
    // Printer cable plugged or not : unplugged, nothing drives BUSY and the PPI reads it high
    // (port B bit 6, PPI8255::ComposePortB)
-   void ConnectPrinter(bool connected) { signals_.printer_port_ = connected ? printer_ : nullptr; }
+   void ConnectPrinter(bool connected)
+   {
+      printer_port_.Unplug();
+      if (connected) printer_port_.Plug(&idle_printer_);
+   }
    PlayCity* GetPlayCity() { return &play_city_; }
    MultifaceII* GetMultiface() { return &multiface2_; }
    // Expansion connector : plug / unplug cards between two run slices (hot plug allowed)
@@ -199,8 +210,10 @@ protected:
    FDC fdc_;
    MultifaceII multiface2_;
    
-   IPrinterPort* printer_;
-   PrinterDefault default_printer_;
+   PrinterPort printer_port_;
+   IdlePrinter idle_printer_;
+   Dmp2000 dmp2000_;
+   Digiblaster digiblaster_;
 
    DskTypeManager disk_type_manager_;
 

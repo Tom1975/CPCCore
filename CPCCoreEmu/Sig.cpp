@@ -225,10 +225,10 @@ void CSig::Out (unsigned short Addr_P, unsigned char Data_P, unsigned int t_stat
    // Printer port ?
    if (( address_ & 0x1000) == 0x0000)
    {
-      // Send this to printer port
+      // Printer latch (74LS273) : clocked by the OUT
       if ( printer_port_ != NULL )
       {
-         printer_port_->Out ( Data_P );
+         printer_port_->Write ( Data_P );
       }
 
    }

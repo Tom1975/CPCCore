@@ -5,7 +5,6 @@
 #include <chrono>
 #include <thread>
 
-#include "PrinterDefault.h"
 #include "MediaManager.h"
 #include "CRC.h"
 #include <stdio.h>

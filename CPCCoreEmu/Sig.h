@@ -4,7 +4,7 @@
 #include "PPI.h"
 #include "FDC.h"
 #include "ExpansionPort.h"
-#include "IPrinterPort.h"
+#include "PrinterPort.h"
 
 #define CPCCOREEMU_API 
 
@@ -104,7 +104,7 @@ public:
    bool int_is_raster_;
    bool int_is_gate_array_;
 
-   IPrinterPort* printer_port_;
+   PrinterPort* printer_port_;
    // Expansion connector
    ExpansionPort* expansion_port_;
    // Byte the cards put on the data bus during the last interrupt acknowledge (#FF : none)

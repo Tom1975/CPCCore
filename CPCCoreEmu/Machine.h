@@ -28,7 +28,7 @@
 #include "Tape.h"
 #include "IComponent.h"
 #include "ISound.h"
-#include "PrinterDefault.h"
+#include "PrinterPort.h"
 #include "IPlayback.h"
 #include "Snapshot.h"
 #include "DiskContainer.h"
@@ -256,7 +256,7 @@ public:
    // STOP button of the card (taken between two instructions, by HandleActions)
    void MultifaceStop (){multiface_stop_ = true;}
    // Data
-   IPrinterPort* GetPrinter () { return motherboard_.GetPrinter();};
+   PrinterPort* GetPrinterPort () { return motherboard_.GetPrinterPort();};
    Memory* GetMem () { return motherboard_.GetMem();};
    Asic* GetAsic() { return motherboard_.GetAsic(); }
 

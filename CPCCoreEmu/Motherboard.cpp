@@ -14,10 +14,13 @@ Motherboard::Motherboard(SoundMixer* sound_mixer, IKeyboardHandler* keyboard_han
    psg_(sound_mixer, keyboardhandler_),
    netlist_nmi_(&signals_.nmi_),
    play_city_(sound_mixer),
-   cursor_line_(&expansion_port_)
+   cursor_line_(&expansion_port_),
+   digiblaster_(sound_mixer)
 {
    breakpoint_index_ = 0;
    memset(breakpoint_list_, 0, sizeof(breakpoint_list_));
+   // A printer ready on the printer connector by default
+   printer_port_.Plug(&idle_printer_);
 
    /*auto line_4mhz = gate_array.Get4MhzLine();
    auto line_1mhz = gate_array.Get1MhzLine();
@@ -78,8 +81,8 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
    asic_.Init(&vga_, &crtc_, log);
 
    // Printer
-   printer_ = &default_printer_;
-   signals_.printer_port_ = printer_;
+   // Printer connector
+   signals_.printer_port_ = &printer_port_;
 
 
    // FDC ?
