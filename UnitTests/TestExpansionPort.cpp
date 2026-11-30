@@ -1,0 +1,298 @@
+#include "gtest/gtest.h"
+
+#include "TestUtils.h"
+#include "MachineState.h"
+#include "Motherboard.h"
+#include "ExpansionPort.h"
+#include "PlayCity.h"
+
+#include <vector>
+
+// The expansion connector (ExpansionPort) and the cards plugged into it (docs/PERIPHERALS.md in SugarboxV2).
+
+namespace
+{
+
+// A card that records what it sees on the connector
+class ProbeCard : public IExpansionDevice
+{
+public:
+   ProbeCard(unsigned short mask, unsigned short value, unsigned char answer)
+      : range_{ mask, value }, answer_(answer) {}
+
+   const char* Id() const override { return "probe"; }
+   const char* Name() const override { return "Probe"; }
+   int IoRanges(const IoRange** ranges) const override { *ranges = &range_; return 1; }
+   void PowerOn() override { ++power_on_; }
+   void Reset() override { ++reset_; }
+   void IoWrite(unsigned short address, unsigned char data) override { writes_.push_back((address << 8) | data); }
+   bool IoRead(unsigned short address, unsigned char& data) override
+   {
+      if ((address & range_.mask) != range_.value) return false;
+      data = answer_;
+      return true;
+   }
+   bool InterruptAcknowledge(unsigned char& vector) override
+   {
+      if (!int_) return false;
+      vector = answer_;
+      int_ = false;
+      port_->SetInt(this, false);
+      return true;
+   }
+   void RaiseInt() { int_ = true; port_->SetInt(this, true); }
+
+   IoRange range_;
+   unsigned char answer_;
+   bool int_ = false;
+   int power_on_ = 0;
+   int reset_ = 0;
+   std::vector<unsigned int> writes_;
+};
+
+EmulatorEngine* Boot6128(DirectoriesImp& dirImp, CDisplay& display, Log& log,
+                         SoundFactory& soundFactory, ConfigurationManager& conf_manager)
+{
+   EmulatorEngine* machine = new EmulatorEngine();
+   display.Init(false);
+   display.Show(false);
+   machine->SetDirectories(&dirImp);
+   machine->SetLog(&log);
+   machine->SetConfigurationManager(&conf_manager);
+   machine->Init(&display, &soundFactory);
+   machine->GetMem()->Initialisation();
+   machine->LoadConfiguration("6128", "./TestConf.ini");
+   machine->Reinit();
+   machine->SetFixedSpeed(true);
+   machine->SetSpeedLimit(EmulatorEngine::E_FULL);
+   for (int i = 0; i < 100; ++i)
+      machine->RunTimeSlice();
+   return machine;
+}
+
+void Poke(EmulatorEngine* machine, unsigned short address, const std::vector<unsigned char>& bytes)
+{
+   for (size_t i = 0; i < bytes.size(); ++i)
+      machine->GetMem()->Set(static_cast<unsigned short>(address + i), bytes[i]);
+}
+
+// IM 2 program : CTC channel 0 of the PlayCity in timer mode with its interrupt, vector #10, I = #80.
+// - #8010 -> #4100 : increments (#9000), EI, RETI ;
+// - #80FF / #8100 -> #4200 : EI, RET, for the Gate Array interrupts (the bus reads #FF when no card answers).
+void LoadCtcInterruptProgram(EmulatorEngine* machine)
+{
+   Poke(machine, 0x4000, {
+      0xF3,                   // DI
+      0xED, 0x5E,             // IM 2
+      0x3E, 0x80,             // LD A,#80
+      0xED, 0x47,             // LD I,A
+      0x01, 0x80, 0xF8,       // LD BC,#F880 : CTC channel 0
+      0x3E, 0x10,             // LD A,#10 : vector
+      0xED, 0x79,             // OUT (C),A
+      0x3E, 0x85,             // LD A,#85 : interrupt, timer, prescaler 16, time constant follows, control word
+      0xED, 0x79,             // OUT (C),A
+      0x3E, 0x20,             // LD A,#20 : time constant
+      0xED, 0x79,             // OUT (C),A
+      0xFB,                   // EI
+      0x18, 0xFE              // JR $
+   });
+   Poke(machine, 0x4100, { 0x21, 0x00, 0x90, 0x34, 0xFB, 0xED, 0x4D });   // LD HL,#9000 : INC (HL) : EI : RETI
+   Poke(machine, 0x4200, { 0xFB, 0xC9 });                               // EI : RET
+   Poke(machine, 0x8010, { 0x00, 0x41 });
+   Poke(machine, 0x80FF, { 0x00, 0x42 });
+   Poke(machine, 0x9000, { 0x00 });
+}
+
+// Runs the program from #4000 (the state save brings the Z80A to an instruction boundary first)
+void RunFrom4000(EmulatorEngine* machine, int slices)
+{
+   std::vector<unsigned char> state;
+   ASSERT_TRUE(MachineState::Save(machine, state));
+   machine->GetProc()->pc_ = 0x4000;
+   for (int i = 0; i < slices; ++i)
+      machine->RunTimeSlice();
+}
+
+}  // namespace
+
+TEST(ExpansionPort, NoCardLeavesTheBusAlone)
+{
+   ExpansionPort port;
+   EXPECT_FALSE(port.HasDevices());
+   unsigned char data = 0x5A;
+   port.IoRead(0xF880, data);
+   EXPECT_EQ(0x5A, data);
+   EXPECT_EQ(0xFF, port.InterruptAcknowledge());
+   EXPECT_FALSE(port.IntActive());
+}
+
+TEST(ExpansionPort, CardSeesOnlyItsWindows)
+{
+   ExpansionPort port;
+   ProbeCard card(0xFF00, 0xF800, 0x12);
+   ASSERT_TRUE(port.Plug(&card));
+   EXPECT_EQ(1, card.power_on_);
+
+   port.IoWrite(0xF8AA, 0x01);
+   port.IoWrite(0xF9AA, 0x02);   // A8 differs : not for this card
+   port.IoWrite(0x7F00, 0x03);
+   ASSERT_EQ(1u, card.writes_.size());
+   EXPECT_EQ(0xF8AA01u, card.writes_[0]);
+
+   unsigned char data = 0xFF;
+   port.IoRead(0xF800, data);
+   EXPECT_EQ(0x12, data);
+   data = 0xFF;
+   port.IoRead(0xF900, data);
+   EXPECT_EQ(0xFF, data);
+}
+
+TEST(ExpansionPort, TwoCardsDrivingTheBusGiveTheirAnd)
+{
+   ExpansionPort port;
+   ProbeCard first(0xFF00, 0xF800, 0xF0);
+   ProbeCard second(0xFF00, 0xF800, 0x3C);
+   ASSERT_TRUE(port.Plug(&first));
+   ASSERT_TRUE(port.Plug(&second));
+
+   unsigned char data = 0xFF;
+   port.IoRead(0xF800, data);
+   EXPECT_EQ(0x30, data);
+
+   // The internal chips' byte is part of the AND too
+   data = 0x7F;
+   port.IoRead(0xF800, data);
+   EXPECT_EQ(0x30, data);
+}
+
+TEST(ExpansionPort, UnpluggingReleasesTheCardAndItsInt)
+{
+   ExpansionPort port;
+   ProbeCard card(0xFF00, 0xF800, 0x12);
+   ASSERT_TRUE(port.Plug(&card));
+   EXPECT_FALSE(port.Plug(&card));   // already plugged
+
+   card.RaiseInt();
+   EXPECT_TRUE(port.IntActive());
+
+   ASSERT_TRUE(port.Unplug(&card));
+   EXPECT_FALSE(port.IntActive());
+   EXPECT_FALSE(port.HasDevices());
+
+   card.writes_.clear();
+   port.IoWrite(0xF800, 0x01);
+   EXPECT_TRUE(card.writes_.empty());
+}
+
+TEST(ExpansionPort, IntIsHeldUntilAcknowledged)
+{
+   ExpansionPort port;
+   ProbeCard quiet(0xFF00, 0xF800, 0x22);
+   ProbeCard caller(0xFF00, 0xF900, 0x44);
+   ASSERT_TRUE(port.Plug(&quiet));
+   ASSERT_TRUE(port.Plug(&caller));
+
+   caller.RaiseInt();
+   EXPECT_TRUE(port.IntActive());
+   // Only the card that holds /INT answers
+   EXPECT_EQ(0x44, port.InterruptAcknowledge());
+   EXPECT_FALSE(port.IntActive());
+   EXPECT_EQ(0xFF, port.InterruptAcknowledge());
+}
+
+TEST(ExpansionPort, ChainIsLimited)
+{
+   ExpansionPort port;
+   std::vector<ProbeCard> cards(ExpansionPort::kMaxDevices + 1, ProbeCard(0xFF00, 0xF800, 0));
+   for (int i = 0; i < ExpansionPort::kMaxDevices; ++i)
+      EXPECT_TRUE(port.Plug(&cards[i]));
+   EXPECT_FALSE(port.Plug(&cards[ExpansionPort::kMaxDevices]));
+}
+
+TEST(ExpansionPort, ResetAndPowerOnReachTheCards)
+{
+   ExpansionPort port;
+   ProbeCard card(0xFF00, 0xF800, 0);
+   ASSERT_TRUE(port.Plug(&card));
+   port.Reset();
+   port.PowerOn();
+   EXPECT_EQ(1, card.reset_);
+   EXPECT_EQ(2, card.power_on_);
+}
+
+TEST(ExpansionPort, PlayCityCtcIsReadThroughTheConnector)
+{
+   ExpansionPort port;
+   SoundMixer mixer;
+   PlayCity playcity(&mixer);
+   ASSERT_TRUE(port.Plug(&playcity));
+
+   // Channel 1 : counter mode, time constant #42, read back before any trigger
+   port.IoWrite(0xF881, 0x45);   // counter mode, time constant follows, control word
+   port.IoWrite(0xF881, 0x42);
+   unsigned char data = 0xFF;
+   port.IoRead(0xF881, data);
+   EXPECT_NE(0xFF, data) << "the CTC did not drive the bus";
+
+   // The YMZ294s cannot be read : the bus stays as the CPC left it
+   data = 0xA5;
+   port.IoRead(0xF884, data);
+   EXPECT_EQ(0xA5, data);
+}
+
+TEST(ExpansionPort, PlayCityCtcInterruptGivesItsVectorInIm2)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+
+   ASSERT_TRUE(machine->GetMotherboard()->GetExpansionPort()->Plug(machine->GetMotherboard()->GetPlayCity()));
+   LoadCtcInterruptProgram(machine);
+   RunFrom4000(machine, 20);
+
+   const unsigned char count = machine->GetMem()->Get(0x9000);
+   delete machine;
+   // 512 µs per interrupt (prescaler 16, time constant 32, 4 MHz) : many of them in 20 slices
+   EXPECT_GT(count, 10) << "the CTC interrupt did not reach its handler through vector #10";
+}
+
+TEST(ExpansionPort, WithoutPlayCityTheProgramGetsNoCtcInterrupt)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+
+   LoadCtcInterruptProgram(machine);
+   RunFrom4000(machine, 20);
+
+   const unsigned char count = machine->GetMem()->Get(0x9000);
+   delete machine;
+   EXPECT_EQ(0, count);
+}
+
+TEST(ExpansionPort, HotPlugAndUnplugWhileRunning)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+   ExpansionPort* port = machine->GetMotherboard()->GetExpansionPort();
+   PlayCity* playcity = machine->GetMotherboard()->GetPlayCity();
+
+   LoadCtcInterruptProgram(machine);
+   RunFrom4000(machine, 5);
+   EXPECT_EQ(0, machine->GetMem()->Get(0x9000));
+
+   // Plugged while running : powered on, the CTC is not programmed yet ; run the program again
+   ASSERT_TRUE(port->Plug(playcity));
+   RunFrom4000(machine, 20);
+   const unsigned char with_card = machine->GetMem()->Get(0x9000);
+   EXPECT_GT(with_card, 10);
+
+   // Unplugged : the count stops and /INT is released
+   ASSERT_TRUE(port->Unplug(playcity));
+   EXPECT_FALSE(port->IntActive());
+   for (int i = 0; i < 20; ++i)
+      machine->RunTimeSlice();
+   EXPECT_EQ(with_card, machine->GetMem()->Get(0x9000));
+   delete machine;
+}

@@ -27,25 +27,15 @@ private:
    bool* signal_;
 };
 
-class NetListINT : public IClockable
-{
-public:
-   NetListINT(CSig* z80_int) :z80_int_(z80_int) {};
-   virtual unsigned int Tick() { if (z80_int_)z80_int_->req_int_ = true; return 1; }
-
-private:
-   CSig* z80_int_;
-};
-
-
+// CURSOR output of the CRTC, wired to the expansion connector
 class CursorLine : public IClockable
 {
 public:
-   CursorLine(PlayCity* playcity) : playcity_(playcity)
+   explicit CursorLine(ExpansionPort* port) : port_(port)
    {}
-   virtual unsigned int Tick() { playcity_->GetCtc()->channel_[1].Trg(true); playcity_->GetCtc()->channel_[1].Trg(false); return 1; }
+   virtual unsigned int Tick() { port_->Cursor(); return 1; }
 protected:
-   PlayCity* playcity_;
+   ExpansionPort* port_;
 };
 
 class ISupervisor
@@ -120,6 +110,8 @@ public:
    // (port B bit 6, PPI8255::ComposePortB)
    void ConnectPrinter(bool connected) { signals_.printer_port_ = connected ? printer_ : nullptr; }
    PlayCity* GetPlayCity() { return &play_city_; }
+   // Expansion connector : plug / unplug cards between two run slices (hot plug allowed)
+   ExpansionPort* GetExpansionPort() { return &expansion_port_; }
    DMA* GetDMA(int i) { return &dma_[i]; }
    IKeyboardHandler * GetKeyboardHandler() { return keyboardhandler_; }
 
@@ -147,7 +139,6 @@ public:
    unsigned char* GetRamBuffer() { return memory_.GetRamBuffer(); }
 
    void ResetCounter() { counter_ = 0; }
-   void UpdateExternalDevices();
    void InitStartOptimized();
    void InitStartOptimizedPlus();
 
@@ -189,8 +180,8 @@ protected:
    Bus data_bus_;
    Memory memory_;
    Ay8912 psg_;
-   NetListINT netlist_int_;
    NetList netlist_nmi_;
+   ExpansionPort expansion_port_;
    PlayCity play_city_;
    CursorLine cursor_line_;
 
@@ -245,12 +236,6 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
    unsigned int elapsed_time_fdc = 0;
    if constexpr (fdc_present)
       elapsed_time_fdc = component_elapsed_time_[index++];
-
-   unsigned int elapsed_components[16];
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      elapsed_components[i] = component_elapsed_time_[index++];
-   }
 
    unsigned int* elapsed = component_elapsed_time_;
    for (unsigned int i = 0; i < index; ++i)
@@ -308,11 +293,7 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
       }*/
 
       if constexpr (components_present)
-      for (int i = 0; i < signals_.nb_expansion_; i++)
-      {
-         if (elapsed_components[i] <= next_cycle) 
-            elapsed_components[i] += signals_.exp_list_[i]->Tick();
-      }
+         expansion_port_.Tick(next_cycle);
 
       // Propagate SIG
       signals_.Propagate();
@@ -327,9 +308,7 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
    component_elapsed_time_[index++] = elapsed_time_asic - nb_cycles;
    if constexpr (fdc_present)
       component_elapsed_time_[index++] = elapsed_time_fdc - nb_cycles;
-   
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      component_elapsed_time_[index++] = elapsed_components[i] - nb_cycles;
-   }
+
+   if constexpr (components_present)
+      expansion_port_.Rebase(nb_cycles);
 }

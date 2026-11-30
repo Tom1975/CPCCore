@@ -79,21 +79,6 @@ bool EmulatorEngine::Init (IDisplay* display, ISoundFactory* /*sound*/)
    return true;
 }
 
-void EmulatorEngine::UpdateExternalDevices()
-{
-   GetSig()->nb_expansion_ = 0;
-   
-   /*if (current_settings_->GetMultiface2())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = &multiface2_;
-   }
-   if (current_settings_->GetPlayCity())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = play_city;
-   }*/
-   //GetSig()->exp_list_[GetSig()->nb_expansion_++] = GetMotherboard()->GetPlayCity();
-}
-
 bool EmulatorEngine::InitSound ( ISound* sound)
 {
    GetPSG()->InitSound (sound);
@@ -760,10 +745,8 @@ void EmulatorEngine::RestartAfterReset()
    GetSig()->Reset ();
 
    display_->Reset();
-   for (int i = 0; i < GetSig()->nb_expansion_; i++)
-   {
-      GetSig()->exp_list_[i]->Reset();
-   }
+   // /RESET of the expansion connector
+   motherboard_.GetExpansionPort()->Reset();
 
    time_elapsed_ = std::chrono::steady_clock::now();
    time_computed_ = 0;
@@ -1067,7 +1050,7 @@ void EmulatorEngine::RunFullSpeed()
    {
       if (current_settings_->FDCPlugged())
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.GetExpansionPort()->HasDevices())
          {
             motherboard_.StartOptimizedPlus<true, true, false>(run_time);
          }
@@ -1079,7 +1062,7 @@ void EmulatorEngine::RunFullSpeed()
       }
       else
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.GetExpansionPort()->HasDevices())
          {
             motherboard_.StartOptimizedPlus<true, false, false>(run_time);
          }
@@ -1095,7 +1078,7 @@ void EmulatorEngine::RunFullSpeed()
    {
       if (current_settings_->FDCPlugged())
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.GetExpansionPort()->HasDevices())
          {
             motherboard_.StartOptimizedPlus<false, true, false>(run_time);
          }
@@ -1107,7 +1090,7 @@ void EmulatorEngine::RunFullSpeed()
       }
       else
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.GetExpansionPort()->HasDevices())
          {
             motherboard_.StartOptimizedPlus<false, false, false>(run_time);
          }
@@ -1160,7 +1143,7 @@ void EmulatorEngine::RunOptimized(unsigned int nb_cycles)
 {
    const bool tape = current_settings_->TapePlugged();
    const bool fdc = current_settings_->FDCPlugged();
-   const bool expansions = motherboard_.GetSig()->nb_expansion_ != 0;
+   const bool expansions = motherboard_.GetExpansionPort()->HasDevices();
 
    if (tape)
    {
@@ -1549,9 +1532,6 @@ void EmulatorEngine::UpdateComputer(bool no_cart_reload)
    GetCRTC()->DefinirTypeCRTC(current_settings_->GetCRTCType());
    SetPAL(current_settings_->PALPlugged());
    SetFDCPlugged(current_settings_->FDCPlugged());
-
-   // External devices
-   UpdateExternalDevices();
 
 
    // PLUS Machine ?todo

@@ -1,0 +1,122 @@
+#pragma once
+
+#include "IExpansionDevice.h"
+
+class IClockable;
+
+// The expansion connector of the CPC, with the cards plugged into it.
+//
+// The cards are daisy-chained : each passes the bus to the next one, so the order of the chain is the order they were
+// plugged in. Lines the cards drive :
+// - D0-D7 on a read : every card that decodes the address drives the bus. As for the internal chips (Sig.cpp, CRTC 1
+//   and the Z80A on an OUT), the low level wins : the byte read is the AND of the drivers, the bus pull-ups give #FF
+//   when nobody drives it.
+// - /INT : open collector, low while one card at least holds it. CSig::Propagate samples it as the Gate Array INT.
+// - /NMI : open collector, the Z80A takes its falling edge : PulseNmi.
+//
+// A machine without card pays one test on an empty decode table per I/O access, and the run loops do not tick the
+// port (HasDevices).
+class ExpansionPort
+{
+public:
+   static constexpr int kMaxDevices = 8;
+   static constexpr unsigned int kNever = 0xFFFFFFFF;
+
+   ExpansionPort();
+
+   // /NMI of the Z80A
+   void ConnectNmi(IClockable* nmi_line) { nmi_line_ = nmi_line; }
+
+   // Plug a card at the end of the chain (hot plug allowed : the card starts from its power on state). False when
+   // the chain is full or the card is already plugged.
+   bool Plug(IExpansionDevice* device);
+   // Unplug a card : the lines it held are released.
+   bool Unplug(IExpansionDevice* device);
+   bool IsPlugged(const IExpansionDevice* device) const;
+   int NbDevices() const { return nb_devices_; }
+   IExpansionDevice* Device(int index) const { return (index >= 0 && index < nb_devices_) ? devices_[index] : nullptr; }
+   bool HasDevices() const { return nb_devices_ != 0; }
+
+   // Bus cycles, from CSig
+   void IoWrite(unsigned short address, unsigned char data)
+   {
+      const IoEntry& entry = io_table_[address >> 8];
+      for (int i = 0; i < entry.nb; i++)
+         devices_[entry.index[i]]->IoWrite(address, data);
+   }
+   // data : what the internal chips put on the bus ; the cards that drive it pull bits low
+   void IoRead(unsigned short address, unsigned char& data)
+   {
+      const IoEntry& entry = io_table_[address >> 8];
+      for (int i = 0; i < entry.nb; i++)
+      {
+         unsigned char driven = 0xFF;
+         if (devices_[entry.index[i]]->IoRead(address, driven))
+            data &= driven;
+      }
+   }
+   void M1()
+   {
+      for (int i = 0; i < nb_devices_; i++)
+         devices_[i]->M1();
+   }
+   // Interrupt acknowledge : the byte the cards put on the data bus (#FF when none answers)
+   unsigned char InterruptAcknowledge();
+   // CURSOR pulse from the CRTC
+   void Cursor()
+   {
+      for (int i = 0; i < nb_devices_; i++)
+         devices_[i]->Cursor();
+   }
+   // /RESET
+   void Reset();
+   // Power on of the CPC, which powers the cards
+   void PowerOn();
+
+   // Lines driven by the cards
+   void SetInt(const IExpansionDevice* device, bool active);
+   bool IntActive() const { return nb_int_ != 0; }
+   void PulseNmi();
+
+   // Scheduler : run loops count time from 0 at the start of each slice. Tick runs every card whose deadline is
+   // reached ; Rebase moves the deadlines to the start of the next slice.
+   void Tick(unsigned int now)
+   {
+      for (int i = 0; i < nb_devices_; i++)
+      {
+         if (deadline_[i] <= now)
+         {
+            const unsigned int next = devices_[i]->Tick();
+            deadline_[i] = (next == IExpansionDevice::kNoClock) ? kNever : deadline_[i] + next;
+         }
+      }
+   }
+   void Rebase(unsigned int elapsed)
+   {
+      for (int i = 0; i < nb_devices_; i++)
+      {
+         if (deadline_[i] != kNever)
+            deadline_[i] = (deadline_[i] > elapsed) ? deadline_[i] - elapsed : 0;
+      }
+   }
+
+private:
+   void RebuildDecodeTable();
+
+   struct IoEntry
+   {
+      unsigned char nb;
+      unsigned char index[kMaxDevices];
+   };
+
+   IExpansionDevice* devices_[kMaxDevices];
+   unsigned int deadline_[kMaxDevices];
+   bool int_[kMaxDevices];
+   int nb_devices_;
+   int nb_int_;
+
+   // Cards to call for each value of A15-A8
+   IoEntry io_table_[256];
+
+   IClockable* nmi_line_;
+};

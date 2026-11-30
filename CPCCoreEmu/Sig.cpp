@@ -28,8 +28,8 @@ CSig::CSig(void) : interrupt_io_data_(0xFF), plus_(false)
    hsync_raise_ = false;
    hsync_fall_ = false;
 
-   nb_expansion_ = 0;
-   memset (exp_list_, 0, sizeof (exp_list_));
+   expansion_port_ = &no_card_port_;
+   expansion_vector_ = 0xFF;
 
    printer_port_ = NULL;
    int_is_raster_ = false;
@@ -80,6 +80,10 @@ void CSig::Propagate()
    nmi_ |= req_nmi_;
    req_nmi_ = false;
 
+   // /INT of the expansion connector : a level, held low by the cards until they are acknowledged
+   if (expansion_port_->IntActive())
+      int_ = true;
+
    // ctrl_int
    /*if (req_int_)
    {
@@ -98,10 +102,7 @@ void CSig::Propagate()
 void CSig::M1()
 {
    // Is there something on the expansion port ?
-   for (int i = 0; i < nb_expansion_; i++)
-   {
-      exp_list_[i]->M1 ();
-   }
+   expansion_port_->M1();
 }
 
 // INT from the GATE ARRAY, seen by the Z80A from the T-state 'from_t_state' of this microsecond (1 : the next one,
@@ -117,6 +118,9 @@ void CSig::InterruptRaster(unsigned char from_t_state)
 
 void CSig::AcqInt ()
 {
+   // /M1 and /IORQ low : the cards that hold /INT answer, in every interrupt mode (the byte is used in IM 0 / IM 2)
+   expansion_vector_ = expansion_port_->InterruptAcknowledge();
+
    req_int_ = false;
    int_ = 0;
    irq_ack_raster_ = int_is_raster_;
@@ -216,10 +220,7 @@ void CSig::Out (unsigned short Addr_P, unsigned char Data_P, unsigned int t_stat
    // Magnum Light Phaser
 
    // Is there something on the expansion port ?
-   for (int i = 0; i < nb_expansion_; i++)
-   {
-      exp_list_[i]->Out (Addr_P, Data_P);
-   }
+   expansion_port_->IoWrite(Addr_P, Data_P);
 
    // Printer port ?
    if (( address_ & 0x1000) == 0x0000)
@@ -292,12 +293,10 @@ void CSig::In (unsigned char* a, unsigned char b, unsigned char c, bool int_mode
       vga_->TickIO();
    }
 
-   if ( (int_mode_0 == false)) // TODO !!!!
-      for (int i = 0; i < nb_expansion_; i++)
-      {
-         exp_list_[i]->In (a, address_ );
-
-      }
+   if (int_mode_0 == false)
+      expansion_port_->IoRead(address_, *a);
+   else
+      *a &= expansion_vector_;   // IM 0 : the instruction the cards put on the bus during the acknowledge
 
    // Traces
    if (!found)

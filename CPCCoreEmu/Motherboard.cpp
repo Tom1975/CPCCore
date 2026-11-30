@@ -12,10 +12,9 @@ Motherboard::Motherboard(SoundMixer* sound_mixer, IKeyboardHandler* keyboard_han
    data_bus_(8),
    memory_(&monitor_), 
    psg_(sound_mixer, keyboardhandler_),
-   netlist_int_(&signals_),
    netlist_nmi_(&signals_.nmi_),
-   play_city_(&netlist_int_, &netlist_nmi_, sound_mixer),
-   cursor_line_(&play_city_)
+   play_city_(sound_mixer),
+   cursor_line_(&expansion_port_)
 {
    breakpoint_index_ = 0;
    memset(breakpoint_list_, 0, sizeof(breakpoint_list_));
@@ -126,8 +125,9 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
 
    crtc_.SetCursorLine(&cursor_line_);
 
-   // Plug it to the signal
-   UpdateExternalDevices();
+   // Expansion connector
+   expansion_port_.ConnectNmi(&netlist_nmi_);
+   signals_.expansion_port_ = &expansion_port_;
 
    if (plus_)
    {
@@ -149,6 +149,8 @@ void Motherboard::OnOff()
    monitor_.Reset();
    vga_.PowerOn();
    crtc_.AbandonCharacterEdge();
+   // The cards of the expansion connector are powered by the CPC
+   expansion_port_.PowerOn();
    ResetChips();
 }
 
@@ -167,10 +169,8 @@ void Motherboard::ResetChips()
    psg_.Reset();
    signals_.Reset();
 
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      signals_.exp_list_[i]->Reset();
-   }
+   // /RESET of the expansion connector
+   expansion_port_.Reset();
 }
 
 void Motherboard::SetPlus(bool plus)
@@ -187,21 +187,6 @@ void Motherboard::SetPlus(bool plus)
    monitor_.SetHorizontalPosition(plus_ ? 16 : 0);
 }
 
-
-void Motherboard::UpdateExternalDevices()
-{
-   signals_.nb_expansion_ = 0;
-   /*
-   if (current_settings_->GetMultiface2())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = &multiface2_;
-   }
-   if (current_settings_->GetPlayCity())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = play_city;
-   }*/
-   //GetSig()->exp_list_[GetSig()->nb_expansion_++] = &play_city_;
-}
 
 void Motherboard::InitStartOptimized()
 {
@@ -442,12 +427,6 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
    unsigned int elapsed_time_crtc = component_elapsed_time_[index++];
    unsigned int elapsed_time_fdc = component_elapsed_time_[index++];
 
-   unsigned int elapsed_components[16];
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      elapsed_components[i] = component_elapsed_time_[index++];
-   }
-
    unsigned int* elapsed = component_elapsed_time_;
    for (unsigned int i = 0; i < index; ++i)
    {
@@ -476,10 +455,8 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
-      for (int i = 0; i < signals_.nb_expansion_; i++)
-      {
-         if (elapsed_components[i] <= next_cycle) elapsed_components[i] += signals_.exp_list_[i]->Tick();
-      }
+      if (expansion_port_.HasDevices())
+         expansion_port_.Tick(next_cycle);
 
       signals_.Propagate();
       ++next_cycle;
@@ -530,11 +507,7 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
    component_elapsed_time_[index++] = elapsed_time_tape - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_crtc - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_fdc - next_cycle;
-
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      component_elapsed_time_[index++] = elapsed_components[i] - next_cycle;
-   }
+   expansion_port_.Rebase(next_cycle);
 
    if (run_ &&  step_)
    {
@@ -563,12 +536,6 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
    unsigned int elapsed_time_tape = component_elapsed_time_[index++];
    unsigned int elapsed_time_crtc = component_elapsed_time_[index++];
    unsigned int elapsed_time_fdc = component_elapsed_time_[index++];
-
-   unsigned int elapsed_components[16];
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      elapsed_components[i] = component_elapsed_time_[index++];
-   }
 
    unsigned int* elapsed = component_elapsed_time_;
    for (unsigned int i = 0; i < index; ++i)
@@ -617,10 +584,8 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
-      for (int i = 0; i < signals_.nb_expansion_; i++)
-      {
-         if (elapsed_components[i] <= next_cycle) elapsed_components[i] += signals_.exp_list_[i]->Tick();
-      }
+      if (expansion_port_.HasDevices())
+         expansion_port_.Tick(next_cycle);
 
       signals_.Propagate();
       ++next_cycle;
@@ -682,11 +647,7 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
    component_elapsed_time_[index++] = elapsed_time_tape - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_crtc - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_fdc - next_cycle;
-
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      component_elapsed_time_[index++] = elapsed_components[i] - next_cycle;
-   }
+   expansion_port_.Rebase(next_cycle);
 
    if (run_ &&  step_)
    {

@@ -1093,7 +1093,8 @@ unsigned int Z80::DefaultTick()
          }
 
          // End of vectorized Interrupt Bug
-         current_data_ = data_ = sig_->interrupt_io_data_;
+         // With the byte of the cards of the expansion connector that answered the acknowledge (low level wins)
+         current_data_ = data_ = sig_->interrupt_io_data_ & sig_->expansion_vector_;
 
          // The vector byte was read during this acknowledge M1 cycle (as in IM 1, the call goes
          // on with the stack writes) : push PC, then read the vector at I.data (compendium 27.5 : 7 us)

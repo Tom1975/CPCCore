@@ -162,7 +162,6 @@ public:
    void RunUntilBReakpoint(int nb_opcode_to_run);
 
    void Resync ();
-   void UpdateExternalDevices();
    // The GX4000 has no keyboard, only a Pause button and two joystick ports, so
    // the matrix wiring follows the machine type (see KeyboardHandler).
    void SetMachineType(int type) {

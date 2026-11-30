@@ -50,6 +50,8 @@ void YMZ294::Reset()
    counter_state_env_ = 0;
    envelope_volume_ = 0;
    stop_ = false;
+   // Direction of the envelope : the attack bit of the shape register, cleared with it
+   up_ = false;
 
    register_address_ = 0;
    sound_source_.Reinit();

@@ -1393,6 +1393,9 @@ void MachineState::WritePlayCity(Motherboard* board, std::vector<unsigned char>&
    PutU32(out, (unsigned int)pc->next_call_ymz_);
    out.push_back(pc->inner_line_.signal_up_ ? 1 : 0);
    out.push_back(pc->inner_line_channel_23_.signal_up_ ? 1 : 0);
+   // Interrupt pending flip-flops of the CTC (added with the expansion connector : absent from older states)
+   for (int i = 0; i < 4; ++i)
+      out.push_back(pc->z84c30_.int_pending_[i] ? 1 : 0);
 
    const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
    out[length_at + 0] = payload_size & 0xFF;
@@ -1429,6 +1432,9 @@ bool MachineState::ReadPlayCity(Motherboard* board, const unsigned char* p, size
    pc->next_call_ymz_ = (int)GetU32(&p[at]); at += 4;
    pc->inner_line_.signal_up_ = p[at++] != 0;
    pc->inner_line_channel_23_.signal_up_ = p[at++] != 0;
+   for (int i = 0; i < 4; ++i)
+      pc->z84c30_.int_pending_[i] = (at < size) ? (p[at++] != 0) : false;
+   pc->UpdateInt();
 
    return (at == size);
 }
