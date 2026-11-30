@@ -5,7 +5,7 @@
 
 // Digital joystick (Amstrad JY2 and the like) : four directions and the fire buttons, one switch each.
 // The host buttons keep the mapping the emulator always had : joy_but1 on bit 6, joy_but2 on bit 5, joy_but3 on
-// bit 4 (open question : which bit is "fire 1", RealCpc README P17).
+// bit 4 (kept on purpose, although the sources disagree on which bit is "fire 1").
 class StandardJoystick : public IJoystickDevice
 {
 public:
