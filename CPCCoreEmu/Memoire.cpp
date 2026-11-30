@@ -13,9 +13,6 @@ extern unsigned int ListeColorsIndex[0x100];
 Memory::Memory(Monitor* monitor) : 
    current_cartridge_bank_(nullptr), 
    lower_rom_available_(false),
-   expansion_(nullptr),
-   ram_dis_(false),
-   rom_dis_(false),
    connected_bank_(false),
    inf_rom_connected_(false),
    sup_rom_connected_(false),
@@ -71,7 +68,7 @@ void Memory::InitMemory()
    // Default is : 6128 config
    extended_ram_available_[0] = true;
    extended_pal_ = true;
-   expansion_ = nullptr;
+   memset(write_from_, 0, sizeof(write_from_));
 
    memset(asic_io_, 0, sizeof(asic_io_));
    memset(asic_io_rw_, N, sizeof(asic_io_rw_)); // Default is unused
@@ -615,7 +612,6 @@ void Memory::Initialisation  ()
 
 void Memory::ResetMapping()
 {
-   rom_dis_ = ram_dis_ = false;
    // The RAM configuration latch (PAL) is reset too : configuration 0
    connected_bank_ = 0;
 
@@ -666,15 +662,10 @@ bool Memory::LoadROM (unsigned char rom_number, unsigned char* rom_from, unsigne
 }
 
 
-void Memory::RomDis (bool set)
+void Memory::SetExpansionWindows(const IExpansionDevice::MemoryWindow windows[4])
 {
-   rom_dis_ = set;
-   SetMemoryMap();
-}
-
-void Memory::RamDis (bool set)
-{
-   ram_dis_ = set;
+   for (int i = 0; i < 4; i++)
+      expansion_windows_[i] = windows[i];
    SetMemoryMap();
 }
 
@@ -745,8 +736,6 @@ void Memory::SetMemoryMap ()
       ram_write_[i] = &ram_buffer_[i];
    }
 
-   unsigned char* rom_exp = ((expansion_==nullptr)? nullptr :expansion_->GetROM());
-
    if ( s == 0)
    {
       // depending on bank :
@@ -765,11 +754,8 @@ void Memory::SetMemoryMap ()
          {
             for (int i = 0; i < 4; i++)
             {
-               if (i != 0 || (rom_exp == NULL) || (!ram_dis_ && !rom_dis_) )
-                  ram_read_[i] = &extended_ram_buffer_[p][i];
-
-               if (i != 0 || (rom_exp == NULL) || (!ram_dis_ ))
-                  ram_write_[i] = &extended_ram_buffer_[p][i];
+               ram_read_[i] = &extended_ram_buffer_[p][i];
+               ram_write_[i] = &extended_ram_buffer_[p][i];
             }
          }
          break;
@@ -794,15 +780,8 @@ void Memory::SetMemoryMap ()
       ram_write_[1] = &extended_ram_buffer_[p][b];
 
    }
-   if (ram_dis_ && (rom_exp != NULL))
-   {
-      ram_write_[0] = (RamBank*)rom_exp;
-   }
-   if ((rom_dis_) && (rom_exp != NULL))
-   {
-      ram_read_[0] = (RamBank*)rom_exp;
-   }
-
+   // Pages where an internal ROM is enabled (ROMDIS acts on them, RAMDIS on the others)
+   bool rom_page[4] = { false, false, false, false };
    if (inf_rom_connected_)
    {
       if (plus_)
@@ -817,24 +796,28 @@ void Memory::SetMemoryMap ()
          case 0x00:
             // ROM p 0x0000-0x3fff
             ram_read_[0] = &current_cartridge_bank_->bank[p];
+            rom_page[0] = true;
             // ASIC IO unpaged
             asic_io_enabled_ = false;
             break;
          case 0x08:
             // ROM p 0x4000-0x7FFF
             ram_read_[1] = &current_cartridge_bank_->bank[p];
+            rom_page[1] = true;
             // ASIC IO unpaged
             asic_io_enabled_ = false;
             break;
          case 0x10:
             // ROM p 0x8000-0xBFFF
             ram_read_[2] = &current_cartridge_bank_->bank[p];
+            rom_page[2] = true;
             // ASIC IO unpaged
             asic_io_enabled_ = false;
             break;
          case 0x18:
             // ROM p 0x0000-0x3fff
             ram_read_[0] = &current_cartridge_bank_->bank[p];
+            rom_page[0] = true;
             // ASIC IO paged
             asic_io_enabled_ = true;
             break;
@@ -846,10 +829,13 @@ void Memory::SetMemoryMap ()
       else
       {
          ram_read_[0] = &lower_rom_;
+         rom_page[0] = true;
       }
    }
    if (sup_rom_connected_)
    {
+      // An upper ROM is enabled on #C000-#FFFF whichever one is selected
+      rom_page[3] = true;
       if (plus_)
       {
          if ((rom_number_ & 0x80) == 0x80)
@@ -888,10 +874,30 @@ void Memory::SetMemoryMap ()
          ram_read_[3] = &rom_[rom_number_];
       }
    }
+
+   // Expansion connector (ACCC : ROMDIS / RAMDIS of the 50 pins connector) : ROMDIS keeps the enabled ROM of a page
+   // off the bus, RAMDIS deselects the internal RAM of the page, the card drives the bus instead.
+   // PROVISIONAL (RealCpc README, 1 bis, P15) : RAMDIS also keeps the internal RAM from being written (gated /CAS).
+   for (int i = 0; i < 4; i++)
+   {
+      const IExpansionDevice::MemoryWindow& window = expansion_windows_[i];
+      write_from_[i] = 0;
+      if ((rom_page[i] ? window.rom_dis : window.ram_dis) && window.read != nullptr)
+         ram_read_[i] = reinterpret_cast<RamBank*>(window.read);
+      if (window.ram_dis)
+      {
+         if (window.write != nullptr)
+         {
+            ram_write_[i] = reinterpret_cast<RamBank*>(window.write);
+            write_from_[i] = window.write_from;
+         }
+         else
+         {
+            ram_write_[i] = &write_sink_;
+         }
+      }
+   }
 }
-
-
-
 
 void Memory::DMAStop(int channel)
 {

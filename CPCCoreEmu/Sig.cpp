@@ -101,8 +101,8 @@ void CSig::Propagate()
 
 void CSig::M1()
 {
-   // Is there something on the expansion port ?
-   expansion_port_->M1();
+   // The Z80A calls M1 on the /M1 cycle of its NMI response only
+   expansion_port_->NmiAcknowledge();
 }
 
 // INT from the GATE ARRAY, seen by the Z80A from the T-state 'from_t_state' of this microsecond (1 : the next one,

@@ -1,10 +1,11 @@
 #include "stdafx.h"
 #include "ExpansionPort.h"
 #include "IClockable.h"
+#include "Memoire.h"
 
 #include <cstring>
 
-ExpansionPort::ExpansionPort() : nb_devices_(0), nb_int_(0), nmi_line_(nullptr)
+ExpansionPort::ExpansionPort() : nb_devices_(0), nb_int_(0), nmi_line_(nullptr), memory_(nullptr)
 {
    memset(devices_, 0, sizeof(devices_));
    memset(deadline_, 0, sizeof(deadline_));
@@ -25,6 +26,7 @@ bool ExpansionPort::Plug(IExpansionDevice* device)
 
    // Powered by the CPC from now on
    device->Plugged(this);
+   UpdateMemory();
    return true;
 }
 
@@ -49,6 +51,7 @@ bool ExpansionPort::Unplug(IExpansionDevice* device)
       RebuildDecodeTable();
 
       device->Unplugged();
+      UpdateMemory();
       return true;
    }
    return false;
@@ -132,4 +135,25 @@ void ExpansionPort::PulseNmi()
 {
    if (nmi_line_ != nullptr)
       nmi_line_->Tick();
+}
+
+void ExpansionPort::UpdateMemory()
+{
+   if (memory_ == nullptr)
+      return;
+
+   IExpansionDevice::MemoryWindow windows[4];
+   for (int page = 0; page < 4; page++)
+   {
+      for (int i = 0; i < nb_devices_; i++)
+      {
+         IExpansionDevice::MemoryWindow window;
+         if (devices_[i]->GetMemoryWindow(page, window))
+         {
+            windows[page] = window;
+            break;
+         }
+      }
+   }
+   memory_->SetExpansionWindows(windows);
 }

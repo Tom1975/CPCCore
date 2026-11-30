@@ -873,7 +873,7 @@ void EmulatorEngine::HandleActions()
    {
       multiface_stop_ = false;
       // Multiface 2 action
-      multiface2_.Stop();
+      motherboard_.GetMultiface()->Stop();
    }
 }
 

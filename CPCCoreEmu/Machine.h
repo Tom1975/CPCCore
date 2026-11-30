@@ -253,9 +253,8 @@ public:
    
 
    // Multiface II
+   // STOP button of the card (taken between two instructions, by HandleActions)
    void MultifaceStop (){multiface_stop_ = true;}
-   void MultifaceToggleVisible (){multiface2_.Visible(multiface2_.IsVisible()?false:true);};
-   bool IsMultifaceIIVisible () { return multiface2_.IsVisible();};
    // Data
    IPrinterPort* GetPrinter () { return motherboard_.GetPrinter();};
    Memory* GetMem () { return motherboard_.GetMem();};
@@ -294,7 +293,6 @@ public:
    unsigned int counter_ ;
 
    // Expansion available
-   MultifaceII multiface2_;
    KeyboardHandler keyboardhandler_;
 
    bool multiface_stop_;

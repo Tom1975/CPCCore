@@ -5,6 +5,7 @@
 #include "Motherboard.h"
 #include "ExpansionPort.h"
 #include "PlayCity.h"
+#include "MultifaceII.h"
 
 #include <vector>
 
@@ -294,5 +295,158 @@ TEST(ExpansionPort, HotPlugAndUnplugWhileRunning)
    for (int i = 0; i < 20; ++i)
       machine->RunTimeSlice();
    EXPECT_EQ(with_card, machine->GetMem()->Get(0x9000));
+   delete machine;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Multiface II
+
+TEST(ExpansionPort, MultifaceKeepsACopyOfTheWriteOnlyRegisters)
+{
+   ExpansionPort port;
+   MultifaceII mf2;
+   ASSERT_TRUE(port.Plug(&mf2));
+   const unsigned char* m = mf2.GetMemory();
+
+   port.IoWrite(0x7F00, 0x05);   // pen 5
+   port.IoWrite(0x7F00, 0x4B);   // its colour
+   port.IoWrite(0x7F00, 0x10);   // border
+   port.IoWrite(0x7F00, 0x54);
+   port.IoWrite(0x7F00, 0x8D);   // ROM configuration and mode
+   port.IoWrite(0x7F00, 0xC4);   // RAM configuration
+   port.IoWrite(0xBC00, 0x0C);   // CRTC R12
+   port.IoWrite(0xBD00, 0x30);
+   port.IoWrite(0xF700, 0x82);   // PPI control
+   port.IoWrite(0xDF00, 0x07);   // upper ROM 7
+
+   EXPECT_EQ(0x10, m[0x3FCF]);
+   EXPECT_EQ(0x4B, m[0x3F95]);
+   EXPECT_EQ(0x54, m[0x3FD0]);
+   EXPECT_EQ(0x8D, m[0x3FEF]);
+   EXPECT_EQ(0xC4, m[0x3FFF]);
+   EXPECT_EQ(0x0C, m[0x3CFF]);
+   EXPECT_EQ(0x30, m[0x3DBC]);
+   EXPECT_EQ(0x82, m[0x37FF]);
+   EXPECT_EQ(0x07, m[0x3AAC]);
+   EXPECT_FALSE(mf2.IsPagedIn());
+}
+
+TEST(ExpansionPort, MultifacePagedInServesTheFirstPageWhateverTheLowerRom)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+   ExpansionPort* port = machine->GetMotherboard()->GetExpansionPort();
+   MultifaceII* mf2 = machine->GetMotherboard()->GetMultiface();
+   Memory* mem = machine->GetMem();
+
+   mem->SetInfROMConnected(false);
+   mem->Set(0x0000, 0x11);
+   mem->Set(0x2000, 0x22);
+   ASSERT_TRUE(port->Plug(mf2));
+   EXPECT_EQ(0x11, mem->Get(0x0000)) << "plugged but not paged in : the CPC RAM";
+
+   port->IoWrite(0xFEE8, 0);
+   ASSERT_TRUE(mf2->IsPagedIn());
+   EXPECT_EQ(mf2->GetMemory()[0x0000], mem->Get(0x0000)) << "RAMDIS : the card's ROM";
+   mem->Set(0x0000, 0x33);   // its ROM ignores /WR
+   mem->Set(0x2000, 0x44);   // its RAM takes it
+   EXPECT_EQ(0xF3, mem->Get(0x0000));
+   EXPECT_EQ(0x44, mem->Get(0x2000));
+   EXPECT_EQ(0x44, mf2->GetMemory()[0x2000]);
+
+   mem->SetInfROMConnected(true);
+   EXPECT_EQ(0xF3, mem->Get(0x0000)) << "ROMDIS : the card's ROM, not the lower ROM";
+   EXPECT_EQ(0x44, mem->Get(0x2000));
+
+   port->IoWrite(0xFEEA, 0);
+   EXPECT_FALSE(mf2->IsPagedIn());
+   mem->SetInfROMConnected(false);
+   EXPECT_EQ(0x11, mem->Get(0x0000));
+   EXPECT_EQ(0x22, mem->Get(0x2000)) << "RAMDIS kept the CPC RAM from being written";
+
+   // Unplugged while paged in : ROMDIS / RAMDIS are released
+   port->IoWrite(0xFEE8, 0);
+   ASSERT_TRUE(port->Unplug(mf2));
+   EXPECT_EQ(0x11, mem->Get(0x0000));
+   delete machine;
+}
+
+TEST(ExpansionPort, MultifaceStopButtonRunsItsRom)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+   MultifaceII* mf2 = machine->GetMotherboard()->GetMultiface();
+   ASSERT_TRUE(machine->GetMotherboard()->GetExpansionPort()->Plug(mf2));
+
+   Poke(machine, 0x4000, { 0x31, 0x00, 0x80, 0x18, 0xFE });   // LD SP,#8000 : JR $
+   RunFrom4000(machine, 5);
+   machine->MultifaceStop();
+   for (int i = 0; i < 5; ++i)
+      machine->RunTimeSlice();
+
+   EXPECT_TRUE(mf2->IsPagedIn());
+   // Its NMI handler at #0066 starts with LD (#3EFE),SP : the stack holds the address the NMI interrupted
+   const unsigned char* m = mf2->GetMemory();
+   const unsigned short sp = static_cast<unsigned short>(m[0x3EFE] | (m[0x3EFF] << 8));
+   EXPECT_EQ(0x7FFE, sp);
+   const unsigned short interrupted = static_cast<unsigned short>(machine->GetMem()->Get(sp) | (machine->GetMem()->Get(sp + 1) << 8));
+   EXPECT_EQ(0x4003, interrupted);
+   delete machine;
+}
+
+TEST(ExpansionPort, MultifaceStopDoesNothingWhenUnplugged)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+
+   Poke(machine, 0x4000, { 0x31, 0x00, 0x80, 0x18, 0xFE });
+   RunFrom4000(machine, 5);
+   machine->MultifaceStop();
+   for (int i = 0; i < 5; ++i)
+      machine->RunTimeSlice();
+   EXPECT_EQ(0x4003, machine->GetProc()->pc_);
+   delete machine;
+}
+
+TEST(ExpansionPort, MultifaceResetPagesOutAndKeepsTheRam)
+{
+   ExpansionPort port;
+   MultifaceII mf2;
+   ASSERT_TRUE(port.Plug(&mf2));
+   port.IoWrite(0xFEE9, 0);
+   ASSERT_TRUE(mf2.IsPagedIn());
+   mf2.GetMemory()[0x2100] = 0x5A;
+
+   port.Reset();
+   EXPECT_FALSE(mf2.IsPagedIn());
+   EXPECT_EQ(0x5A, mf2.GetMemory()[0x2100]);
+
+   port.PowerOn();
+   EXPECT_EQ(0x00, mf2.GetMemory()[0x2100]);
+   EXPECT_EQ(0xF3, mf2.GetMemory()[0x0000]) << "the ROM stays";
+}
+
+TEST(ExpansionPort, MultifaceStateIsSavedWhilePlugged)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+   ExpansionPort* port = machine->GetMotherboard()->GetExpansionPort();
+   MultifaceII* mf2 = machine->GetMotherboard()->GetMultiface();
+   ASSERT_TRUE(port->Plug(mf2));
+   port->IoWrite(0xFEE8, 0);
+   machine->GetMem()->Set(0x2345, 0xA7);
+
+   std::vector<unsigned char> state;
+   ASSERT_TRUE(MachineState::Save(machine, state));
+
+   port->IoWrite(0xFEEA, 0);
+   mf2->GetMemory()[0x2345] = 0;
+   ASSERT_TRUE(MachineState::Load(machine, state.data(), state.size()));
+   EXPECT_TRUE(mf2->IsPagedIn());
+   EXPECT_EQ(0xA7, machine->GetMem()->Get(0x2345));
    delete machine;
 }

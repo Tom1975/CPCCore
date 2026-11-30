@@ -6,11 +6,13 @@ class ExpansionPort;
 //
 // The card sees what a real card sees on the connector and acts only through its pins, by way of the
 // ExpansionPort it is plugged into (docs/PERIPHERALS.md in SugarboxV2) :
-// - CPC to card : A0-A15 and D0-D7 on I/O writes (IoWrite), /M1 (M1), the interrupt acknowledge (/M1 and /IORQ
-//   low together, InterruptAcknowledge), CURSOR from the CRTC (Cursor), /RESET (Reset), the 4 MHz clock (Tick).
+// - CPC to card : A0-A15 and D0-D7 on I/O writes (IoWrite), /M1 of the NMI response (NmiAcknowledge), the interrupt
+//   acknowledge (/M1 and /IORQ low together, InterruptAcknowledge), CURSOR from the CRTC (Cursor), /RESET (Reset),
+//   the 4 MHz clock (Tick).
 // - card to CPC : D0-D7 on I/O reads (IoRead) and during the interrupt acknowledge, /INT (a level, held through
-//   ExpansionPort::SetInt until the card releases it) and /NMI (ExpansionPort::PulseNmi : the Z80A takes /NMI on
-//   its falling edge).
+//   ExpansionPort::SetInt until the card releases it), /NMI (ExpansionPort::PulseNmi : the Z80A takes /NMI on
+//   its falling edge), ROMDIS and RAMDIS with the memory the card drives instead (GetMemoryWindow, read again by
+//   the port on ExpansionPort::UpdateMemory).
 class IExpansionDevice
 {
 public:
@@ -19,6 +21,20 @@ public:
    {
       unsigned short mask;
       unsigned short value;
+   };
+
+   // A 16 KB page of the memory map while the card asserts ROMDIS / RAMDIS there.
+   // - ROMDIS : the internal ROM enabled on this page (lower ROM, upper ROM, cartridge) does not drive the bus ;
+   // - RAMDIS : the internal RAM of this page is not selected, neither on reads nor on writes ;
+   // the card drives the reads it takes over from 'read' and receives the writes on 'write' (nullptr : the writes are
+   // lost), from the offset 'write_from' in the page (below it, the card has ROM that ignores /WR).
+   struct MemoryWindow
+   {
+      bool rom_dis = false;
+      bool ram_dis = false;
+      unsigned char* read = nullptr;
+      unsigned char* write = nullptr;
+      unsigned short write_from = 0;
    };
 
    // A Tick() result meaning "never call me again" : a card without its own clock.
@@ -52,11 +68,15 @@ public:
    // I/O read (IN) on an address of one of the card's windows. Returns true when the card drives the data bus.
    virtual bool IoRead(unsigned short /*address*/, unsigned char& /*data*/) { return false; }
 
-   // Opcode fetch (/M1 low with /MREQ).
-   virtual void M1() {}
+   // /M1 cycle of the NMI response (the opcode fetch the Z80A makes before jumping to #0066). The other opcode
+   // fetches are not forwarded : no card needs them yet, and they would cost a call per instruction.
+   virtual void NmiAcknowledge() {}
    // Interrupt acknowledge (/M1 low with /IORQ), in every interrupt mode. A card that asserts /INT answers with the
    // byte it puts on the data bus (the vector in IM 2) and returns true.
    virtual bool InterruptAcknowledge(unsigned char& /*vector*/) { return false; }
+
+   // ROMDIS / RAMDIS on the page 'page' (0 : #0000-#3FFF ... 3 : #C000-#FFFF). False when the card asserts neither.
+   virtual bool GetMemoryWindow(int /*page*/, MemoryWindow& /*window*/) const { return false; }
 
    // CURSOR output of the CRTC, one pulse each time it is active.
    virtual void Cursor() {}

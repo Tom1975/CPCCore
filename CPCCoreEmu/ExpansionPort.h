@@ -3,6 +3,7 @@
 #include "IExpansionDevice.h"
 
 class IClockable;
+class Memory;
 
 // The expansion connector of the CPC, with the cards plugged into it.
 //
@@ -13,6 +14,8 @@ class IClockable;
 //   when nobody drives it.
 // - /INT : open collector, low while one card at least holds it. CSig::Propagate samples it as the Gate Array INT.
 // - /NMI : open collector, the Z80A takes its falling edge : PulseNmi.
+// - ROMDIS / RAMDIS : open collector, asserted by a card on the pages it serves (UpdateMemory). Two cards serving
+//   the same page would both drive the bus : the first one in the chain is kept.
 //
 // A machine without card pays one test on an empty decode table per I/O access, and the run loops do not tick the
 // port (HasDevices).
@@ -26,6 +29,8 @@ public:
 
    // /NMI of the Z80A
    void ConnectNmi(IClockable* nmi_line) { nmi_line_ = nmi_line; }
+   // Memory map, which ROMDIS / RAMDIS act on
+   void ConnectMemory(Memory* memory) { memory_ = memory; }
 
    // Plug a card at the end of the chain (hot plug allowed : the card starts from its power on state). False when
    // the chain is full or the card is already plugged.
@@ -55,10 +60,11 @@ public:
             data &= driven;
       }
    }
-   void M1()
+   // /M1 of the NMI response
+   void NmiAcknowledge()
    {
       for (int i = 0; i < nb_devices_; i++)
-         devices_[i]->M1();
+         devices_[i]->NmiAcknowledge();
    }
    // Interrupt acknowledge : the byte the cards put on the data bus (#FF when none answers)
    unsigned char InterruptAcknowledge();
@@ -77,6 +83,8 @@ public:
    void SetInt(const IExpansionDevice* device, bool active);
    bool IntActive() const { return nb_int_ != 0; }
    void PulseNmi();
+   // A card changed ROMDIS / RAMDIS or the memory it drives : the memory map is rebuilt
+   void UpdateMemory();
 
    // Scheduler : run loops count time from 0 at the start of each slice. Tick runs every card whose deadline is
    // reached ; Rebase moves the deadlines to the start of the next slice.
@@ -119,4 +127,5 @@ private:
    IoEntry io_table_[256];
 
    IClockable* nmi_line_;
+   Memory* memory_;
 };

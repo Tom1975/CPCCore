@@ -121,12 +121,12 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
    //UpdateComputer ();
 
    // Expansion
-   multiface2_.Init(&signals_);
 
    crtc_.SetCursorLine(&cursor_line_);
 
    // Expansion connector
    expansion_port_.ConnectNmi(&netlist_nmi_);
+   expansion_port_.ConnectMemory(&memory_);
    signals_.expansion_port_ = &expansion_port_;
 
    if (plus_)

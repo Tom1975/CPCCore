@@ -110,6 +110,7 @@ public:
    // (port B bit 6, PPI8255::ComposePortB)
    void ConnectPrinter(bool connected) { signals_.printer_port_ = connected ? printer_ : nullptr; }
    PlayCity* GetPlayCity() { return &play_city_; }
+   MultifaceII* GetMultiface() { return &multiface2_; }
    // Expansion connector : plug / unplug cards between two run slices (hot plug allowed)
    ExpansionPort* GetExpansionPort() { return &expansion_port_; }
    DMA* GetDMA(int i) { return &dma_[i]; }

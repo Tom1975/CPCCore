@@ -8,6 +8,7 @@
 #include "PPI.h"
 #include "DMA.h"
 #include "PlayCity.h"
+#include "MultifaceII.h"
 #include "Memoire.h"
 
 #include <cstring>
@@ -96,6 +97,9 @@ const unsigned int kChunkDma = 0x444D4158;  // "DMAX"
 // with it enabled has to carry it or savestates break for everyone who turns it
 // on.
 const unsigned int kChunkPlayCity = 0x50434954;  // "PCIT"
+
+// Multiface II, written while it is plugged : its RAM (the ROM is the card's own) and its paging latches.
+const unsigned int kChunkMultiface = 0x4D463258;  // "MF2X"
 
 // Expansion RAM beyond the first 64 KB page.
 //
@@ -1404,6 +1408,29 @@ void MachineState::WritePlayCity(Motherboard* board, std::vector<unsigned char>&
    out[length_at + 3] = (payload_size >> 24) & 0xFF;
 }
 
+void MachineState::WriteMultiface(Motherboard* board, std::vector<unsigned char>& out)
+{
+   MultifaceII* mf2 = board->GetMultiface();
+   if (!board->GetExpansionPort()->IsPlugged(mf2))
+      return;
+
+   PutU32(out, kChunkMultiface);
+   PutU32(out, 2 + (MultifaceII::kMemorySize - MultifaceII::kRamStart));
+   out.push_back(mf2->IsPagedIn() ? 1 : 0);
+   out.push_back(mf2->IsStopPending() ? 1 : 0);
+   const unsigned char* memory = mf2->GetMemory();
+   out.insert(out.end(), &memory[MultifaceII::kRamStart], &memory[MultifaceII::kMemorySize]);
+}
+
+bool MachineState::ReadMultiface(Motherboard* board, const unsigned char* p, size_t size)
+{
+   if (size != 2 + (MultifaceII::kMemorySize - MultifaceII::kRamStart)) return false;
+   MultifaceII* mf2 = board->GetMultiface();
+   memcpy(&mf2->GetMemory()[MultifaceII::kRamStart], &p[2], MultifaceII::kMemorySize - MultifaceII::kRamStart);
+   mf2->SetState(p[0] != 0, p[1] != 0);
+   return true;
+}
+
 bool MachineState::ReadPlayCity(Motherboard* board, const unsigned char* p, size_t size)
 {
    PlayCity* pc = board->GetPlayCity();
@@ -1671,6 +1698,7 @@ bool MachineState::Save(EmulatorEngine* machine, std::vector<unsigned char>& out
    WritePpi(machine->GetMotherboard(), out);
    WriteDma(machine->GetMotherboard(), out);
    WritePlayCity(machine->GetMotherboard(), out);
+   WriteMultiface(machine->GetMotherboard(), out);
    WriteExtendedRam(machine->GetMotherboard(), out);
    WriteCartridge(machine->GetMotherboard(), out);
 
@@ -1754,6 +1782,11 @@ bool MachineState::Load(EmulatorEngine* machine, const unsigned char* buffer, si
       else if (id == kChunkDma)
       {
          if (!ReadDma(machine->GetMotherboard(), &buffer[at], length))
+            return false;
+      }
+      else if (id == kChunkMultiface)
+      {
+         if (!ReadMultiface(machine->GetMotherboard(), &buffer[at], length))
             return false;
       }
       else if (id == kChunkPlayCity)
