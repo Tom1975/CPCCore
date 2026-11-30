@@ -1,0 +1,32 @@
+#pragma once
+
+#include "IJoystickDevice.h"
+#include "IKeyboard.h"
+
+// Digital joystick (Amstrad JY2 and the like) : four directions and the fire buttons, one switch each.
+// The host buttons keep the mapping the emulator always had : joy_but1 on bit 6, joy_but2 on bit 5, joy_but3 on
+// bit 4 (open question : which bit is "fire 1", RealCpc README P17).
+class StandardJoystick : public IJoystickDevice
+{
+public:
+   const char* Id() const override { return "joystick"; }
+   const char* Name() const override { return "Joystick"; }
+
+   unsigned char Switches() const override { return switches_; }
+
+   void HostInput(unsigned int joy_bits) override
+   {
+      unsigned char switches = 0;
+      if (joy_bits & IKeyboardHandler::joy_up) switches |= kUp;
+      if (joy_bits & IKeyboardHandler::joy_down) switches |= kDown;
+      if (joy_bits & IKeyboardHandler::joy_left) switches |= kLeft;
+      if (joy_bits & IKeyboardHandler::joy_right) switches |= kRight;
+      if (joy_bits & IKeyboardHandler::joy_but1) switches |= kFireBit6;
+      if (joy_bits & IKeyboardHandler::joy_but2) switches |= kFireBit5;
+      if (joy_bits & IKeyboardHandler::joy_but3) switches |= kFireBit4;
+      switches_ = switches;
+   }
+
+protected:
+   unsigned char switches_ = 0;
+};

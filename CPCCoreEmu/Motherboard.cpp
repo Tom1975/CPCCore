@@ -21,6 +21,8 @@ Motherboard::Motherboard(SoundMixer* sound_mixer, IKeyboardHandler* keyboard_han
    memset(breakpoint_list_, 0, sizeof(breakpoint_list_));
    // A printer ready on the printer connector by default
    printer_port_.Plug(&idle_printer_);
+   // A joystick on COM1 by default ; the second one is plugged on demand (its switches type the keys of row 6)
+   joystick_port_.Plug(&joysticks_[0], JoystickPort::kCom1);
 
    /*auto line_4mhz = gate_array.Get4MhzLine();
    auto line_1mhz = gate_array.Get1MhzLine();
@@ -83,6 +85,9 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
    // Printer
    // Printer connector
    signals_.printer_port_ = &printer_port_;
+   // Joystick connector : its common pins are driven by rows 9 and 6 of the keyboard matrix
+   if (keyboardhandler_ != nullptr)
+      keyboardhandler_->ConnectJoystickPort(&joystick_port_);
 
 
    // FDC ?

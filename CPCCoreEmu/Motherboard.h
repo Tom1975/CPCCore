@@ -14,6 +14,8 @@
 #include "IdlePrinter.h"
 #include "Dmp2000.h"
 #include "Digiblaster.h"
+#include "JoystickPort.h"
+#include "StandardJoystick.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -113,6 +115,9 @@ public:
    IdlePrinter* GetIdlePrinter() { return &idle_printer_; }
    Dmp2000* GetDmp2000() { return &dmp2000_; }
    Digiblaster* GetDigiblaster() { return &digiblaster_; }
+   // Joystick connector, and the two joysticks (COM1, then COM2 through the pass-through of the first)
+   JoystickPort* GetJoystickPort() { return &joystick_port_; }
+   StandardJoystick* GetJoystick(int index) { return &joysticks_[index & 1]; }
    // Printer cable plugged or not : unplugged, nothing drives BUSY and the PPI reads it high
    // (port B bit 6, PPI8255::ComposePortB)
    void ConnectPrinter(bool connected)
@@ -214,6 +219,8 @@ protected:
    IdlePrinter idle_printer_;
    Dmp2000 dmp2000_;
    Digiblaster digiblaster_;
+   JoystickPort joystick_port_;
+   StandardJoystick joysticks_[2];
 
    DskTypeManager disk_type_manager_;
 
