@@ -771,8 +771,8 @@ int CTape::InsertTape(unsigned char * buffer, unsigned int size)
    int ret = -2;
    Eject();
    unsigned char header[23] = { 0 };
-   // check the 12 first char
-   memcpy(header, buffer, 23);
+   // check the 12 first char ; a shorter buffer leaves the end of the header at 0
+   if (buffer != nullptr) memcpy(header, buffer, (size < sizeof(header)) ? size : sizeof(header));
 
    if ((memcmp(header, "ZXTape!", 7) == 0)
       && (header[7] == 0x1A)
@@ -1093,6 +1093,9 @@ unsigned int CTape::DecodeTapBlock (unsigned char* tap_buffer, unsigned int offs
 
 int CTape::LoadTap(unsigned char* buffer, size_t size)
 {
+   // A .tap file holds at least one block
+   if (buffer == nullptr || size == 0) return -1;
+
    // Init internal structure
    array_size_ = 1024;
    nb_inversions_ = 0;
@@ -1110,26 +1113,27 @@ int CTape::LoadTap(unsigned char* buffer, size_t size)
 
 int CTape::LoadTap (const char* file_path)
 {
+   int ret = -1;
    FILE * file;
    if (fopen_s (&file, file_path, "rb") == 0)
    {
       // Length ?
       fseek (file, 0, SEEK_END);   // non-portable
-      int nLength=ftell (file);
+      const long length = ftell (file);
       rewind (file);   // non-portable
 
-      // Read datas
-      unsigned char* tap_buffer = new unsigned char[nLength];
-      const bool read_ok = (fread ( tap_buffer, 1, nLength,  file ) == static_cast<size_t>(nLength));
+      if (length > 0)
+      {
+         // Read datas
+         unsigned char* tap_buffer = new unsigned char[length];
+         const bool read_ok = (fread ( tap_buffer, 1, length,  file ) == static_cast<size_t>(length));
+         if (read_ok) ret = LoadTap(tap_buffer, static_cast<size_t>(length));
+         delete []tap_buffer;
+      }
       fclose(file);
-
-      // The result of LoadTap is not returned: this function always gives 0
-      if (read_ok) LoadTap(tap_buffer, nLength);
-
-      delete []tap_buffer;
    }
 
-   return 0;
+   return ret;
 }
 
 
