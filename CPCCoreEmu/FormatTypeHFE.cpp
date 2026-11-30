@@ -140,15 +140,16 @@ int FormatTypeHFE::LoadDisk(const char* file_path, IDisk*& created_disk, ILoadin
    return return_value;
 }
 
-int FormatTypeHFE::LoadDisk(const unsigned char* buffer, size_t /*size*/, IDisk*& created_disk,
+int FormatTypeHFE::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& created_disk,
                             ILoadingProgress* /*loading_progress*/)
 {
-   if (memcmp(buffer, "HXCPICFE", 8) == 0)
+   // The header block is 0x200 bytes; anything shorter is not an HFE file.
+   if (buffer != nullptr && size >= 0x200 && memcmp(buffer, "HXCPICFE", 8) == 0)
    {
       IDisk* new_disk = new IDisk();
 
       // Header
-      int index_buffer = 0;
+      size_t index_buffer = 0;
 
       Picfileformatheader header;
       //fread(&header, 1, sizeof(header), file);
@@ -157,6 +158,7 @@ int FormatTypeHFE::LoadDisk(const unsigned char* buffer, size_t /*size*/, IDisk*
 
       // Number of sides
       new_disk->nb_sides_ = header.number_of_side;
+      if (new_disk->nb_sides_ > 2) new_disk->nb_sides_ = 2;
 
       for (int side = 0; side < new_disk->nb_sides_; side++)
       {
@@ -168,10 +170,11 @@ int FormatTypeHFE::LoadDisk(const unsigned char* buffer, size_t /*size*/, IDisk*
       //fseek(file, 0x200, SEEK_SET);
       index_buffer = 0x200;
 
-      Pictrack* pck_trk = new Pictrack[header.number_of_track];
-      //fread(pck_trk, 1, sizeof(pck_trk) * header.number_of_track, file);
-      memcpy(pck_trk, &buffer[index_buffer], sizeof(Pictrack) * header.number_of_track);
-      index_buffer += sizeof(pck_trk) * header.number_of_track;
+      // Track LUT: the entries the file does not hold stay empty (offset 0, length 0)
+      Pictrack* pck_trk = new Pictrack[header.number_of_track]();
+      const size_t lut_size = sizeof(Pictrack) * header.number_of_track;
+      const size_t lut_available = (size - index_buffer < lut_size) ? size - index_buffer : lut_size;
+      memcpy(pck_trk, &buffer[index_buffer], lut_available);
 
       // Second part : (up to 1024 bytes) : Track offset LUT
       unsigned char* buffer1;
@@ -180,20 +183,23 @@ int FormatTypeHFE::LoadDisk(const unsigned char* buffer, size_t /*size*/, IDisk*
       {
          // Track data
          //fseek(file, 0x200 * pck_trk[track].offset, SEEK_SET);
-         index_buffer = 0x200 * pck_trk[track].offset;
+         size_t track_index = 0x200 * static_cast<size_t>(pck_trk[track].offset);
 
-         // Read bytes
-         buffer1 = new unsigned char[pck_trk[track].track_len / 2];
-         buffer2 = new unsigned char[pck_trk[track].track_len / 2];
+         // Read bytes (an odd length leaves a last half byte, read as zeroes)
+         buffer1 = new unsigned char[(pck_trk[track].track_len + 1) / 2]();
+         buffer2 = new unsigned char[(pck_trk[track].track_len + 1) / 2]();
 
          int byte_to_read = pck_trk[track].track_len / 2;
          unsigned char buf[0x200];
          int index = 0;
          while (byte_to_read > 0)
          {
-            //fread(buf, 1, 0x200, file);
-            memcpy(buf, &buffer[index_buffer], 0x200);
-            index_buffer += 0x200;
+            // Blocks past the end of the file read as zeroes
+            const size_t block_available = (track_index < size) ? size - track_index : 0;
+            const size_t block_copied = (block_available < 0x200) ? block_available : 0x200;
+            if (block_copied > 0) memcpy(buf, &buffer[track_index], block_copied);
+            memset(buf + block_copied, 0, 0x200 - block_copied);
+            track_index += 0x200;
 
             unsigned int cnt = (byte_to_read < 0x100) ? byte_to_read : 0x100;
 
