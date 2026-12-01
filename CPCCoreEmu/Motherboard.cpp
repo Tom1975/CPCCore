@@ -723,16 +723,14 @@ void Motherboard::RemoveBreakpoint(unsigned short addr)
 
 IExpansionDevice* Motherboard::FindExpansionDevice(const std::string& id)
 {
-   IExpansionDevice* devices[] = { &play_city_, &multiface2_ };
-   for (IExpansionDevice* device : devices)
+   for (IExpansionDevice* device : ExpansionCatalog())
       if (id == device->Id()) return device;
    return nullptr;
 }
 
 IPrinterDevice* Motherboard::FindPrinterDevice(const std::string& id)
 {
-   IPrinterDevice* devices[] = { &idle_printer_, &dmp2000_, &digiblaster_ };
-   for (IPrinterDevice* device : devices)
+   for (IPrinterDevice* device : PrinterCatalog())
       if (id == device->Id()) return device;
    return nullptr;
 }

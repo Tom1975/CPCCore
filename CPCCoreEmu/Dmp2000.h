@@ -63,6 +63,7 @@ public:
 
    // DIP switch : a line feed after each carriage return
    void SetAutoLineFeed(bool on) { auto_line_feed_ = on; }
+   bool AutoLineFeed() const { return auto_line_feed_; }
 
    // A byte as the printer receives it (on the /STROBE edge)
    void Receive(unsigned char byte);

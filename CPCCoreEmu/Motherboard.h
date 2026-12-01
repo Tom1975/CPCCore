@@ -134,6 +134,10 @@ public:
    // Device catalogue : the devices of each connector, found by their identifier (configuration, saved states).
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
    // left as is (the devices keep their state). An unknown identifier is skipped and makes them return false.
+   // Every device each connector can take (catalogue order : the order the UI shows them)
+   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_ }; }
+   std::vector<IPrinterDevice*> PrinterCatalog() { return { &idle_printer_, &dmp2000_, &digiblaster_ }; }
+   IJoystickDevice* JoystickCatalog(int common) { return &joysticks_[common & 1]; }
    IExpansionDevice* FindExpansionDevice(const std::string& id);
    IPrinterDevice* FindPrinterDevice(const std::string& id);
    IJoystickDevice* FindJoystickDevice(const std::string& id, int common);
