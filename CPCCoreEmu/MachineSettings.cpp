@@ -153,6 +153,8 @@ bool MachineSettings::Load(bool force_reload)
    joystick_device_[0] = DeviceFromFile(buffer);
    configuration_manager_->GetConfiguration("Peripherals", "Joystick2", "none", buffer, sizeof buffer, file_path_.c_str());
    joystick_device_[1] = DeviceFromFile(buffer);
+   configuration_manager_->GetConfiguration("Peripherals", "Aux", "none", buffer, sizeof buffer, file_path_.c_str());
+   aux_device_ = DeviceFromFile(buffer);
    dmp2000_auto_line_feed_ = (configuration_manager_->GetConfigurationInt("dmp2000", "AutoLineFeed", 0, file_path_.c_str()) == 1);
    for (int socket = 0; socket < 16; socket++)
    {
@@ -208,6 +210,7 @@ bool MachineSettings::Save(const char* new_name)
    configuration_manager_->SetConfiguration("Peripherals", "Printer", DeviceToFile(printer_device_), file_path_.c_str());
    configuration_manager_->SetConfiguration("Peripherals", "Joystick1", DeviceToFile(joystick_device_[0]), file_path_.c_str());
    configuration_manager_->SetConfiguration("Peripherals", "Joystick2", DeviceToFile(joystick_device_[1]), file_path_.c_str());
+   configuration_manager_->SetConfiguration("Peripherals", "Aux", DeviceToFile(aux_device_), file_path_.c_str());
    configuration_manager_->SetConfiguration("dmp2000", "AutoLineFeed", dmp2000_auto_line_feed_ ? "1" : "0", file_path_.c_str());
    for (int socket = 0; socket < 16; socket++)
    {

@@ -694,3 +694,79 @@ TEST(RomBoard, HeaderNameAndLatchInTheState)
    delete machine;
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------
+// AUX socket (CPC Plus) and the Trojan Light Phazer
+
+TEST(AuxPort, NoSocketOnTheOlderCpc)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = BootBasic(dirImp, display, log, soundFactory, conf_manager);
+   EXPECT_FALSE(machine->GetMotherboard()->SetAuxDevice("trojan_phazer"));
+   EXPECT_EQ("", machine->GetMotherboard()->GetAuxDeviceId());
+   delete machine;
+}
+
+TEST(AuxPort, TrojanPhazerOnThePlus)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = new EmulatorEngine();
+   display.Init(false);
+   display.Show(false);
+   machine->SetDirectories(&dirImp);
+   machine->SetLog(&log);
+   machine->SetConfigurationManager(&conf_manager);
+   machine->Init(&display, &soundFactory);
+   machine->GetMem()->Initialisation();
+   machine->LoadConfiguration("CONF/CPC6128PLUSFR.cfg");
+   machine->Reinit();
+   machine->SetFixedSpeed(true);
+   machine->SetSpeedLimit(EmulatorEngine::E_FULL);
+   for (int i = 0; i < 150; ++i)
+      machine->RunTimeSlice(true);
+   Motherboard* board = machine->GetMotherboard();
+   ASSERT_TRUE(machine->IsPLUS());
+   ASSERT_TRUE(board->SetAuxDevice("trojan_phazer"));
+   EXPECT_EQ(1u, board->PluggedLightSensors().size());
+   TrojanPhazer* gun = board->GetTrojanPhazer();
+
+   // Trigger : Fire 2 of row 9, in parallel with the first joystick
+   KeyboardHandler* keyboard = machine->GetKeyboardHandler();
+   EXPECT_EQ(0x10, keyboard->GetKeyboardMap(9) & 0x10);
+   gun->HostTrigger(true);
+   EXPECT_EQ(0x00, keyboard->GetKeyboardMap(9) & 0x10);
+   gun->HostTrigger(false);
+
+   // Light : LPEN, without the trigger. Aimed at a lit point of the screen shown now.
+   int aim_x = -1, aim_y = -1;
+   for (int y = 40; y < 280 && aim_y < 0; y++)
+   {
+      for (int x = 200; x < 900; x++)
+      {
+         const unsigned int pixel = static_cast<unsigned int>(display.GetVideoBuffer(y)[x]);
+         if ((pixel & 0xFF) >= 0x80 || ((pixel >> 8) & 0xFF) >= 0x80 || ((pixel >> 16) & 0xFF) >= 0x80)
+         {
+            aim_x = x;
+            aim_y = y;
+            break;
+         }
+      }
+   }
+   ASSERT_GE(aim_y, 0) << "nothing lit on the screen of the Plus";
+   CRTC* crtc = machine->GetCRTC();
+   crtc->registers_list_[16] = crtc->registers_list_[17] = 0;
+   gun->HostAim(aim_x, aim_y);
+   for (int i = 0; i < 3; ++i) machine->RunTimeSlice(true);
+   EXPECT_NE(0, crtc->registers_list_[16] | crtc->registers_list_[17]) << "the Phazer pulsed LPEN";
+   gun->HostAway();
+
+   // Back to a CPC without the socket : the device stays plugged, the socket does nothing
+   board->SetPlus(false);
+   EXPECT_TRUE(board->PluggedLightSensors().empty());
+   gun->HostTrigger(true);
+   EXPECT_EQ(0x10, keyboard->GetKeyboardMap(9) & 0x10);
+   gun->HostTrigger(false);
+   delete machine;
+}

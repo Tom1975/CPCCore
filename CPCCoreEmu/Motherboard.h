@@ -163,6 +163,19 @@ public:
    LightPen* GetLightPen() { return &light_pen_; }
    MagnumPhaser* GetMagnumPhaser() { return &magnum_phaser_; }
    RomBoard* GetRomBoard() { return &rom_board_; }
+   // AUX socket (CPC Plus / GX4000 only)
+   AuxPort* GetAuxPort() { return &aux_port_; }
+   TrojanPhazer* GetTrojanPhazer() { return &trojan_phazer_; }
+   std::vector<IAuxDevice*> AuxCatalog() { return { &trojan_phazer_ }; }
+   IAuxDevice* FindAuxDevice(const std::string& id)
+   {
+      for (IAuxDevice* device : AuxCatalog())
+         if (id == device->Id()) return device;
+      return nullptr;
+   }
+   // "" : nothing plugged. False for a device on a machine without the socket (not a Plus).
+   bool SetAuxDevice(const std::string& id);
+   std::string GetAuxDeviceId() const { return aux_port_.Device() != nullptr ? aux_port_.Device()->Id() : std::string(); }
    JoystickLightGun* GetWestPhaser() { return &west_phaser_; }
    JoystickLightGun* GetGunstick() { return &gunstick_; }
    // The light sensors plugged now (light pen, light guns) : the host aims them
@@ -174,6 +187,7 @@ public:
       IJoystickDevice* com1 = joystick_port_.Device(JoystickPort::kCom1);
       if (com1 == &west_phaser_) sensors.push_back(&west_phaser_);
       if (com1 == &gunstick_) sensors.push_back(&gunstick_);
+      if (aux_port_.IsPresent() && aux_port_.Device() == &trojan_phazer_) sensors.push_back(&trojan_phazer_);
       return sensors;
    }
    IExpansionDevice* FindExpansionDevice(const std::string& id);
@@ -284,6 +298,8 @@ protected:
    bool light_sensors_added_ = false;
    MagnumPhaser magnum_phaser_;
    RomBoard rom_board_;
+   AuxPort aux_port_;
+   TrojanPhazer trojan_phazer_;
    JoystickLightGun west_phaser_{ "west_phaser", "Loriciel West Phaser", IJoystickDevice::kUp, IJoystickDevice::kFireBit5 };
    JoystickLightGun gunstick_{ "gunstick", "MHT Gunstick", IJoystickDevice::kDown, IJoystickDevice::kFireBit4 };
 

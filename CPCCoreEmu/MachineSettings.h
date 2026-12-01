@@ -113,6 +113,9 @@ public:
 	const std::string& GetPrinterDevice() const { return printer_device_; }
 	void SetPrinterDevice(const std::string& id) { printer_device_ = id; }
 	const std::string& GetJoystickDevice(int common) const { return joystick_device_[common & 1]; }
+	// AUX socket of the Plus (Aux=trojan_phazer), nothing by default
+	const std::string& GetAuxDevice() const { return aux_device_; }
+	void SetAuxDevice(const std::string& id) { aux_device_ = id; }
 	void SetJoystickDevice(int common, const std::string& id) { joystick_device_[common & 1] = id; }
 	// ROM board (section [rom_board]) : the ROM file of each socket (Socket_0 .. Socket_15), relative to the ROM
 	// directory as the upper ROMs, "" for an empty socket
@@ -166,6 +169,7 @@ protected:
 	std::vector<std::string> expansion_chain_;
 	std::string printer_device_;
 	std::string joystick_device_[2];
+	std::string aux_device_;
 	bool dmp2000_auto_line_feed_;
 	std::string rom_board_sockets_[16];
 

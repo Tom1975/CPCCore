@@ -1,6 +1,7 @@
 #pragma once
 
 #include "IJoystickDevice.h"
+#include "AuxPort.h"
 
 // The joystick connector of the CPC.
 //
@@ -39,11 +40,16 @@ public:
    // Matrix row the common pin is driven by
    static int Row(int common) { return (common == kCom1) ? 9 : 6; }
 
+   // The fire pins of the AUX socket (CPC Plus) are in parallel with the ones of the first joystick
+   void ConnectAux(const AuxPort* aux) { aux_ = aux; }
+
    // Switches closed between the pins and this common
    unsigned char Switches(int common) const
    {
       const IJoystickDevice* device = Device(common);
-      return (device != nullptr) ? device->Switches() : 0;
+      unsigned char switches = (device != nullptr) ? device->Switches() : 0;
+      if (common == kCom1 && aux_ != nullptr) switches |= aux_->Switches();
+      return switches;
    }
 
    // Frame latch of the host input (with the keyboard)
@@ -75,4 +81,5 @@ public:
 protected:
    IJoystickDevice* devices_[2];
    unsigned int deadline_[2];
+   const AuxPort* aux_ = nullptr;
 };

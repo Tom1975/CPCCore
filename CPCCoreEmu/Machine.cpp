@@ -1253,6 +1253,7 @@ void EmulatorEngine::ApplyPeripherals()
    motherboard_.SetPrinterDevice(current_settings_->GetPrinterDevice());
    motherboard_.SetJoystickDevice(JoystickPort::kCom1, current_settings_->GetJoystickDevice(0));
    motherboard_.SetJoystickDevice(JoystickPort::kCom2, current_settings_->GetJoystickDevice(1));
+   motherboard_.SetAuxDevice(current_settings_->GetAuxDevice());
    motherboard_.GetDmp2000()->SetAutoLineFeed(current_settings_->GetDmp2000AutoLineFeed());
    for (int socket = 0; socket < RomBoard::kNbSockets; socket++)
       LoadRomBoardSocket(socket, current_settings_->GetRomBoardSocket(socket));

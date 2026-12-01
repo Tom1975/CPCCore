@@ -4,6 +4,7 @@
 
 #include "IJoystickDevice.h"
 #include "LightPen.h"
+#include "AuxPort.h"
 
 // Light guns. The gun holds a photodiode behind a lens : when the beam lights the point of the screen the gun aims
 // at, the photodiode gives a pulse ; the software, which times its reads against the frame (or flashes the targets),
@@ -80,6 +81,29 @@ public:
    void Beam(unsigned int brightness) override
    {
       if (port_ != nullptr && trigger_ && brightness >= kThreshold)
+         port_->PulseLpen();
+   }
+   void HostTrigger(bool pressed) override { trigger_ = pressed; }
+
+protected:
+   std::atomic<bool> trigger_{ false };
+};
+
+// Trojan Light Phazer, on the AUX socket of the CPC Plus / GX4000 : the photodiode on LPEN (pin 3, the light pen
+// input of the CRTC), the trigger on Fire 2 (pin 4, row 9 bit 4) ; the light is not gated by the trigger.
+// PROVISIONAL (RealCpc README, 1 bis, P20) : one pixel, fixed brightness, no delay.
+class TrojanPhazer : public IAuxDevice, public ILightSensor
+{
+public:
+   static constexpr unsigned int kThreshold = 0x60;
+
+   const char* Id() const override { return "trojan_phazer"; }
+   const char* Name() const override { return "Trojan Light Phazer"; }
+   unsigned char Switches() const override { return trigger_ ? 0x10 : 0x00; }
+
+   void Beam(unsigned int brightness) override
+   {
+      if (port_ != nullptr && brightness >= kThreshold)
          port_->PulseLpen();
    }
    void HostTrigger(bool pressed) override { trigger_ = pressed; }

@@ -139,12 +139,16 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
    expansion_port_.ConnectMemory(&memory_);
    // LPEN -> LPSTB of the CRTC ; the light pen sees the beam of the monitor
    expansion_port_.ConnectLightPenStrobe(&crtc_);
+   // AUX socket (Plus) : its LPEN pin is the same signal, its fire pins are in parallel with the first joystick
+   aux_port_.ConnectLightPenStrobe(&crtc_);
+   joystick_port_.ConnectAux(&aux_port_);
    if (!light_sensors_added_)
    {
       monitor_.AddLightSensor(&light_pen_);
       monitor_.AddLightSensor(&magnum_phaser_);
       monitor_.AddLightSensor(&west_phaser_);
       monitor_.AddLightSensor(&gunstick_);
+      monitor_.AddLightSensor(&trojan_phazer_);
       light_sensors_added_ = true;
    }
    signals_.expansion_port_ = &expansion_port_;
@@ -196,6 +200,7 @@ void Motherboard::ResetChips()
 void Motherboard::SetPlus(bool plus)
 {
    plus_ = plus;
+   aux_port_.SetPresent(plus_);
 
    // Set component to "plus"
    signals_.SetPlus(plus_);
@@ -810,6 +815,19 @@ bool Motherboard::SetPrinterDevice(const std::string& id)
    if (device != nullptr)
       printer_port_.Plug(device);
    return id.empty() || device != nullptr;
+}
+
+bool Motherboard::SetAuxDevice(const std::string& id)
+{
+   IAuxDevice* device = id.empty() ? nullptr : FindAuxDevice(id);
+   if (!id.empty() && (device == nullptr || !plus_))
+      return false;
+   if (aux_port_.Device() == device)
+      return true;
+   aux_port_.Unplug();
+   if (device != nullptr)
+      aux_port_.Plug(device);
+   return true;
 }
 
 bool Motherboard::SetJoystickDevice(int common, const std::string& id)

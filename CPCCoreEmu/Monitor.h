@@ -38,7 +38,7 @@ public:
    void SetVGA(GateArray * vga);
    void SetKeyboard(IKeyboardHandler* keyboard){keyboard_ = keyboard;}
    // Light sensors in front of the screen (light pen, light guns) : told when the beam lights the point they look at
-   static constexpr int kMaxLightSensors = 4;
+   static constexpr int kMaxLightSensors = 8;
    void AddLightSensor(class ILightSensor* sensor) { if (nb_light_sensors_ < kMaxLightSensors) light_sensors_[nb_light_sensors_++] = sensor; }
 
    void SetScreen ( IDisplay* screen) {screen_ = screen;video_buffer_ = screen_->GetVideoBuffer (0); };

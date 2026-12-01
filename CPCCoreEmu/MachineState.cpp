@@ -104,6 +104,7 @@ const unsigned int kChunkPeripherals = 0x50455249;  // "PERI"
 const unsigned char kConnectorExpansion = 0;
 const unsigned char kConnectorPrinter = 1;
 const unsigned char kConnectorJoystick = 2;
+const unsigned char kConnectorAux = 3;
 
 // State of one plugged device : connector, position, identifier, version, then what the device keeps. Written for
 // the devices that have a state (PlayCity, Multiface II) ; the PlayCity payload is the one of the former "PCIT"
@@ -1473,6 +1474,12 @@ void MachineState::WritePeripherals(Motherboard* board, std::vector<unsigned cha
          ++nb;
       }
    }
+   const std::string aux = board->GetAuxDeviceId();
+   if (!aux.empty())
+   {
+      PutId(entries, kConnectorAux, 0, aux);
+      ++nb;
+   }
    payload.push_back(nb);
    payload.insert(payload.end(), entries.begin(), entries.end());
 
@@ -1491,6 +1498,7 @@ bool MachineState::ReadPeripherals(Motherboard* board, const unsigned char* p, s
    std::vector<std::string> chain;
    std::string printer;
    std::string joystick[2];
+   std::string aux;
    for (unsigned char i = 0; i < nb; i++)
    {
       unsigned char connector, position;
@@ -1499,6 +1507,7 @@ bool MachineState::ReadPeripherals(Motherboard* board, const unsigned char* p, s
       if (connector == kConnectorExpansion) chain.push_back(id);
       else if (connector == kConnectorPrinter) printer = id;
       else if (connector == kConnectorJoystick && position < 2) joystick[position] = id;
+      else if (connector == kConnectorAux) aux = id;
    }
 
    // A device this build does not know is left out, the others are plugged
@@ -1506,6 +1515,7 @@ bool MachineState::ReadPeripherals(Motherboard* board, const unsigned char* p, s
    board->SetPrinterDevice(printer);
    board->SetJoystickDevice(JoystickPort::kCom1, joystick[0]);
    board->SetJoystickDevice(JoystickPort::kCom2, joystick[1]);
+   board->SetAuxDevice(aux);
    // The latch as it was, without a /STROBE edge for the device : it saw this level already
    board->GetPrinterPort()->Restore(latch);
    return at == size;
