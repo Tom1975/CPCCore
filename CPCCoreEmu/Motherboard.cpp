@@ -21,6 +21,8 @@ Motherboard::Motherboard(SoundMixer* sound_mixer, IKeyboardHandler* keyboard_han
 {
    breakpoint_index_ = 0;
    memset(breakpoint_list_, 0, sizeof(breakpoint_list_));
+   // SOUND of the expansion connector : into the amplifier
+   expansion_port_.ConnectMixer(sound_mixer);
    // A printer ready on the printer connector by default
    printer_port_.Plug(&idle_printer_);
    // A joystick on COM1 by default ; the second one is plugged on demand (its switches type the keys of row 6)

@@ -107,6 +107,10 @@ public:
    PrinterPort* printer_port_;
    // Expansion connector
    ExpansionPort* expansion_port_;
+   // /WAIT of the expansion connector, held by a card
+   bool ExpansionWait() const;
+   // T2 of an I/O read, for the cards of the expansion connector
+   void InStart(unsigned short address);
    // Byte the cards put on the data bus during the last interrupt acknowledge (#FF : none)
    unsigned char expansion_vector_;
 

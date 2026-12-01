@@ -3,6 +3,7 @@
 #include "IClockable.h"
 #include "Memoire.h"
 #include "CRTC.h"
+#include "SoundMixer.h"
 
 #include <cstring>
 
@@ -22,12 +23,14 @@ bool ExpansionPort::Plug(IExpansionDevice* device)
    devices_[nb_devices_] = device;
    deadline_[nb_devices_] = 0;
    int_[nb_devices_] = false;
+   wait_[nb_devices_] = false;
    ++nb_devices_;
    RebuildDecodeTable();
 
    // Powered by the CPC from now on
    device->Plugged(this);
    UpdateMemory();
+   UpdateSound();
    return true;
 }
 
@@ -40,19 +43,23 @@ bool ExpansionPort::Unplug(IExpansionDevice* device)
 
       // Its lines go back to inactive
       if (int_[i]) --nb_int_;
+      if (wait_[i]) --nb_wait_;
 
       for (int j = i; j < nb_devices_ - 1; j++)
       {
          devices_[j] = devices_[j + 1];
          deadline_[j] = deadline_[j + 1];
          int_[j] = int_[j + 1];
+         wait_[j] = wait_[j + 1];
       }
       --nb_devices_;
       devices_[nb_devices_] = nullptr;
       RebuildDecodeTable();
 
+      wait_[nb_devices_] = false;
       device->Unplugged();
       UpdateMemory();
+      UpdateSound();
       return true;
    }
    return false;
@@ -163,4 +170,41 @@ void ExpansionPort::UpdateMemory()
       }
    }
    memory_->SetExpansionWindows(windows);
+}
+
+void ExpansionPort::SetWait(const IExpansionDevice* device, bool active)
+{
+   for (int i = 0; i < nb_devices_; i++)
+   {
+      if (devices_[i] == device)
+      {
+         if (wait_[i] != active)
+         {
+            wait_[i] = active;
+            nb_wait_ += active ? 1 : -1;
+         }
+         return;
+      }
+   }
+}
+
+void ExpansionPort::UpdateSound()
+{
+   int nb_sound = 0;
+   for (int i = 0; i < nb_devices_; i++)
+      if (devices_[i]->HasSound()) ++nb_sound;
+   if (mixer_ != nullptr)
+   {
+      if (nb_sound_ == 0 && nb_sound != 0) mixer_->AddExternalSource(this);
+      if (nb_sound_ != 0 && nb_sound == 0) mixer_->RemoveExternalSource(this);
+   }
+   nb_sound_ = nb_sound;
+}
+
+double ExpansionPort::GetSoundVolume()
+{
+   double level = 0.0;
+   for (int i = 0; i < nb_devices_; i++)
+      if (devices_[i]->HasSound()) level += devices_[i]->SoundLevel();
+   return level;
 }

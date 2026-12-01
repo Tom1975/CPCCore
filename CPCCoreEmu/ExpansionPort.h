@@ -5,6 +5,8 @@
 class IClockable;
 class Memory;
 class CRTC;
+class SoundMixer;
+#include "ISound.h"
 
 // The expansion connector of the CPC, with the cards plugged into it.
 //
@@ -15,12 +17,16 @@ class CRTC;
 //   when nobody drives it.
 // - /INT : open collector, low while one card at least holds it. CSig::Propagate samples it as the Gate Array INT.
 // - /NMI : open collector, the Z80A takes its falling edge : PulseNmi.
+// - /WAIT (READY) : open collector, low while one card at least holds it (SetWait). The Z80A samples it with the
+//   READY of the GATE ARRAY : an I/O cycle stays in Tw, one microsecond at a time, while a card holds it.
+// - SOUND : the analog outputs of the cards, summed into the amplifier of the CPC (an external source of the mixer
+//   while a card with a sound output is plugged).
 // - ROMDIS / RAMDIS : open collector, asserted by a card on the pages it serves (UpdateMemory). Two cards serving
 //   the same page would both drive the bus : the first one in the chain is kept.
 //
 // A machine without card pays one test on an empty decode table per I/O access, and the run loops do not tick the
 // port (HasDevices).
-class ExpansionPort
+class ExpansionPort : public IExternalSource
 {
 public:
    static constexpr int kMaxDevices = 8;
@@ -34,6 +40,8 @@ public:
    void ConnectMemory(Memory* memory) { memory_ = memory; }
    // LPEN (pin 47) goes to the LPSTB input of the CRTC
    void ConnectLightPenStrobe(CRTC* crtc) { crtc_ = crtc; }
+   // SOUND goes to the amplifier
+   void ConnectMixer(SoundMixer* mixer) { mixer_ = mixer; }
 
    // Plug a card at the end of the chain (hot plug allowed : the card starts from its power on state). False when
    // the chain is full or the card is already plugged.
@@ -51,6 +59,13 @@ public:
       const IoEntry& entry = io_table_[address >> 8];
       for (int i = 0; i < entry.nb; i++)
          devices_[entry.index[i]]->IoWrite(address, data);
+   }
+   // T2 of an I/O read : the cards that decode the address may hold /WAIT before the data is read
+   void IoReadStart(unsigned short address)
+   {
+      const IoEntry& entry = io_table_[address >> 8];
+      for (int i = 0; i < entry.nb; i++)
+         devices_[entry.index[i]]->IoReadStart(address);
    }
    // data : what the internal chips put on the bus ; the cards that drive it pull bits low
    void IoRead(unsigned short address, unsigned char& data)
@@ -88,6 +103,13 @@ public:
    void PulseNmi();
    // LPEN : a pulse, the CRTC takes its rising edge
    void PulseLpen();
+   // /WAIT (READY), held by a card until it releases it
+   void SetWait(const IExpansionDevice* device, bool active);
+   bool WaitActive() const { return nb_wait_ != 0; }
+
+   // SOUND (IExternalSource of the mixer) : the sum of the cards
+   bool SoundOn() override { return nb_sound_ != 0; }
+   double GetSoundVolume() override;
    // A card changed ROMDIS / RAMDIS or the memory it drives : the memory map is rebuilt
    void UpdateMemory();
 
@@ -134,4 +156,10 @@ private:
    IClockable* nmi_line_;
    Memory* memory_;
    CRTC* crtc_ = nullptr;
+   SoundMixer* mixer_ = nullptr;
+   bool wait_[kMaxDevices] = {};
+   int nb_wait_ = 0;
+   int nb_sound_ = 0;
+
+   void UpdateSound();
 };

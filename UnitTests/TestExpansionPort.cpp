@@ -5,6 +5,7 @@
 #include "Motherboard.h"
 #include "ExpansionPort.h"
 #include "PlayCity.h"
+#include "SoundMixer.h"
 #include "MultifaceII.h"
 
 #include <vector>
@@ -769,4 +770,111 @@ TEST(AuxPort, TrojanPhazerOnThePlus)
    EXPECT_EQ(0x10, keyboard->GetKeyboardMap(9) & 0x10);
    gun->HostTrigger(false);
    delete machine;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// /WAIT and SOUND
+
+namespace
+{
+// Holds /WAIT for 'wait_us' microseconds after each access to #F8xx ; drives SOUND at a fixed level
+class SlowCard : public IExpansionDevice
+{
+public:
+   explicit SlowCard(int wait_us) : wait_us_(wait_us) {}
+   const char* Id() const override { return "slow"; }
+   const char* Name() const override { return "Slow card"; }
+   int IoRanges(const IoRange** ranges) const override { *ranges = &range_; return 1; }
+   void PowerOn() override { left_ = 0; }
+   unsigned int Tick() override
+   {
+      if (left_ > 0 && --left_ == 0) port_->SetWait(this, false);
+      return 4;   // 1 us
+   }
+   void IoWrite(unsigned short address, unsigned char) override { Access(address); }
+   void IoReadStart(unsigned short address) override { Access(address); }
+   bool IoRead(unsigned short address, unsigned char& data) override
+   {
+      if ((address & 0xFF00) != 0xF800) return false;
+      data = 0x42;
+      return true;
+   }
+   bool HasSound() const override { return sound_; }
+   double SoundLevel() const override { return 0.25; }
+
+   bool sound_ = false;
+
+private:
+   bool Access(unsigned short address)
+   {
+      if ((address & 0xFF00) != 0xF800) return false;
+      if (wait_us_ > 0)
+      {
+         left_ = wait_us_;
+         port_->SetWait(this, true);
+      }
+      return true;
+   }
+   IoRange range_{ 0xFF00, 0xF800 };
+   int wait_us_;
+   int left_ = 0;
+};
+
+// Loops over OUT (C),A (or IN A,(C)) to #F800, 1000 times : the count left after one slice (20 ms)
+int LoopsLeft(int wait_us, bool in)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+   SlowCard card(wait_us);
+   EXPECT_TRUE(machine->GetMotherboard()->GetExpansionPort()->Plug(&card));
+   Poke(machine, 0x4000, {
+      0xF3,                         // DI
+      0x01, 0x00, 0xF8,             // LD BC,#F800
+      0x21, 0xE8, 0x03,             // LD HL,1000
+      0xED, static_cast<unsigned char>(in ? 0x78 : 0x79),   // loop : IN A,(C) / OUT (C),A
+      0x2B,                         // DEC HL
+      0x7C, 0xB5,                   // LD A,H : OR L
+      0x20, 0xF9,                   // JR NZ,loop
+      0x18, 0xFE                    // JR $
+   });
+   RunFrom4000(machine, 1);
+   const int left = machine->GetProc()->hl_.w;
+   machine->GetMotherboard()->GetExpansionPort()->Unplug(&card);
+   delete machine;
+   return left;
+}
+}
+
+TEST(ExpansionPort, WaitHeldByACardStretchesTheIoCycles)
+{
+   // About 11 us a loop without wait : the 1000 loops are done within the slice
+   EXPECT_EQ(0, LoopsLeft(0, false));
+   // 20 us of /WAIT after each OUT : about 20 us more a loop, some 600-700 loops in 20 ms
+   const int out_left = LoopsLeft(20, false);
+   EXPECT_GT(out_left, 250);
+   EXPECT_LT(out_left, 500);
+   // The same on IN, read once /WAIT is released
+   const int in_left = LoopsLeft(20, true);
+   EXPECT_GT(in_left, 250);
+   EXPECT_LT(in_left, 500);
+}
+
+TEST(ExpansionPort, SoundOfTheCardsGoesToTheAmplifier)
+{
+   ExpansionPort port;
+   SoundMixer mixer;
+   port.ConnectMixer(&mixer);
+   SlowCard card(0);
+   card.sound_ = true;
+   SlowCard silent(0);
+   EXPECT_FALSE(port.SoundOn());
+   ASSERT_TRUE(port.Plug(&silent));
+   EXPECT_FALSE(port.SoundOn()) << "a card without a sound output";
+   ASSERT_TRUE(port.Plug(&card));
+   EXPECT_TRUE(port.SoundOn());
+   EXPECT_DOUBLE_EQ(0.25, port.GetSoundVolume());
+   ASSERT_TRUE(port.Unplug(&card));
+   EXPECT_FALSE(port.SoundOn());
+   EXPECT_FALSE(port.WaitActive());
 }

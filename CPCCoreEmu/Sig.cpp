@@ -99,6 +99,16 @@ void CSig::Propagate()
 
 }
 
+void CSig::InStart(unsigned short address)
+{
+   expansion_port_->IoReadStart(address);
+}
+
+bool CSig::ExpansionWait() const
+{
+   return expansion_port_->WaitActive();
+}
+
 void CSig::M1()
 {
    // The Z80A calls M1 on the /M1 cycle of its NMI response only

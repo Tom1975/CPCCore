@@ -9,7 +9,8 @@ class ExpansionPort;
 // - CPC to card : A0-A15 and D0-D7 on I/O writes (IoWrite), /M1 of the NMI response (NmiAcknowledge), the interrupt
 //   acknowledge (/M1 and /IORQ low together, InterruptAcknowledge), CURSOR from the CRTC (Cursor), /RESET (Reset),
 //   the 4 MHz clock (Tick).
-// - card to CPC : D0-D7 on I/O reads (IoRead) and during the interrupt acknowledge, /INT (a level, held through
+// - card to CPC : /WAIT (ExpansionPort::SetWait : the Z80A stays in its I/O cycle while it is held), SOUND
+//   (SoundLevel), D0-D7 on I/O reads (IoRead) and during the interrupt acknowledge, /INT (a level, held through
 //   ExpansionPort::SetInt until the card releases it), /NMI (ExpansionPort::PulseNmi : the Z80A takes /NMI on
 //   its falling edge), ROMDIS and RAMDIS with the memory the card drives instead (GetMemoryWindow, read again by
 //   the port on ExpansionPort::UpdateMemory).
@@ -65,6 +66,9 @@ public:
 
    // I/O write (OUT) on an address of one of the card's windows.
    virtual void IoWrite(unsigned short /*address*/, unsigned char /*data*/) {}
+   // Start of an I/O read (T2 : /IORQ and /RD low, the address on the bus) : a slow card asserts /WAIT here, the data
+   // is read once it is released (IoRead).
+   virtual void IoReadStart(unsigned short /*address*/) {}
    // I/O read (IN) on an address of one of the card's windows. Returns true when the card drives the data bus.
    virtual bool IoRead(unsigned short /*address*/, unsigned char& /*data*/) { return false; }
 
@@ -80,6 +84,12 @@ public:
 
    // CURSOR output of the CRTC, one pulse each time it is active.
    virtual void Cursor() {}
+
+   // SOUND pin : an analog output of the card, mixed by the amplifier of the CPC (both channels, as the PSG mono).
+   // HasSound : the card drives the pin (the port mixes it while such a card is plugged) ; SoundLevel : its level
+   // now, -1 .. 1 (0 : silence).
+   virtual bool HasSound() const { return false; }
+   virtual double SoundLevel() const { return 0.0; }
 
 protected:
    ExpansionPort* port_ = nullptr;
