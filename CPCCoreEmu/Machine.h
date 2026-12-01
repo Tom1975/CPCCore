@@ -116,6 +116,9 @@ public:
    }
    // Plug the devices the machine settings name (section [Peripherals])
    void ApplyPeripherals();
+   // A ROM file in a socket of the ROM board : relative to the ROM directory (as the upper ROMs) or absolute ; an
+   // empty path empties the socket. False when the file cannot be read.
+   bool LoadRomBoardSocket(int socket, const std::string& path);
 
 
    KeyboardHandler* GetKeyboardHandler () { return &keyboardhandler_;}

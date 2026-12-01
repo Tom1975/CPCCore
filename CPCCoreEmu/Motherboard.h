@@ -22,6 +22,7 @@
 #include "AmxMouse.h"
 #include "LightPen.h"
 #include "LightGuns.h"
+#include "RomBoard.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -150,7 +151,7 @@ public:
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
    // left as is (the devices keep their state). An unknown identifier is skipped and makes them return false.
    // Every device each connector can take (catalogue order : the order the UI shows them)
-   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_, &light_pen_, &magnum_phaser_ }; }
+   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_ }; }
    std::vector<IPrinterDevice*> PrinterCatalog() { return { &idle_printer_, &dmp2000_, &digiblaster_ }; }
    // COM1 takes a joystick or the AMX Mouse, COM2 the second joystick
    std::vector<IJoystickDevice*> JoystickCatalog(int common)
@@ -161,6 +162,7 @@ public:
    AmxMouse* GetAmxMouse() { return &amx_mouse_; }
    LightPen* GetLightPen() { return &light_pen_; }
    MagnumPhaser* GetMagnumPhaser() { return &magnum_phaser_; }
+   RomBoard* GetRomBoard() { return &rom_board_; }
    JoystickLightGun* GetWestPhaser() { return &west_phaser_; }
    JoystickLightGun* GetGunstick() { return &gunstick_; }
    // The light sensors plugged now (light pen, light guns) : the host aims them
@@ -281,6 +283,7 @@ protected:
    LightPen light_pen_;
    bool light_sensors_added_ = false;
    MagnumPhaser magnum_phaser_;
+   RomBoard rom_board_;
    JoystickLightGun west_phaser_{ "west_phaser", "Loriciel West Phaser", IJoystickDevice::kUp, IJoystickDevice::kFireBit5 };
    JoystickLightGun gunstick_{ "gunstick", "MHT Gunstick", IJoystickDevice::kDown, IJoystickDevice::kFireBit4 };
 

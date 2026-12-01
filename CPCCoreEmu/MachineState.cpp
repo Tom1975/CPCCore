@@ -1523,6 +1523,8 @@ void MachineState::WriteDevices(Motherboard* board, std::vector<unsigned char>& 
          WritePlayCity(board, payload);
       else if (chain[i] == board->GetMultiface()->Id())
          WriteMultiface(board, payload);
+      else if (chain[i] == board->GetRomBoard()->Id())
+         payload.push_back(board->GetRomBoard()->Latch());   // the ROMs are the configuration, not the state
       else
          continue;   // no state
 
@@ -1549,6 +1551,12 @@ bool MachineState::ReadDevice(Motherboard* board, const unsigned char* p, size_t
       return ReadPlayCity(board, &p[at], size - at);
    if (id == board->GetMultiface()->Id())
       return ReadMultiface(board, &p[at], size - at);
+   if (id == board->GetRomBoard()->Id())
+   {
+      if (size - at != 1) return false;
+      board->GetRomBoard()->SetLatch(p[at]);
+      return true;
+   }
    return true;
 }
 

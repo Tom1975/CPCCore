@@ -154,6 +154,13 @@ bool MachineSettings::Load(bool force_reload)
    configuration_manager_->GetConfiguration("Peripherals", "Joystick2", "none", buffer, sizeof buffer, file_path_.c_str());
    joystick_device_[1] = DeviceFromFile(buffer);
    dmp2000_auto_line_feed_ = (configuration_manager_->GetConfigurationInt("dmp2000", "AutoLineFeed", 0, file_path_.c_str()) == 1);
+   for (int socket = 0; socket < 16; socket++)
+   {
+      char socket_key[16];
+      sprintf(socket_key, "Socket_%i", socket);
+      configuration_manager_->GetConfiguration("rom_board", socket_key, "", buffer, sizeof buffer, file_path_.c_str());
+      rom_board_sockets_[socket] = buffer;
+   }
 
    return true;
 }
@@ -202,6 +209,12 @@ bool MachineSettings::Save(const char* new_name)
    configuration_manager_->SetConfiguration("Peripherals", "Joystick1", DeviceToFile(joystick_device_[0]), file_path_.c_str());
    configuration_manager_->SetConfiguration("Peripherals", "Joystick2", DeviceToFile(joystick_device_[1]), file_path_.c_str());
    configuration_manager_->SetConfiguration("dmp2000", "AutoLineFeed", dmp2000_auto_line_feed_ ? "1" : "0", file_path_.c_str());
+   for (int socket = 0; socket < 16; socket++)
+   {
+      char socket_key[16];
+      sprintf(socket_key, "Socket_%i", socket);
+      configuration_manager_->SetConfiguration("rom_board", socket_key, rom_board_sockets_[socket].c_str(), file_path_.c_str());
+   }
 
    // The values are only in memory until the file is written
    configuration_manager_->CloseFile();

@@ -591,3 +591,106 @@ TEST(LightGun, GunsSeeTheLitScreenOnly)
    magnum->HostAway();
    delete machine;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// ROM board
+
+#include "HackItV7.rom.h"
+
+namespace
+{
+// A background ROM : its initialisation (#C010, called by the firmware at power on) returns at once
+std::vector<unsigned char> MarkerRom()
+{
+   std::vector<unsigned char> rom(0x4000, 0);
+   const unsigned char header[] = {
+      0x01, 0x01, 0x00, 0x00,   // background ROM, mark 1, version 0.0
+      0x09, 0xC0,               // command names at #C009
+      0xC3, 0x10, 0xC0,         // #C006 : JP init
+      'M', 'A', 'R', 'K' | 0x80, 0x00,
+   };
+   std::copy(std::begin(header), std::end(header), rom.begin());
+   const unsigned char init[] = { 0x3E, 0x5A, 0x32, 0x00, 0x90, 0x37, 0xC9 };   // LD A,#5A : LD (#9000),A : SCF : RET
+   std::copy(std::begin(init), std::end(init), rom.begin() + 0x10);
+   return rom;
+}
+}
+
+TEST(RomBoard, SelectedSocketDrivesTheUpperRom)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = BootBasic(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+   RomBoard* roms = board->GetRomBoard();
+   ASSERT_TRUE(board->GetExpansionPort()->Plug(roms));
+   const std::vector<unsigned char> marker = MarkerRom();
+   ASSERT_TRUE(roms->LoadSocket(5, marker.data(), static_cast<unsigned int>(marker.size())));
+   EXPECT_EQ("MARK", roms->RomName(5));
+
+   // Upper ROM on (RMR), then OUT #DF05 / #DF00 : the board drives ROM 5, the CPC its BASIC for 0
+   Memory* mem = machine->GetMem();
+   board->GetExpansionPort()->IoWrite(0xDF00, 5);
+   mem->SetSupROMConnected(true);
+   mem->SetLogicalROM(5);
+   EXPECT_EQ(0x01, mem->Get(0xC000));
+   EXPECT_EQ('M', mem->Get(0xC009));
+   board->GetExpansionPort()->IoWrite(0xDF00, 0);
+   mem->SetLogicalROM(0);
+   EXPECT_NE(0x01, mem->Get(0xC000)) << "ROM 0 : the BASIC of the CPC";
+   // Upper ROM off : the RAM, whatever the latch
+   board->GetExpansionPort()->IoWrite(0xDF00, 5);
+   mem->SetLogicalROM(5);
+   mem->SetSupROMConnected(false);
+   mem->Set(0xC000, 0x77);
+   EXPECT_EQ(0x77, mem->Get(0xC000));
+   delete machine;
+}
+
+TEST(RomBoard, FirmwareInitialisesTheBackgroundRomAtPowerOn)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = BootBasic(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+   ASSERT_TRUE(board->GetExpansionPort()->Plug(board->GetRomBoard()));
+   const std::vector<unsigned char> marker = MarkerRom();
+   ASSERT_TRUE(board->GetRomBoard()->LoadSocket(6, marker.data(), static_cast<unsigned int>(marker.size())));
+
+   // A breakpoint on its initialisation (#C010) : reached with ROM 6 selected on the board
+   machine->AddBreakpoint(0xC010);
+   machine->OnOff();
+   bool reached = false;
+   for (int i = 0; i < 300 && !reached; ++i)
+      reached = machine->RunTimeSlice() != 0;
+   ASSERT_TRUE(reached) << "the firmware never called the initialisation of ROM 6";
+   // The break is taken on the fetch of #C010 : the PC already points to the next byte
+   EXPECT_GE(machine->GetProc()->pc_, 0xC010);
+   EXPECT_LE(machine->GetProc()->pc_, 0xC011);
+   EXPECT_EQ(6, board->GetRomBoard()->Latch());
+   delete machine;
+}
+
+TEST(RomBoard, HeaderNameAndLatchInTheState)
+{
+   RomBoard roms;
+   ASSERT_TRUE(roms.LoadSocket(0, HackitROMV07, sizeof(HackitROMV07), "HackItV7.rom"));
+   EXPECT_EQ("HACKIT", roms.RomName(0));
+   EXPECT_EQ("", roms.RomName(1));
+   roms.ClearSocket(0);
+   EXPECT_FALSE(roms.IsFilled(0));
+
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+   ASSERT_TRUE(board->SetExpansionChain({ "rom_board" }));
+   board->GetExpansionPort()->IoWrite(0xDF00, 9);
+   std::vector<unsigned char> state;
+   ASSERT_TRUE(MachineState::Save(machine, state));
+   board->GetExpansionPort()->IoWrite(0xDF00, 2);
+   ASSERT_TRUE(MachineState::Load(machine, state.data(), state.size()));
+   EXPECT_EQ(9, board->GetRomBoard()->Latch());
+   delete machine;
+}
+

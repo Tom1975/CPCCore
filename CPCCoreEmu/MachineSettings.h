@@ -114,6 +114,10 @@ public:
 	void SetPrinterDevice(const std::string& id) { printer_device_ = id; }
 	const std::string& GetJoystickDevice(int common) const { return joystick_device_[common & 1]; }
 	void SetJoystickDevice(int common, const std::string& id) { joystick_device_[common & 1] = id; }
+	// ROM board (section [rom_board]) : the ROM file of each socket (Socket_0 .. Socket_15), relative to the ROM
+	// directory as the upper ROMs, "" for an empty socket
+	const std::string& GetRomBoardSocket(int socket) const { return rom_board_sockets_[socket & 15]; }
+	void SetRomBoardSocket(int socket, const std::string& path) { rom_board_sockets_[socket & 15] = path; }
 	// DMP 2000 (section [dmp2000]) : DIP switch, line feed after each carriage return
 	bool GetDmp2000AutoLineFeed() const { return dmp2000_auto_line_feed_; }
 	void SetDmp2000AutoLineFeed(bool on) { dmp2000_auto_line_feed_ = on; }
@@ -163,6 +167,7 @@ protected:
 	std::string printer_device_;
 	std::string joystick_device_[2];
 	bool dmp2000_auto_line_feed_;
+	std::string rom_board_sockets_[16];
 
 };
 

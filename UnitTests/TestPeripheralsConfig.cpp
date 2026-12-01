@@ -118,6 +118,7 @@ TEST(PeripheralsConfig, SettingsRoundTrip)
    saved.SetPrinterDevice("");                 // nothing on the printer connector
    saved.SetJoystickDevice(1, "joystick");
    saved.SetDmp2000AutoLineFeed(true);
+   saved.SetRomBoardSocket(3, "HackIt.rom");
    ASSERT_TRUE(saved.Save(path));
 
    MachineSettings loaded;
@@ -129,6 +130,8 @@ TEST(PeripheralsConfig, SettingsRoundTrip)
    EXPECT_EQ("joystick", loaded.GetJoystickDevice(0));
    EXPECT_EQ("joystick", loaded.GetJoystickDevice(1));
    EXPECT_TRUE(loaded.GetDmp2000AutoLineFeed());
+   EXPECT_EQ("HackIt.rom", loaded.GetRomBoardSocket(3));
+   EXPECT_EQ("", loaded.GetRomBoardSocket(4));
 }
 
 TEST(PeripheralsConfig, CatalogPlugsTheChainInOrder)

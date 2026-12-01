@@ -1254,6 +1254,39 @@ void EmulatorEngine::ApplyPeripherals()
    motherboard_.SetJoystickDevice(JoystickPort::kCom1, current_settings_->GetJoystickDevice(0));
    motherboard_.SetJoystickDevice(JoystickPort::kCom2, current_settings_->GetJoystickDevice(1));
    motherboard_.GetDmp2000()->SetAutoLineFeed(current_settings_->GetDmp2000AutoLineFeed());
+   for (int socket = 0; socket < RomBoard::kNbSockets; socket++)
+      LoadRomBoardSocket(socket, current_settings_->GetRomBoardSocket(socket));
+}
+
+bool EmulatorEngine::LoadRomBoardSocket(int socket, const std::string& path)
+{
+   RomBoard* board = motherboard_.GetRomBoard();
+   if (path.empty())
+   {
+      board->ClearSocket(socket);
+      return true;
+   }
+   fs::path file(path);
+   if (file.is_relative())
+   {
+      fs::path base = (directories_ != nullptr) ? fs::path(directories_->GetBaseDirectory()) : fs::path();
+      file = base / ROMPath / file;
+   }
+   FILE* file_rom = nullptr;
+   if (fopen_s(&file_rom, file.string().c_str(), "rb") != 0 || file_rom == nullptr)
+   {
+      board->ClearSocket(socket);
+      return false;
+   }
+   std::vector<unsigned char> rom(RomBoard::kRomSize, 0);
+   const size_t read_size = fread(rom.data(), 1, rom.size(), file_rom);
+   fclose(file_rom);
+   if (read_size == 0)
+   {
+      board->ClearSocket(socket);
+      return false;
+   }
+   return board->LoadSocket(socket, rom.data(), static_cast<unsigned int>(read_size), path);
 }
 
 bool EmulatorEngine::IsQuickSnapAvailable ()
