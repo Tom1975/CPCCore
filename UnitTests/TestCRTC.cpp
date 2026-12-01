@@ -141,8 +141,8 @@ void ProgramStandardEuropeanScreen(CRTC& crtc)
 // Runs CRTC::ClockCharacter() : the CRTC's own per-type tick function, the
 // bus interface (pending I/O) and the VSYNC pin -- everything CRTC::Tick()
 // does except gate_array_->Tick() [unsafe, see file header], cursor-line
-// handling [no-op: cursor_line_ is nullptr by default] and lightpen
-// bookkeeping [no-op: gun_button_ is 0 by default].
+// handling [no-op: cursor_line_ is nullptr by default]. R16 / R17 only change
+// on a LPSTB edge (CRTC::LightPenStrobe).
 // One call = one microsecond of CRTC time.
 void Advance(CRTC& crtc)
 {

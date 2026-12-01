@@ -4,6 +4,7 @@
 
 class IClockable;
 class Memory;
+class CRTC;
 
 // The expansion connector of the CPC, with the cards plugged into it.
 //
@@ -31,6 +32,8 @@ public:
    void ConnectNmi(IClockable* nmi_line) { nmi_line_ = nmi_line; }
    // Memory map, which ROMDIS / RAMDIS act on
    void ConnectMemory(Memory* memory) { memory_ = memory; }
+   // LPEN (pin 47) goes to the LPSTB input of the CRTC
+   void ConnectLightPenStrobe(CRTC* crtc) { crtc_ = crtc; }
 
    // Plug a card at the end of the chain (hot plug allowed : the card starts from its power on state). False when
    // the chain is full or the card is already plugged.
@@ -83,6 +86,8 @@ public:
    void SetInt(const IExpansionDevice* device, bool active);
    bool IntActive() const { return nb_int_ != 0; }
    void PulseNmi();
+   // LPEN : a pulse, the CRTC takes its rising edge
+   void PulseLpen();
    // A card changed ROMDIS / RAMDIS or the memory it drives : the memory map is rebuilt
    void UpdateMemory();
 
@@ -128,4 +133,5 @@ private:
 
    IClockable* nmi_line_;
    Memory* memory_;
+   CRTC* crtc_ = nullptr;
 };

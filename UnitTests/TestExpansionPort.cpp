@@ -450,3 +450,81 @@ TEST(ExpansionPort, MultifaceStateIsSavedWhilePlugged)
    EXPECT_EQ(0xA7, machine->GetMem()->Get(0x2345));
    delete machine;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Light pen : the beam of the monitor -> photodiode -> LPEN -> LPSTB of the CRTC -> R16 / R17
+
+namespace
+{
+// A CPC 6128 with its firmware, at the BASIC prompt (the screen shows the paper)
+EmulatorEngine* BootBasic(DirectoriesImp& dirImp, CDisplay& display, Log& log,
+                          SoundFactory& soundFactory, ConfigurationManager& conf_manager)
+{
+   EmulatorEngine* machine = new EmulatorEngine();
+   display.Init(false);
+   display.Show(false);
+   machine->SetDirectories(&dirImp);
+   machine->SetLog(&log);
+   machine->SetConfigurationManager(&conf_manager);
+   machine->Init(&display, &soundFactory);
+   machine->GetMem()->Initialisation();
+   machine->LoadConfiguration("CONF/CPC6128FR.cfg");
+   machine->Reinit();
+   machine->SetFixedSpeed(true);
+   machine->SetSpeedLimit(EmulatorEngine::E_FULL);
+   for (int i = 0; i < 150; ++i)
+      machine->RunTimeSlice(true);
+   return machine;
+}
+
+unsigned short PenAddress(EmulatorEngine* machine, int x, int y, int frames)
+{
+   CRTC* crtc = machine->GetCRTC();
+   crtc->registers_list_[16] = 0;
+   crtc->registers_list_[17] = 0;
+   machine->GetMotherboard()->GetLightPen()->HostAim(x, y);
+   // The run loop that draws the screen (the light pen sees what the monitor shows)
+   for (int i = 0; i < frames; ++i)
+      machine->RunTimeSlice(true);
+   return static_cast<unsigned short>((crtc->registers_list_[16] << 8) | crtc->registers_list_[17]);
+}
+}
+
+TEST(LightPen, BeamOnThePenLatchesTheRefreshAddress)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = BootBasic(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+
+   // Not plugged : nothing reaches the CRTC
+   EXPECT_EQ(0, PenAddress(machine, 500, 150, 3));
+
+   ASSERT_TRUE(board->GetExpansionPort()->Plug(board->GetLightPen()));
+   // The BASIC paper (blue) : the screen starts at #3000 (R12 / R13), 40 characters a row, 8 lines a row
+   const unsigned short at = PenAddress(machine, 500, 150, 3);
+   EXPECT_GE(at, 0x3000);
+   EXPECT_LT(at, 0x3400);
+   EXPECT_EQ(at + 1, PenAddress(machine, 516, 150, 3)) << "16 pixels to the right : the next character";
+   EXPECT_EQ(at + 40, PenAddress(machine, 500, 158, 3)) << "8 lines down : the next row of characters";
+
+   // On the black of the horizontal flyback : no light, no strobe
+   EXPECT_EQ(0, PenAddress(machine, 1000, 150, 3));
+
+   board->GetLightPen()->HostAway();
+   ASSERT_TRUE(board->GetExpansionPort()->Unplug(board->GetLightPen()));
+   delete machine;
+}
+
+TEST(LightPen, Crtc1StatusSaysTheRegisterIsFull)
+{
+   CRTC crtc;
+   crtc.DefinirTypeCRTC(CRTC::UM6845R);
+   crtc.LightPenStrobe();
+   EXPECT_EQ(0x40, crtc.In(0xBE00) & 0x40);
+   crtc.Out(0xBC00, 16);
+   crtc.In(0xBF00);
+   EXPECT_EQ(0x00, crtc.In(0xBE00) & 0x40) << "reading R16 empties it";
+}
+
+

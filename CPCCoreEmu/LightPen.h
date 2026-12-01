@@ -1,0 +1,52 @@
+#pragma once
+
+#include <atomic>
+
+#include "IExpansionDevice.h"
+
+// What the monitor tells a light sensor in front of the screen (Monitor::Tick)
+class ILightSensor
+{
+public:
+   virtual ~ILightSensor() = default;
+   // Point of the screen the sensor looks at, in the coordinates of the monitor (beam x in pixels, line) : -1 when
+   // it looks at nothing. Read on each microsecond by the monitor : kept in atomics, the host moves it.
+   int AimX() const { return aim_x_; }
+   int AimY() const { return aim_y_; }
+   // The beam passed the point with this brightness (0-255, the brightest of the three guns)
+   virtual void Beam(unsigned int brightness) = 0;
+
+protected:
+   std::atomic<int> aim_x_{ -1 };
+   std::atomic<int> aim_y_{ -1 };
+};
+
+// DK'tronics light pen, on the expansion connector.
+//
+// A photodiode and its amplifier : when the beam lights the point of the screen the pen is held against, the pen
+// gives a pulse on LPEN (expansion connector pin 47 -> LPSTB of the CRTC, pin 3), whose rising edge latches the
+// refresh address of the CRTC in R16 / R17 (CRTC::LightPenStrobe).
+//
+// PROVISIONAL (RealCpc README, 1 bis, P19) : the photodiode sees one pixel, it triggers above a fixed brightness,
+// with no delay between the beam and the pulse ; the button of the pen is not modelled (its wiring is not known).
+class LightPen : public IExpansionDevice, public ILightSensor
+{
+public:
+   static constexpr unsigned int kThreshold = 0x60;
+
+   const char* Id() const override { return "lightpen"; }
+   const char* Name() const override { return "DK'tronics light pen"; }
+   int IoRanges(const IoRange** ranges) const override { *ranges = nullptr; return 0; }
+   void PowerOn() override {}
+   void Unplugged() override { HostAway(); IExpansionDevice::Unplugged(); }
+
+   // Host : the point the pen is held against (monitor coordinates), or nothing
+   void HostAim(int x, int y) { aim_x_ = x; aim_y_ = y; }
+   void HostAway() { aim_y_ = -1; aim_x_ = -1; }
+
+   void Beam(unsigned int brightness) override
+   {
+      if (port_ != nullptr && brightness >= kThreshold)
+         port_->PulseLpen();
+   }
+};

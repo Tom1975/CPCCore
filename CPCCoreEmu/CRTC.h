@@ -44,7 +44,6 @@ public:
    void ClockCharacter();
    void SetCursorLine(IClockable * cursor_line) {cursor_line_ = cursor_line;};
 
-   void GunSet(int x, int y, int button) { gun_x_ = x; gun_y_ = y; gun_button_ = button; };
 
    unsigned char In ( unsigned short address );
 
@@ -52,9 +51,6 @@ public:
 
    TypeCRTC type_crtc_;
 
-   int gun_x_;
-   int gun_y_;
-   int gun_button_;
 
    unsigned short ma_;
    unsigned char vlc_;          // Raster counter
@@ -224,6 +220,8 @@ public:
    bool DispEn(int half = 0) const;
    bool VSyncPin() const { return ff4_ && !vsync_ghost_; }
    unsigned char ReadRegister();
+   // LPSTB (pin 3) rising edge : the refresh address in R16 / R17 (LPEN of the expansion connector, pin 47)
+   void LightPenStrobe();
    bool C9EqualsR9() const;
    bool InterlaceOn() const { return (registers_list_[8] & 0x01) != 0; }
    bool InterlaceVideo() const { return (registers_list_[8] & 0x03) == 0x03; }

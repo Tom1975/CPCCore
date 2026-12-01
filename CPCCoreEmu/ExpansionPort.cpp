@@ -2,6 +2,7 @@
 #include "ExpansionPort.h"
 #include "IClockable.h"
 #include "Memoire.h"
+#include "CRTC.h"
 
 #include <cstring>
 
@@ -129,6 +130,12 @@ void ExpansionPort::SetInt(const IExpansionDevice* device, bool active)
          return;
       }
    }
+}
+
+void ExpansionPort::PulseLpen()
+{
+   if (crtc_ != nullptr)
+      crtc_->LightPenStrobe();
 }
 
 void ExpansionPort::PulseNmi()

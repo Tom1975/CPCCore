@@ -20,6 +20,7 @@
 #include "JoystickPort.h"
 #include "StandardJoystick.h"
 #include "AmxMouse.h"
+#include "LightPen.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -148,7 +149,7 @@ public:
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
    // left as is (the devices keep their state). An unknown identifier is skipped and makes them return false.
    // Every device each connector can take (catalogue order : the order the UI shows them)
-   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_ }; }
+   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_, &light_pen_ }; }
    std::vector<IPrinterDevice*> PrinterCatalog() { return { &idle_printer_, &dmp2000_, &digiblaster_ }; }
    // COM1 takes a joystick or the AMX Mouse, COM2 the second joystick
    std::vector<IJoystickDevice*> JoystickCatalog(int common)
@@ -157,6 +158,7 @@ public:
       return { &joysticks_[1] };
    }
    AmxMouse* GetAmxMouse() { return &amx_mouse_; }
+   LightPen* GetLightPen() { return &light_pen_; }
    IExpansionDevice* FindExpansionDevice(const std::string& id);
    IPrinterDevice* FindPrinterDevice(const std::string& id);
    IJoystickDevice* FindJoystickDevice(const std::string& id, int common);
@@ -261,6 +263,7 @@ protected:
    JoystickPort joystick_port_;
    StandardJoystick joysticks_[2];
    AmxMouse amx_mouse_;
+   LightPen light_pen_;
 
    DskTypeManager disk_type_manager_;
 

@@ -212,7 +212,6 @@ public:
    void OnOff ();
 
 
-   void GunSet(int x, int y, int button) { GetCRTC()->GunSet ( x, y, button); };
 
    // Disk and tape
    void InsertBlankDisk ( unsigned int drive_number, IDisk::DiskType );
