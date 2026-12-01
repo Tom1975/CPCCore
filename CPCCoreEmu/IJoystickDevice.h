@@ -27,4 +27,14 @@ public:
 
    // What the host maps onto the device (a gamepad, keys) : IKeyboardHandler::joy_* bits
    virtual void HostInput(unsigned int /*joy_bits*/) {}
+
+   // Host input taken into the emulation, once a frame with the keyboard (KeyboardHandler::ValidateKeyboardMap)
+   virtual void Latch() {}
+
+   // A device with its own clock (an interface that sends pulses) : 4 MHz ticks until the next call
+   static constexpr unsigned int kNoClock = 0xFFFFFFFF;
+   virtual bool HasClock() const { return false; }
+   virtual unsigned int Tick() { return kNoClock; }
+   // Plugged : the device starts from its power on state
+   virtual void PowerOn() {}
 };

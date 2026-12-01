@@ -14,19 +14,24 @@ public:
    static constexpr int kCom1 = 0;   // row 9
    static constexpr int kCom2 = 1;   // row 6
 
-   JoystickPort() : devices_{ nullptr, nullptr } {}
+   static constexpr unsigned int kNever = 0xFFFFFFFF;
+
+   JoystickPort() : devices_{ nullptr, nullptr }, deadline_{ kNever, kNever } {}
 
    bool Plug(IJoystickDevice* device, int common)
    {
       if (device == nullptr || common < 0 || common > 1 || devices_[common] != nullptr) return false;
       if (devices_[1 - common] == device) return false;
       devices_[common] = device;
+      device->PowerOn();
+      deadline_[common] = device->HasClock() ? 0 : kNever;
       return true;
    }
    bool Unplug(int common)
    {
       if (common < 0 || common > 1 || devices_[common] == nullptr) return false;
       devices_[common] = nullptr;
+      deadline_[common] = kNever;
       return true;
    }
    IJoystickDevice* Device(int common) const { return (common == 0 || common == 1) ? devices_[common] : nullptr; }
@@ -41,6 +46,33 @@ public:
       return (device != nullptr) ? device->Switches() : 0;
    }
 
+   // Frame latch of the host input (with the keyboard)
+   void Latch()
+   {
+      for (IJoystickDevice* device : devices_)
+         if (device != nullptr) device->Latch();
+   }
+
+   // Scheduler, as ExpansionPort : run loops count time from 0 at the start of each slice
+   bool HasClock() const { return deadline_[0] != kNever || deadline_[1] != kNever; }
+   void Tick(unsigned int now)
+   {
+      for (int common = 0; common < 2; common++)
+      {
+         if (deadline_[common] <= now)
+         {
+            const unsigned int next = devices_[common]->Tick();
+            deadline_[common] = (next == IJoystickDevice::kNoClock) ? kNever : deadline_[common] + next;
+         }
+      }
+   }
+   void Rebase(unsigned int elapsed)
+   {
+      for (unsigned int& deadline : deadline_)
+         if (deadline != kNever) deadline = (deadline > elapsed) ? deadline - elapsed : 0;
+   }
+
 protected:
    IJoystickDevice* devices_[2];
+   unsigned int deadline_[2];
 };

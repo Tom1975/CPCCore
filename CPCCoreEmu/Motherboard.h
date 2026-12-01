@@ -19,6 +19,7 @@
 #include "Digiblaster.h"
 #include "JoystickPort.h"
 #include "StandardJoystick.h"
+#include "AmxMouse.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -120,6 +121,18 @@ public:
    Digiblaster* GetDigiblaster() { return &digiblaster_; }
    // Joystick connector, and the two joysticks (COM1, then COM2 through the pass-through of the first)
    JoystickPort* GetJoystickPort() { return &joystick_port_; }
+   // Devices with their own clock on the connectors : the run loops tick them
+   bool HasClockedDevices() const { return expansion_port_.HasDevices() || joystick_port_.HasClock(); }
+   void TickDevices(unsigned int now)
+   {
+      expansion_port_.Tick(now);
+      joystick_port_.Tick(now);
+   }
+   void RebaseDevices(unsigned int elapsed)
+   {
+      expansion_port_.Rebase(elapsed);
+      joystick_port_.Rebase(elapsed);
+   }
    StandardJoystick* GetJoystick(int index) { return &joysticks_[index & 1]; }
    // Printer cable plugged or not : unplugged, nothing drives BUSY and the PPI reads it high
    // (port B bit 6, PPI8255::ComposePortB)
@@ -137,7 +150,13 @@ public:
    // Every device each connector can take (catalogue order : the order the UI shows them)
    std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_ }; }
    std::vector<IPrinterDevice*> PrinterCatalog() { return { &idle_printer_, &dmp2000_, &digiblaster_ }; }
-   IJoystickDevice* JoystickCatalog(int common) { return &joysticks_[common & 1]; }
+   // COM1 takes a joystick or the AMX Mouse, COM2 the second joystick
+   std::vector<IJoystickDevice*> JoystickCatalog(int common)
+   {
+      if ((common & 1) == 0) return { &joysticks_[0], &amx_mouse_ };
+      return { &joysticks_[1] };
+   }
+   AmxMouse* GetAmxMouse() { return &amx_mouse_; }
    IExpansionDevice* FindExpansionDevice(const std::string& id);
    IPrinterDevice* FindPrinterDevice(const std::string& id);
    IJoystickDevice* FindJoystickDevice(const std::string& id, int common);
@@ -241,6 +260,7 @@ protected:
    Digiblaster digiblaster_;
    JoystickPort joystick_port_;
    StandardJoystick joysticks_[2];
+   AmxMouse amx_mouse_;
 
    DskTypeManager disk_type_manager_;
 
@@ -334,7 +354,7 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
       }*/
 
       if constexpr (components_present)
-         expansion_port_.Tick(next_cycle);
+         TickDevices(next_cycle);
 
       // Propagate SIG
       signals_.Propagate();
@@ -351,5 +371,5 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
       component_elapsed_time_[index++] = elapsed_time_fdc - nb_cycles;
 
    if constexpr (components_present)
-      expansion_port_.Rebase(nb_cycles);
+      RebaseDevices(nb_cycles);
 }

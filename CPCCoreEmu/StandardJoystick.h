@@ -14,6 +14,9 @@ public:
 
    unsigned char Switches() const override { return switches_; }
 
+   // The host input is taken once a frame, with the keyboard
+   void Latch() override { switches_ = pending_; }
+
    void HostInput(unsigned int joy_bits) override
    {
       unsigned char switches = 0;
@@ -24,9 +27,10 @@ public:
       if (joy_bits & IKeyboardHandler::joy_but1) switches |= kFireBit6;
       if (joy_bits & IKeyboardHandler::joy_but2) switches |= kFireBit5;
       if (joy_bits & IKeyboardHandler::joy_but3) switches |= kFireBit4;
-      switches_ = switches;
+      pending_ = switches;
    }
 
 protected:
+   unsigned char pending_ = 0;
    unsigned char switches_ = 0;
 };

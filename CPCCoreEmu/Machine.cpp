@@ -1049,7 +1049,7 @@ void EmulatorEngine::RunFullSpeed()
    {
       if (current_settings_->FDCPlugged())
       {
-         if (!motherboard_.GetExpansionPort()->HasDevices())
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<true, true, false>(run_time);
          }
@@ -1061,7 +1061,7 @@ void EmulatorEngine::RunFullSpeed()
       }
       else
       {
-         if (!motherboard_.GetExpansionPort()->HasDevices())
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<true, false, false>(run_time);
          }
@@ -1077,7 +1077,7 @@ void EmulatorEngine::RunFullSpeed()
    {
       if (current_settings_->FDCPlugged())
       {
-         if (!motherboard_.GetExpansionPort()->HasDevices())
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<false, true, false>(run_time);
          }
@@ -1089,7 +1089,7 @@ void EmulatorEngine::RunFullSpeed()
       }
       else
       {
-         if (!motherboard_.GetExpansionPort()->HasDevices())
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<false, false, false>(run_time);
          }
@@ -1142,7 +1142,7 @@ void EmulatorEngine::RunOptimized(unsigned int nb_cycles)
 {
    const bool tape = current_settings_->TapePlugged();
    const bool fdc = current_settings_->FDCPlugged();
-   const bool expansions = motherboard_.GetExpansionPort()->HasDevices();
+   const bool expansions = motherboard_.HasClockedDevices();
 
    if (tape)
    {

@@ -465,8 +465,8 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
-      if (expansion_port_.HasDevices())
-         expansion_port_.Tick(next_cycle);
+      if (HasClockedDevices())
+         TickDevices(next_cycle);
 
       signals_.Propagate();
       ++next_cycle;
@@ -517,7 +517,7 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
    component_elapsed_time_[index++] = elapsed_time_tape - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_crtc - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_fdc - next_cycle;
-   expansion_port_.Rebase(next_cycle);
+   RebaseDevices(next_cycle);
 
    if (run_ &&  step_)
    {
@@ -594,8 +594,8 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
-      if (expansion_port_.HasDevices())
-         expansion_port_.Tick(next_cycle);
+      if (HasClockedDevices())
+         TickDevices(next_cycle);
 
       signals_.Propagate();
       ++next_cycle;
@@ -657,7 +657,7 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
    component_elapsed_time_[index++] = elapsed_time_tape - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_crtc - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_fdc - next_cycle;
-   expansion_port_.Rebase(next_cycle);
+   RebaseDevices(next_cycle);
 
    if (run_ &&  step_)
    {
@@ -738,7 +738,9 @@ IPrinterDevice* Motherboard::FindPrinterDevice(const std::string& id)
 IJoystickDevice* Motherboard::FindJoystickDevice(const std::string& id, int common)
 {
    if (common < 0 || common > 1) return nullptr;
-   return (id == joysticks_[common].Id()) ? &joysticks_[common] : nullptr;
+   for (IJoystickDevice* device : JoystickCatalog(common))
+      if (id == device->Id()) return device;
+   return nullptr;
 }
 
 std::vector<std::string> Motherboard::GetExpansionChain() const

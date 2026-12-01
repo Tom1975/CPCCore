@@ -81,16 +81,25 @@ void KeyboardHandler::Init(bool* register_replaced)
 void KeyboardHandler::ValidateKeyboardMap()
 {
    memcpy(keyboard_lines_, keyboard_lines_cached_, sizeof(keyboard_lines_cached_));
-   // The joystick switches are in parallel with the keys of the row their common pin is driven by
+   // The host input of the joysticks is taken with the keys
    if (joystick_port_ != nullptr)
-   {
-      for (int common = 0; common < 2; common++)
-         keyboard_lines_[JoystickPort::Row(common)] &= static_cast<unsigned char>(~joystick_port_->Switches(common));
-   }
+      joystick_port_->Latch();
 }
 
 unsigned char KeyboardHandler::GetKeyboardMap(int index)
 {
+   // The joystick switches are in parallel with the keys of the row their common pin is driven by : read as they
+   // are now (a mouse interface changes them between two frames)
+   if (joystick_port_ != nullptr && (index == 9 || index == 6))
+   {
+      const unsigned char switches = joystick_port_->Switches(index == 9 ? JoystickPort::kCom1 : JoystickPort::kCom2);
+      if (switches != 0)
+      {
+         const unsigned char line = keyboard_lines_[index] & static_cast<unsigned char>(~switches);
+         return console_wiring_ ? (line | 0xC0) : line;
+      }
+   }
+
    if (console_wiring_)
    {
       // GX4000: nothing is wired to the matrix but the Pause button and the two
