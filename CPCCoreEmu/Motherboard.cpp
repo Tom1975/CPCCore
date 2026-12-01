@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "Motherboard.h"
 
+#include <algorithm>
+
 Motherboard::Motherboard(SoundMixer* sound_mixer, IKeyboardHandler* keyboard_handler):
    step_in_(false),
    step_(false),
@@ -717,4 +719,97 @@ void Motherboard::RemoveBreakpoint(unsigned short addr)
          return;
       }
    }
+}
+
+IExpansionDevice* Motherboard::FindExpansionDevice(const std::string& id)
+{
+   IExpansionDevice* devices[] = { &play_city_, &multiface2_ };
+   for (IExpansionDevice* device : devices)
+      if (id == device->Id()) return device;
+   return nullptr;
+}
+
+IPrinterDevice* Motherboard::FindPrinterDevice(const std::string& id)
+{
+   IPrinterDevice* devices[] = { &idle_printer_, &dmp2000_, &digiblaster_ };
+   for (IPrinterDevice* device : devices)
+      if (id == device->Id()) return device;
+   return nullptr;
+}
+
+IJoystickDevice* Motherboard::FindJoystickDevice(const std::string& id, int common)
+{
+   if (common < 0 || common > 1) return nullptr;
+   return (id == joysticks_[common].Id()) ? &joysticks_[common] : nullptr;
+}
+
+std::vector<std::string> Motherboard::GetExpansionChain() const
+{
+   std::vector<std::string> ids;
+   for (int i = 0; i < expansion_port_.NbDevices(); i++)
+      ids.push_back(expansion_port_.Device(i)->Id());
+   return ids;
+}
+
+std::string Motherboard::GetPrinterDeviceId() const
+{
+   return (printer_port_.Device() != nullptr) ? printer_port_.Device()->Id() : std::string();
+}
+
+std::string Motherboard::GetJoystickDeviceId(int common) const
+{
+   const IJoystickDevice* device = joystick_port_.Device(common);
+   return (device != nullptr) ? device->Id() : std::string();
+}
+
+bool Motherboard::SetExpansionChain(const std::vector<std::string>& ids)
+{
+   // The devices the chain will hold, in order
+   std::vector<IExpansionDevice*> chain;
+   bool all_known = true;
+   for (const std::string& id : ids)
+   {
+      IExpansionDevice* device = FindExpansionDevice(id);
+      if (device == nullptr || std::find(chain.begin(), chain.end(), device) != chain.end())
+      {
+         all_known = all_known && (device != nullptr);
+         continue;
+      }
+      chain.push_back(device);
+   }
+
+   bool same = (static_cast<int>(chain.size()) == expansion_port_.NbDevices());
+   for (size_t i = 0; same && i < chain.size(); i++)
+      same = (expansion_port_.Device(static_cast<int>(i)) == chain[i]);
+   if (same)
+      return all_known;
+
+   while (expansion_port_.NbDevices() > 0)
+      expansion_port_.Unplug(expansion_port_.Device(expansion_port_.NbDevices() - 1));
+   for (IExpansionDevice* device : chain)
+      expansion_port_.Plug(device);
+   return all_known;
+}
+
+bool Motherboard::SetPrinterDevice(const std::string& id)
+{
+   IPrinterDevice* device = id.empty() ? nullptr : FindPrinterDevice(id);
+   if (printer_port_.Device() == device)
+      return id.empty() || device != nullptr;
+   printer_port_.Unplug();
+   if (device != nullptr)
+      printer_port_.Plug(device);
+   return id.empty() || device != nullptr;
+}
+
+bool Motherboard::SetJoystickDevice(int common, const std::string& id)
+{
+   if (common < 0 || common > 1) return false;
+   IJoystickDevice* device = id.empty() ? nullptr : FindJoystickDevice(id, common);
+   if (joystick_port_.Device(common) == device)
+      return id.empty() || device != nullptr;
+   joystick_port_.Unplug(common);
+   if (device != nullptr)
+      joystick_port_.Plug(device, common);
+   return id.empty() || device != nullptr;
 }

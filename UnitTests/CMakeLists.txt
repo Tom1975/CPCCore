@@ -80,6 +80,7 @@ add_executable( unitTests
                      TestExpansionPort.cpp
                      TestPrinterPort.cpp
                      TestJoystickPort.cpp
+                     TestPeripheralsConfig.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
                      TestAsicDma.cpp

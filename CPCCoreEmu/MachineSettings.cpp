@@ -16,6 +16,16 @@ MachineSettings::MachineSettings() :loaded_(false), configuration_manager_(nullp
    tape_present_ = true;
    pal_present_ = true;
    type_crtc_ = CRTC::AMS40226;
+   printer_device_ = "idle_printer";
+   joystick_device_[0] = "joystick";
+   dmp2000_auto_line_feed_ = false;
+}
+
+namespace
+{
+// "none" in the file : nothing plugged (an empty value cannot be told from a missing key)
+std::string DeviceFromFile(const char* value) { return (strcmp(value, "none") == 0) ? std::string() : std::string(value); }
+const char* DeviceToFile(const std::string& id) { return id.empty() ? "none" : id.c_str(); }
 }
 
 MachineSettings::~MachineSettings()
@@ -120,6 +130,31 @@ bool MachineSettings::Load(bool force_reload)
    configuration_manager_->GetConfiguration("Keyboard", "Type", "", buffer, 1024, file_path_.c_str());
    keyboard_config_ = buffer;
 
+   // Peripherals
+   configuration_manager_->GetConfiguration("Peripherals", "Expansion", "none", buffer, sizeof buffer, file_path_.c_str());
+   expansion_chain_.clear();
+   {
+      std::string chain = DeviceFromFile(buffer);
+      size_t start = 0;
+      while (start < chain.size())
+      {
+         size_t end = chain.find(',', start);
+         if (end == std::string::npos) end = chain.size();
+         std::string id = chain.substr(start, end - start);
+         id.erase(0, id.find_first_not_of(' '));
+         id.erase(id.find_last_not_of(' ') + 1);
+         if (!id.empty()) expansion_chain_.push_back(id);
+         start = end + 1;
+      }
+   }
+   configuration_manager_->GetConfiguration("Peripherals", "Printer", "idle_printer", buffer, sizeof buffer, file_path_.c_str());
+   printer_device_ = DeviceFromFile(buffer);
+   configuration_manager_->GetConfiguration("Peripherals", "Joystick1", "joystick", buffer, sizeof buffer, file_path_.c_str());
+   joystick_device_[0] = DeviceFromFile(buffer);
+   configuration_manager_->GetConfiguration("Peripherals", "Joystick2", "none", buffer, sizeof buffer, file_path_.c_str());
+   joystick_device_[1] = DeviceFromFile(buffer);
+   dmp2000_auto_line_feed_ = (configuration_manager_->GetConfigurationInt("dmp2000", "AutoLineFeed", 0, file_path_.c_str()) == 1);
+
    return true;
 }
 
@@ -157,6 +192,16 @@ bool MachineSettings::Save(const char* new_name)
 
    // Keyboard
    configuration_manager_->SetConfiguration("Keyboard", "Type", keyboard_config_.c_str(), file_path_.c_str());
+
+   // Peripherals
+   std::string chain;
+   for (const std::string& id : expansion_chain_)
+      chain += (chain.empty() ? "" : ",") + id;
+   configuration_manager_->SetConfiguration("Peripherals", "Expansion", DeviceToFile(chain), file_path_.c_str());
+   configuration_manager_->SetConfiguration("Peripherals", "Printer", DeviceToFile(printer_device_), file_path_.c_str());
+   configuration_manager_->SetConfiguration("Peripherals", "Joystick1", DeviceToFile(joystick_device_[0]), file_path_.c_str());
+   configuration_manager_->SetConfiguration("Peripherals", "Joystick2", DeviceToFile(joystick_device_[1]), file_path_.c_str());
+   configuration_manager_->SetConfiguration("dmp2000", "AutoLineFeed", dmp2000_auto_line_feed_ ? "1" : "0", file_path_.c_str());
 
    // The values are only in memory until the file is written
    configuration_manager_->CloseFile();

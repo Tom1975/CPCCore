@@ -1242,6 +1242,18 @@ void EmulatorEngine::ChangeConfig(MachineSettings* current_settings)
    // todo : update computer
    current_settings_ = current_settings;
    UpdateComputer();
+   ApplyPeripherals();
+}
+
+void EmulatorEngine::ApplyPeripherals()
+{
+   // What the machine settings plug into each connector (left as is when already in place). Only when the settings
+   // change : switching the CPC off and on does not unplug anything, a device plugged since stays plugged.
+   motherboard_.SetExpansionChain(current_settings_->GetExpansionChain());
+   motherboard_.SetPrinterDevice(current_settings_->GetPrinterDevice());
+   motherboard_.SetJoystickDevice(JoystickPort::kCom1, current_settings_->GetJoystickDevice(0));
+   motherboard_.SetJoystickDevice(JoystickPort::kCom2, current_settings_->GetJoystickDevice(1));
+   motherboard_.GetDmp2000()->SetAutoLineFeed(current_settings_->GetDmp2000AutoLineFeed());
 }
 
 bool EmulatorEngine::IsQuickSnapAvailable ()

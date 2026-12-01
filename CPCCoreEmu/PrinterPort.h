@@ -31,6 +31,14 @@ public:
          device_->Pins(DataPins(), StrobeActive());
    }
    unsigned char Latch() const { return latch_; }
+   // State restore : the latch as it was ; the device takes the levels without seeing an edge (it saw them
+   // before the state was saved)
+   void Restore(unsigned char latch)
+   {
+      latch_ = latch;
+      if (device_ != nullptr)
+         device_->SyncPins(DataPins(), StrobeActive());
+   }
    unsigned char DataPins() const { return latch_ & 0x7F; }
    bool StrobeActive() const { return (latch_ & 0x80) != 0; }
 

@@ -59,6 +59,7 @@ public:
    void Plugged(PrinterPort* port) override;
    void PowerOn() override;
    void Pins(unsigned char data, bool strobe) override;
+   void SyncPins(unsigned char /*data*/, bool strobe) override { strobe_ = strobe; }
 
    // DIP switch : a line feed after each carriage return
    void SetAutoLineFeed(bool on) { auto_line_feed_ = on; }

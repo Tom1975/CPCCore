@@ -1,5 +1,8 @@
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include "Z80_Full.h"
 #include "Sig.h"
 #include "Asic.h"
@@ -127,6 +130,19 @@ public:
    }
    PlayCity* GetPlayCity() { return &play_city_; }
    MultifaceII* GetMultiface() { return &multiface2_; }
+
+   // Device catalogue : the devices of each connector, found by their identifier (configuration, saved states).
+   // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
+   // left as is (the devices keep their state). An unknown identifier is skipped and makes them return false.
+   IExpansionDevice* FindExpansionDevice(const std::string& id);
+   IPrinterDevice* FindPrinterDevice(const std::string& id);
+   IJoystickDevice* FindJoystickDevice(const std::string& id, int common);
+   bool SetExpansionChain(const std::vector<std::string>& ids);
+   bool SetPrinterDevice(const std::string& id);          // "" : nothing plugged
+   bool SetJoystickDevice(int common, const std::string& id);
+   std::vector<std::string> GetExpansionChain() const;
+   std::string GetPrinterDeviceId() const;
+   std::string GetJoystickDeviceId(int common) const;
    // Expansion connector : plug / unplug cards between two run slices (hot plug allowed)
    ExpansionPort* GetExpansionPort() { return &expansion_port_; }
    DMA* GetDMA(int i) { return &dma_[i]; }

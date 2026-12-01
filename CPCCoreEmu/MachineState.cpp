@@ -98,8 +98,17 @@ const unsigned int kChunkDma = 0x444D4158;  // "DMAX"
 // on.
 const unsigned int kChunkPlayCity = 0x50434954;  // "PCIT"
 
-// Multiface II, written while it is plugged : its RAM (the ROM is the card's own) and its paging latches.
-const unsigned int kChunkMultiface = 0x4D463258;  // "MF2X"
+// Peripherals : what is plugged into each connector, and the printer latch of the CPC. Written always ; a state
+// without it (older builds) leaves the connectors as they are. Entries : connector, position, identifier.
+const unsigned int kChunkPeripherals = 0x50455249;  // "PERI"
+const unsigned char kConnectorExpansion = 0;
+const unsigned char kConnectorPrinter = 1;
+const unsigned char kConnectorJoystick = 2;
+
+// State of one plugged device : connector, position, identifier, version, then what the device keeps. Written for
+// the devices that have a state (PlayCity, Multiface II) ; the PlayCity payload is the one of the former "PCIT"
+// chunk, which is still read.
+const unsigned int kChunkDevice = 0x44455643;  // "DEVC"
 
 // Expansion RAM beyond the first 64 KB page.
 //
@@ -1366,11 +1375,6 @@ void MachineState::WritePlayCity(Motherboard* board, std::vector<unsigned char>&
 {
    PlayCity* pc = board->GetPlayCity();
 
-   const size_t length_at = out.size() + 4;
-   PutU32(out, kChunkPlayCity);
-   PutU32(out, 0);
-   const size_t payload_at = out.size();
-
    out.push_back(pc->z84c30_.interrupt_vector_);
    for (int i = 0; i < 4; ++i)
    {
@@ -1400,22 +1404,11 @@ void MachineState::WritePlayCity(Motherboard* board, std::vector<unsigned char>&
    // Interrupt pending flip-flops of the CTC (added with the expansion connector : absent from older states)
    for (int i = 0; i < 4; ++i)
       out.push_back(pc->z84c30_.int_pending_[i] ? 1 : 0);
-
-   const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
-   out[length_at + 0] = payload_size & 0xFF;
-   out[length_at + 1] = (payload_size >> 8) & 0xFF;
-   out[length_at + 2] = (payload_size >> 16) & 0xFF;
-   out[length_at + 3] = (payload_size >> 24) & 0xFF;
 }
 
 void MachineState::WriteMultiface(Motherboard* board, std::vector<unsigned char>& out)
 {
    MultifaceII* mf2 = board->GetMultiface();
-   if (!board->GetExpansionPort()->IsPlugged(mf2))
-      return;
-
-   PutU32(out, kChunkMultiface);
-   PutU32(out, 2 + (MultifaceII::kMemorySize - MultifaceII::kRamStart));
    out.push_back(mf2->IsPagedIn() ? 1 : 0);
    out.push_back(mf2->IsStopPending() ? 1 : 0);
    const unsigned char* memory = mf2->GetMemory();
@@ -1428,6 +1421,134 @@ bool MachineState::ReadMultiface(Motherboard* board, const unsigned char* p, siz
    MultifaceII* mf2 = board->GetMultiface();
    memcpy(&mf2->GetMemory()[MultifaceII::kRamStart], &p[2], MultifaceII::kMemorySize - MultifaceII::kRamStart);
    mf2->SetState(p[0] != 0, p[1] != 0);
+   return true;
+}
+
+namespace
+{
+void PutId(std::vector<unsigned char>& out, unsigned char connector, unsigned char position, const std::string& id)
+{
+   out.push_back(connector);
+   out.push_back(position);
+   out.push_back(static_cast<unsigned char>(id.size()));
+   out.insert(out.end(), id.begin(), id.end());
+}
+
+bool GetId(const unsigned char* p, size_t size, size_t& at, unsigned char& connector, unsigned char& position,
+           std::string& id)
+{
+   if (at + 3 > size) return false;
+   connector = p[at++];
+   position = p[at++];
+   const size_t length = p[at++];
+   if (at + length > size) return false;
+   id.assign(reinterpret_cast<const char*>(&p[at]), length);
+   at += length;
+   return true;
+}
+}
+
+void MachineState::WritePeripherals(Motherboard* board, std::vector<unsigned char>& out)
+{
+   std::vector<unsigned char> payload;
+   payload.push_back(board->GetPrinterPort()->Latch());
+
+   const std::vector<std::string> chain = board->GetExpansionChain();
+   std::vector<unsigned char> entries;
+   unsigned char nb = 0;
+   for (size_t i = 0; i < chain.size(); i++, nb++)
+      PutId(entries, kConnectorExpansion, static_cast<unsigned char>(i), chain[i]);
+   const std::string printer = board->GetPrinterDeviceId();
+   if (!printer.empty())
+   {
+      PutId(entries, kConnectorPrinter, 0, printer);
+      ++nb;
+   }
+   for (int common = 0; common < 2; common++)
+   {
+      const std::string joystick = board->GetJoystickDeviceId(common);
+      if (!joystick.empty())
+      {
+         PutId(entries, kConnectorJoystick, static_cast<unsigned char>(common), joystick);
+         ++nb;
+      }
+   }
+   payload.push_back(nb);
+   payload.insert(payload.end(), entries.begin(), entries.end());
+
+   PutU32(out, kChunkPeripherals);
+   PutU32(out, static_cast<unsigned int>(payload.size()));
+   out.insert(out.end(), payload.begin(), payload.end());
+}
+
+bool MachineState::ReadPeripherals(Motherboard* board, const unsigned char* p, size_t size)
+{
+   if (size < 2) return false;
+   size_t at = 0;
+   const unsigned char latch = p[at++];
+   const unsigned char nb = p[at++];
+
+   std::vector<std::string> chain;
+   std::string printer;
+   std::string joystick[2];
+   for (unsigned char i = 0; i < nb; i++)
+   {
+      unsigned char connector, position;
+      std::string id;
+      if (!GetId(p, size, at, connector, position, id)) return false;
+      if (connector == kConnectorExpansion) chain.push_back(id);
+      else if (connector == kConnectorPrinter) printer = id;
+      else if (connector == kConnectorJoystick && position < 2) joystick[position] = id;
+   }
+
+   // A device this build does not know is left out, the others are plugged
+   board->SetExpansionChain(chain);
+   board->SetPrinterDevice(printer);
+   board->SetJoystickDevice(JoystickPort::kCom1, joystick[0]);
+   board->SetJoystickDevice(JoystickPort::kCom2, joystick[1]);
+   // The latch as it was, without a /STROBE edge for the device : it saw this level already
+   board->GetPrinterPort()->Restore(latch);
+   return at == size;
+}
+
+void MachineState::WriteDevices(Motherboard* board, std::vector<unsigned char>& out)
+{
+   const std::vector<std::string> chain = board->GetExpansionChain();
+   for (size_t i = 0; i < chain.size(); i++)
+   {
+      std::vector<unsigned char> payload;
+      PutId(payload, kConnectorExpansion, static_cast<unsigned char>(i), chain[i]);
+      PutU16(payload, 1);   // version
+      if (chain[i] == board->GetPlayCity()->Id())
+         WritePlayCity(board, payload);
+      else if (chain[i] == board->GetMultiface()->Id())
+         WriteMultiface(board, payload);
+      else
+         continue;   // no state
+
+      PutU32(out, kChunkDevice);
+      PutU32(out, static_cast<unsigned int>(payload.size()));
+      out.insert(out.end(), payload.begin(), payload.end());
+   }
+}
+
+bool MachineState::ReadDevice(Motherboard* board, const unsigned char* p, size_t size)
+{
+   size_t at = 0;
+   unsigned char connector, position;
+   std::string id;
+   if (!GetId(p, size, at, connector, position, id)) return false;
+   if (at + 2 > size) return false;
+   const unsigned short version = GetU16(&p[at]);
+   at += 2;
+
+   // A device of a newer version, or one this build does not know : skipped, the device keeps its power on state
+   if (version != 1 || connector != kConnectorExpansion)
+      return true;
+   if (id == board->GetPlayCity()->Id())
+      return ReadPlayCity(board, &p[at], size - at);
+   if (id == board->GetMultiface()->Id())
+      return ReadMultiface(board, &p[at], size - at);
    return true;
 }
 
@@ -1697,8 +1818,8 @@ bool MachineState::Save(EmulatorEngine* machine, std::vector<unsigned char>& out
    WriteTape(machine->GetMotherboard(), out);
    WritePpi(machine->GetMotherboard(), out);
    WriteDma(machine->GetMotherboard(), out);
-   WritePlayCity(machine->GetMotherboard(), out);
-   WriteMultiface(machine->GetMotherboard(), out);
+   WritePeripherals(machine->GetMotherboard(), out);
+   WriteDevices(machine->GetMotherboard(), out);
    WriteExtendedRam(machine->GetMotherboard(), out);
    WriteCartridge(machine->GetMotherboard(), out);
 
@@ -1784,9 +1905,14 @@ bool MachineState::Load(EmulatorEngine* machine, const unsigned char* buffer, si
          if (!ReadDma(machine->GetMotherboard(), &buffer[at], length))
             return false;
       }
-      else if (id == kChunkMultiface)
+      else if (id == kChunkPeripherals)
       {
-         if (!ReadMultiface(machine->GetMotherboard(), &buffer[at], length))
+         if (!ReadPeripherals(machine->GetMotherboard(), &buffer[at], length))
+            return false;
+      }
+      else if (id == kChunkDevice)
+      {
+         if (!ReadDevice(machine->GetMotherboard(), &buffer[at], length))
             return false;
       }
       else if (id == kChunkPlayCity)

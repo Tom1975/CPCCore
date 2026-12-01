@@ -26,6 +26,8 @@ public:
    // Levels on the connector after each write of the printer latch : data pins D0-D7, and /STROBE (true : low,
    // active).
    virtual void Pins(unsigned char data, bool strobe) = 0;
+   // The same levels after a state restore : no edge to act on. By default, as Pins.
+   virtual void SyncPins(unsigned char data, bool strobe) { Pins(data, strobe); }
 
    // BUSY (true : high, the device cannot take a byte).
    virtual bool Busy() const { return false; }

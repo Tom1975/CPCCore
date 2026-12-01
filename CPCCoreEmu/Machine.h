@@ -112,7 +112,10 @@ public:
    {
       current_settings_ = new_settings;
       UpdateComputer();
+      ApplyPeripherals();
    }
+   // Plug the devices the machine settings name (section [Peripherals])
+   void ApplyPeripherals();
 
 
    KeyboardHandler* GetKeyboardHandler () { return &keyboardhandler_;}
