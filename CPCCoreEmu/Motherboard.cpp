@@ -139,7 +139,14 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
    expansion_port_.ConnectMemory(&memory_);
    // LPEN -> LPSTB of the CRTC ; the light pen sees the beam of the monitor
    expansion_port_.ConnectLightPenStrobe(&crtc_);
-   monitor_.SetLightSensor(&light_pen_);
+   if (!light_sensors_added_)
+   {
+      monitor_.AddLightSensor(&light_pen_);
+      monitor_.AddLightSensor(&magnum_phaser_);
+      monitor_.AddLightSensor(&west_phaser_);
+      monitor_.AddLightSensor(&gunstick_);
+      light_sensors_added_ = true;
+   }
    signals_.expansion_port_ = &expansion_port_;
 
    if (plus_)

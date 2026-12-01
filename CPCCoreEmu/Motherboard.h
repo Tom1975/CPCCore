@@ -21,6 +21,7 @@
 #include "StandardJoystick.h"
 #include "AmxMouse.h"
 #include "LightPen.h"
+#include "LightGuns.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -149,16 +150,30 @@ public:
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
    // left as is (the devices keep their state). An unknown identifier is skipped and makes them return false.
    // Every device each connector can take (catalogue order : the order the UI shows them)
-   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_, &light_pen_ }; }
+   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_, &light_pen_, &magnum_phaser_ }; }
    std::vector<IPrinterDevice*> PrinterCatalog() { return { &idle_printer_, &dmp2000_, &digiblaster_ }; }
    // COM1 takes a joystick or the AMX Mouse, COM2 the second joystick
    std::vector<IJoystickDevice*> JoystickCatalog(int common)
    {
-      if ((common & 1) == 0) return { &joysticks_[0], &amx_mouse_ };
+      if ((common & 1) == 0) return { &joysticks_[0], &amx_mouse_, &west_phaser_, &gunstick_ };
       return { &joysticks_[1] };
    }
    AmxMouse* GetAmxMouse() { return &amx_mouse_; }
    LightPen* GetLightPen() { return &light_pen_; }
+   MagnumPhaser* GetMagnumPhaser() { return &magnum_phaser_; }
+   JoystickLightGun* GetWestPhaser() { return &west_phaser_; }
+   JoystickLightGun* GetGunstick() { return &gunstick_; }
+   // The light sensors plugged now (light pen, light guns) : the host aims them
+   std::vector<ILightSensor*> PluggedLightSensors()
+   {
+      std::vector<ILightSensor*> sensors;
+      if (expansion_port_.IsPlugged(&light_pen_)) sensors.push_back(&light_pen_);
+      if (expansion_port_.IsPlugged(&magnum_phaser_)) sensors.push_back(&magnum_phaser_);
+      IJoystickDevice* com1 = joystick_port_.Device(JoystickPort::kCom1);
+      if (com1 == &west_phaser_) sensors.push_back(&west_phaser_);
+      if (com1 == &gunstick_) sensors.push_back(&gunstick_);
+      return sensors;
+   }
    IExpansionDevice* FindExpansionDevice(const std::string& id);
    IPrinterDevice* FindPrinterDevice(const std::string& id);
    IJoystickDevice* FindJoystickDevice(const std::string& id, int common);
@@ -264,6 +279,10 @@ protected:
    StandardJoystick joysticks_[2];
    AmxMouse amx_mouse_;
    LightPen light_pen_;
+   bool light_sensors_added_ = false;
+   MagnumPhaser magnum_phaser_;
+   JoystickLightGun west_phaser_{ "west_phaser", "Loriciel West Phaser", IJoystickDevice::kUp, IJoystickDevice::kFireBit5 };
+   JoystickLightGun gunstick_{ "gunstick", "MHT Gunstick", IJoystickDevice::kDown, IJoystickDevice::kFireBit4 };
 
    DskTypeManager disk_type_manager_;
 

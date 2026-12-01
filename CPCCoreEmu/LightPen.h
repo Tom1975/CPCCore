@@ -16,6 +16,13 @@ public:
    // The beam passed the point with this brightness (0-255, the brightest of the three guns)
    virtual void Beam(unsigned int brightness) = 0;
 
+   // Host : the point the device looks at (monitor coordinates), or nothing ; the trigger of a gun
+   void HostAim(int x, int y) { aim_x_ = x; aim_y_ = y; }
+   void HostAway() { aim_y_ = -1; aim_x_ = -1; }
+   virtual void HostTrigger(bool /*pressed*/) {}
+   // A light pen only sees the light pressed against the screen (the host presses it) ; a gun always looks at it
+   virtual bool SensesWhenPressed() const { return false; }
+
 protected:
    std::atomic<int> aim_x_{ -1 };
    std::atomic<int> aim_y_{ -1 };
@@ -40,9 +47,7 @@ public:
    void PowerOn() override {}
    void Unplugged() override { HostAway(); IExpansionDevice::Unplugged(); }
 
-   // Host : the point the pen is held against (monitor coordinates), or nothing
-   void HostAim(int x, int y) { aim_x_ = x; aim_y_ = y; }
-   void HostAway() { aim_y_ = -1; aim_x_ = -1; }
+   bool SensesWhenPressed() const override { return true; }
 
    void Beam(unsigned int brightness) override
    {

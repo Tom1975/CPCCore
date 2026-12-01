@@ -528,3 +528,66 @@ TEST(LightPen, Crtc1StatusSaysTheRegisterIsFull)
 }
 
 
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Light guns
+
+TEST(LightGun, WestPhaserAndGunstickSwitches)
+{
+   JoystickLightGun west("west_phaser", "West Phaser", IJoystickDevice::kUp, IJoystickDevice::kFireBit5);
+   west.PowerOn();
+   EXPECT_EQ(0, west.Switches());
+   west.HostTrigger(true);
+   EXPECT_EQ(IJoystickDevice::kFireBit5, west.Switches());
+   west.HostTrigger(false);
+
+   west.Beam(0x20);   // too dark
+   EXPECT_EQ(0, west.Switches());
+   west.Beam(0x80);
+   EXPECT_EQ(IJoystickDevice::kUp, west.Switches());
+   for (int i = 0; i < JoystickLightGun::kHoldPeriods - 1; ++i)
+      west.Tick();
+   EXPECT_EQ(IJoystickDevice::kUp, west.Switches()) << "held about one line";
+   west.Tick();
+   EXPECT_EQ(0, west.Switches());
+}
+
+TEST(LightGun, GunsSeeTheLitScreenOnly)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = BootBasic(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+
+   // Gunstick on the joystick port : its photodiode sees the beam once a frame on the paper, never on the flyback
+   ASSERT_TRUE(board->SetJoystickDevice(JoystickPort::kCom1, "gunstick"));
+   EXPECT_EQ(1u, board->PluggedLightSensors().size());
+   JoystickLightGun* gun = board->GetGunstick();
+   gun->HostAim(500, 150);
+   const unsigned int before = gun->Flashes();
+   for (int i = 0; i < 3; ++i) machine->RunTimeSlice(true);
+   EXPECT_GE(gun->Flashes() - before, 2u);
+   gun->HostAim(1000, 150);
+   const unsigned int dark = gun->Flashes();
+   for (int i = 0; i < 3; ++i) machine->RunTimeSlice(true);
+   EXPECT_EQ(dark, gun->Flashes());
+   gun->HostAway();
+
+   // Magnum Phaser on the expansion port : LPEN only while the trigger is held
+   ASSERT_TRUE(board->GetExpansionPort()->Plug(board->GetMagnumPhaser()));
+   EXPECT_EQ(0, PenAddress(machine, 500, 150, 3)) << "PenAddress aims the light pen, not plugged : nothing";
+   MagnumPhaser* magnum = board->GetMagnumPhaser();
+   CRTC* crtc = machine->GetCRTC();
+   magnum->HostAim(500, 150);
+   crtc->registers_list_[16] = crtc->registers_list_[17] = 0;
+   for (int i = 0; i < 3; ++i) machine->RunTimeSlice(true);
+   EXPECT_EQ(0, crtc->registers_list_[16] | crtc->registers_list_[17]) << "trigger released";
+   magnum->HostTrigger(true);
+   for (int i = 0; i < 3; ++i) machine->RunTimeSlice(true);
+   const unsigned short at = static_cast<unsigned short>((crtc->registers_list_[16] << 8) | crtc->registers_list_[17]);
+   EXPECT_GE(at, 0x3000);
+   EXPECT_LT(at, 0x3400);
+   magnum->HostTrigger(false);
+   magnum->HostAway();
+   delete machine;
+}
