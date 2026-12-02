@@ -167,7 +167,7 @@ mesure.
   par le HxC, pas celle d'un lecteur 3" (nominale 300 tr/min) : Sugarbox garde 298,5-299,5. Un vrai lecteur 3", s'il
   est disponible, donnerait la référence.
 - [ ] SHAKER B `1` : pages 9 à 11 (`#00DD` à `#00DF`).
-- [ ] SHAKER B `COPY`, 2 espaces (`#01D6`).
+- [x] SHAKER B `COPY`, 2 espaces (`#01D6`). **Fait (2026-12-02, photos `../screenshots/2026_12_02/`)** : comme la photo du site. Sugarbox conforme une fois la page établie ; la capture de la suite est prise pendant la transition. La page scintille sur ce CPC comme dans Sugarbox (trames alternées, P9).
 - [ ] SHAKER B `I`, 5 espaces (`#01E3`).
 - [ ] SHAKER B `P` (`#01E8` à `#01EF`) : pas encore prises.
 - [ ] SHAKER B base 6 (`W` puis `1`, `#00EE` à `#00F4`) : pas encore prises.
@@ -279,7 +279,7 @@ La touche « Z » de SHAKER (base R9) est le **W** d'un clavier AZERTY. Les chem
 | C | `S` | `#02D3` | Même correctif, garde-fou |
 | B | `CTRL` | `#01DA`, `#01DB`, `#01DC` | Photos en C9=1, Sugarbox en C9=0 au même code |
 | B | `I`, 5 | `#01E3` | Texte coloré dans Sugarbox, normal sur la photo |
-| B | `COPY`, 2 | `#01D6` | Zone du haut : texte dans Sugarbox, hexa sur la photo |
+| B | `COPY`, 2 | `#01D6` | Zone du haut : texte dans Sugarbox, hexa sur la photo — **2026-12-02** : la capture de la suite est prise pendant le passage du test B au test C ; la page établie de Sugarbox = la photo, et elle scintille (trames alternées, parité après R.F.D., P9) comme sur ce CPC : conforme, référence acceptée |
 | B | `5` | `#019B` | Page en transition, émulateurs partagés |
 | D | `I`, 2 | `#02E5` | `#0759` ou `#0758` : la valeur semble dépendre de la machine. Noter plusieurs relevés — **2026-12-02** : ce CPC `#0759` comme le site, Sugarbox `#0758` : Sugarbox faux (voir INT CRTC 1, partie 0), corrigé le jour même |
 | D | `9`, puis 0 à 8 | `#0393` à `#039B` (RFD ROUND 2) | **Vidéo** de 5 secondes par page plutôt qu'une photo : les rangées sous la rupture changent-elles une trame sur deux (P9, partie 1 bis) ? Sugarbox se trompait sur `#0395` à `#039B` ; toutes conformes depuis le 2026-11-23 (P9) |
