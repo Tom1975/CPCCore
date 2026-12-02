@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "KeyboardHandler.h"
+#include "JoystickPort.h"
 
 #include <filesystem>
 
@@ -80,10 +81,25 @@ void KeyboardHandler::Init(bool* register_replaced)
 void KeyboardHandler::ValidateKeyboardMap()
 {
    memcpy(keyboard_lines_, keyboard_lines_cached_, sizeof(keyboard_lines_cached_));
+   // The host input of the joysticks is taken with the keys
+   if (joystick_port_ != nullptr)
+      joystick_port_->Latch();
 }
 
 unsigned char KeyboardHandler::GetKeyboardMap(int index)
 {
+   // The joystick switches are in parallel with the keys of the row their common pin is driven by : read as they
+   // are now (a mouse interface changes them between two frames)
+   if (joystick_port_ != nullptr && (index == 9 || index == 6))
+   {
+      const unsigned char switches = joystick_port_->Switches(index == 9 ? JoystickPort::kCom1 : JoystickPort::kCom2);
+      if (switches != 0)
+      {
+         const unsigned char line = keyboard_lines_[index] & static_cast<unsigned char>(~switches);
+         return console_wiring_ ? (line | 0xC0) : line;
+      }
+   }
+
    if (console_wiring_)
    {
       // GX4000: nothing is wired to the matrix but the Pause button and the two
@@ -436,42 +452,15 @@ void KeyboardHandler::CharAction (char c, bool bPressed)
    }
 }
 
-#define SET_KEY_LINE_BIT(val, line, bit)\
-   if ( (action & val) == val )\
-   {\
-      if ((keyboard_lines_cached_[line]&(1<<bit))!=0 && (register_replaced_ != nullptr)) *register_replaced_ = true;\
-      keyboard_lines_cached_[line] &= ~(1<<bit);\
-   }\
-   else \
-   { if ((keyboard_lines_cached_[line]&(1<<bit))==0 && (register_replaced_ != nullptr))\
-      *register_replaced_ = true;\
-   keyboard_lines_cached_[line] |= (1<<bit);\
-   }\
-
-
 void KeyboardHandler::JoystickAction (unsigned int joy, unsigned int action)
 {
-   if ( joy == 0)
-   {
-      SET_KEY_LINE_BIT(joy_up, 9, 0);
-      SET_KEY_LINE_BIT(joy_down, 9, 1);
-      SET_KEY_LINE_BIT(joy_left, 9, 2);
-      SET_KEY_LINE_BIT(joy_right, 9, 3);
-      SET_KEY_LINE_BIT(joy_but1, 9, 6);
-      SET_KEY_LINE_BIT(joy_but2, 9, 5);
-      SET_KEY_LINE_BIT(joy_but3, 9, 4);
-   }
-   // TODO : JOY2 just mess up the keyboard...
-   /*else
-   {
-      SET_KEY_LINE_BIT(joy_up, 6, 0);
-      SET_KEY_LINE_BIT(joy_down, 6, 1);
-      SET_KEY_LINE_BIT(joy_left, 6, 2);
-      SET_KEY_LINE_BIT(joy_right, 6, 3);
-      SET_KEY_LINE_BIT(joy_but1, 6, 6);
-      SET_KEY_LINE_BIT(joy_but2, 6, 5);
-      SET_KEY_LINE_BIT(joy_but3, 6, 4);
-   }*/
+   IJoystickDevice* device = (joystick_port_ != nullptr) ? joystick_port_->Device(static_cast<int>(joy)) : nullptr;
+   if (device == nullptr)
+      return;
+   const unsigned char before = device->Switches();
+   device->HostInput(action);
+   if (device->Switches() != before && register_replaced_ != nullptr)
+      *register_replaced_ = true;
 }
 
 bool KeyboardHandler::IsDeadKey(unsigned int car)

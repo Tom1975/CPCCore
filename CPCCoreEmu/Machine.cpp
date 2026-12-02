@@ -5,7 +5,6 @@
 #include <chrono>
 #include <thread>
 
-#include "PrinterDefault.h"
 #include "MediaManager.h"
 #include "CRC.h"
 #include <stdio.h>
@@ -77,21 +76,6 @@ bool EmulatorEngine::Init (IDisplay* display, ISoundFactory* /*sound*/)
    GetMonitor()->SetFramePacer(&frame_pacer_);
 
    return true;
-}
-
-void EmulatorEngine::UpdateExternalDevices()
-{
-   GetSig()->nb_expansion_ = 0;
-   
-   /*if (current_settings_->GetMultiface2())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = &multiface2_;
-   }
-   if (current_settings_->GetPlayCity())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = play_city;
-   }*/
-   //GetSig()->exp_list_[GetSig()->nb_expansion_++] = GetMotherboard()->GetPlayCity();
 }
 
 bool EmulatorEngine::InitSound ( ISound* sound)
@@ -760,10 +744,8 @@ void EmulatorEngine::RestartAfterReset()
    GetSig()->Reset ();
 
    display_->Reset();
-   for (int i = 0; i < GetSig()->nb_expansion_; i++)
-   {
-      GetSig()->exp_list_[i]->Reset();
-   }
+   // /RESET of the expansion connector
+   motherboard_.GetExpansionPort()->Reset();
 
    time_elapsed_ = std::chrono::steady_clock::now();
    time_computed_ = 0;
@@ -890,7 +872,7 @@ void EmulatorEngine::HandleActions()
    {
       multiface_stop_ = false;
       // Multiface 2 action
-      multiface2_.Stop();
+      motherboard_.GetMultiface()->Stop();
    }
 }
 
@@ -1067,7 +1049,7 @@ void EmulatorEngine::RunFullSpeed()
    {
       if (current_settings_->FDCPlugged())
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<true, true, false>(run_time);
          }
@@ -1079,7 +1061,7 @@ void EmulatorEngine::RunFullSpeed()
       }
       else
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<true, false, false>(run_time);
          }
@@ -1095,7 +1077,7 @@ void EmulatorEngine::RunFullSpeed()
    {
       if (current_settings_->FDCPlugged())
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<false, true, false>(run_time);
          }
@@ -1107,7 +1089,7 @@ void EmulatorEngine::RunFullSpeed()
       }
       else
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<false, false, false>(run_time);
          }
@@ -1160,7 +1142,7 @@ void EmulatorEngine::RunOptimized(unsigned int nb_cycles)
 {
    const bool tape = current_settings_->TapePlugged();
    const bool fdc = current_settings_->FDCPlugged();
-   const bool expansions = motherboard_.GetSig()->nb_expansion_ != 0;
+   const bool expansions = motherboard_.HasClockedDevices();
 
    if (tape)
    {
@@ -1260,6 +1242,52 @@ void EmulatorEngine::ChangeConfig(MachineSettings* current_settings)
    // todo : update computer
    current_settings_ = current_settings;
    UpdateComputer();
+   ApplyPeripherals();
+}
+
+void EmulatorEngine::ApplyPeripherals()
+{
+   // What the machine settings plug into each connector (left as is when already in place). Only when the settings
+   // change : switching the CPC off and on does not unplug anything, a device plugged since stays plugged.
+   motherboard_.SetExpansionChain(current_settings_->GetExpansionChain());
+   motherboard_.SetPrinterDevice(current_settings_->GetPrinterDevice());
+   motherboard_.SetJoystickDevice(JoystickPort::kCom1, current_settings_->GetJoystickDevice(0));
+   motherboard_.SetJoystickDevice(JoystickPort::kCom2, current_settings_->GetJoystickDevice(1));
+   motherboard_.SetAuxDevice(current_settings_->GetAuxDevice());
+   motherboard_.GetDmp2000()->SetAutoLineFeed(current_settings_->GetDmp2000AutoLineFeed());
+   for (int socket = 0; socket < RomBoard::kNbSockets; socket++)
+      LoadRomBoardSocket(socket, current_settings_->GetRomBoardSocket(socket));
+}
+
+bool EmulatorEngine::LoadRomBoardSocket(int socket, const std::string& path)
+{
+   RomBoard* board = motherboard_.GetRomBoard();
+   if (path.empty())
+   {
+      board->ClearSocket(socket);
+      return true;
+   }
+   fs::path file(path);
+   if (file.is_relative())
+   {
+      fs::path base = (directories_ != nullptr) ? fs::path(directories_->GetBaseDirectory()) : fs::path();
+      file = base / ROMPath / file;
+   }
+   FILE* file_rom = nullptr;
+   if (fopen_s(&file_rom, file.string().c_str(), "rb") != 0 || file_rom == nullptr)
+   {
+      board->ClearSocket(socket);
+      return false;
+   }
+   std::vector<unsigned char> rom(RomBoard::kRomSize, 0);
+   const size_t read_size = fread(rom.data(), 1, rom.size(), file_rom);
+   fclose(file_rom);
+   if (read_size == 0)
+   {
+      board->ClearSocket(socket);
+      return false;
+   }
+   return board->LoadSocket(socket, rom.data(), static_cast<unsigned int>(read_size), path);
 }
 
 bool EmulatorEngine::IsQuickSnapAvailable ()
@@ -1549,9 +1577,6 @@ void EmulatorEngine::UpdateComputer(bool no_cart_reload)
    GetCRTC()->DefinirTypeCRTC(current_settings_->GetCRTCType());
    SetPAL(current_settings_->PALPlugged());
    SetFDCPlugged(current_settings_->FDCPlugged());
-
-   // External devices
-   UpdateExternalDevices();
 
 
    // PLUS Machine ?todo

@@ -55,6 +55,7 @@ unsigned char PPI8255::ComposePortB() const
    }
 
    port_b |= tape_level_;
+   // BUSY of the printer connector (pull-up : high when nothing drives it)
    port_b |= (sig_->printer_port_ != NULL) ? (sig_->printer_port_->Busy() ? 0x40 : 0) : 0x40;
    return port_b;
 }

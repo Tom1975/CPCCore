@@ -37,6 +37,9 @@ public:
    void SetHorizontalHold(double pixels_per_line) { horizontal_hold_ = pixels_per_line; }
    void SetVGA(GateArray * vga);
    void SetKeyboard(IKeyboardHandler* keyboard){keyboard_ = keyboard;}
+   // Light sensors in front of the screen (light pen, light guns) : told when the beam lights the point they look at
+   static constexpr int kMaxLightSensors = 8;
+   void AddLightSensor(class ILightSensor* sensor) { if (nb_light_sensors_ < kMaxLightSensors) light_sensors_[nb_light_sensors_++] = sensor; }
 
    void SetScreen ( IDisplay* screen) {screen_ = screen;video_buffer_ = screen_->GetVideoBuffer (0); };
    // Paces each frame before it is handed to the screen (nullptr : no pacing)
@@ -93,6 +96,8 @@ public:
    // Screen implementation1  
    int horizontal_total_;
    int* video_buffer_;
+   class ILightSensor* light_sensors_[kMaxLightSensors] = {};
+   int nb_light_sensors_ = 0;
 
    IDisplay*   screen_;
    FramePacer* frame_pacer_;

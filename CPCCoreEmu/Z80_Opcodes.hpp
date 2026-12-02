@@ -1093,7 +1093,8 @@ unsigned int Z80::DefaultTick()
          }
 
          // End of vectorized Interrupt Bug
-         current_data_ = data_ = sig_->interrupt_io_data_;
+         // With the byte of the cards of the expansion connector that answered the acknowledge (low level wins)
+         current_data_ = data_ = sig_->interrupt_io_data_ & sig_->expansion_vector_;
 
          // The vector byte was read during this acknowledge M1 cycle (as in IM 1, the call goes
          // on with the stack writes) : push PC, then read the vector at I.data (compendium 27.5 : 7 us)
@@ -1232,6 +1233,8 @@ unsigned int Z80::DefaultTick()
 
    case M_IO_R + 2:
    {
+      // T2 : IORQ and RD low, the cards of the expansion connector decode the address (and may hold /WAIT)
+      sig_->InStart(address_);
       // WAIT until the last microsecond of the cycle : the Z80 samples the data bus at its end
       nextcycle = 3 - (counter_ & 0x3);
       t_ = 4;
@@ -1240,6 +1243,13 @@ unsigned int Z80::DefaultTick()
 
    }
    case M_IO_R + 4:
+      // /WAIT held by a card of the expansion connector : one more microsecond in Tw (READY of the GATE ARRAY),
+      // the port is read once it is released
+      if (sig_->ExpansionWait())
+      {
+         counter_ += 3;
+         return 4;
+      }
       // The port is read on the last microsecond of the I/O cycle (compendium 7.2 : IN reads the
       // VSYNC on its 4th microsecond)
       sig_->In(&data_, (address_ >> 8) & 0xFF, (address_) & 0xFF);
@@ -1269,6 +1279,13 @@ unsigned int Z80::DefaultTick()
 
    }
    case M_IO_W + 4:
+      // /WAIT held by a card of the expansion connector : one more microsecond in Tw (READY of the GATE ARRAY)
+      if (sig_->ExpansionWait())
+      {
+         counter_ += 3;
+         return 4;
+      }
+      [[fallthrough]];
    case M_IO_W + 5:
    case M_IO_W + 6:
    case M_IO_W + 7:

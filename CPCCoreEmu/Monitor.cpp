@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "Monitor.h"
+#include "LightPen.h"
 
 #include "VGA.h"
 
@@ -328,6 +329,21 @@ double Monitor::LinePeriod() const
 
 void Monitor::Tick( )
 {
+   // Light sensors : the 16 pixels the GATE ARRAY just drew at the beam position (x_, line y_)
+   for (int i = 0; i < nb_light_sensors_; i++)
+   {
+      ILightSensor* sensor = light_sensors_[i];
+      if (sensor->AimY() != y_) continue;
+      const int aim_x = sensor->AimX();
+      if (aim_x >= x_ && aim_x < x_ + NBPIXELADDED && x_ < 1024 - 16 && video_buffer_ != nullptr)
+      {
+         const unsigned int pixel = static_cast<unsigned int>(video_buffer_[aim_x - x_ - NBPIXELADDED]);
+         unsigned int brightness = pixel & 0xFF;
+         if (((pixel >> 8) & 0xFF) > brightness) brightness = (pixel >> 8) & 0xFF;
+         if (((pixel >> 16) & 0xFF) > brightness) brightness = (pixel >> 16) & 0xFF;
+         sensor->Beam(brightness);
+      }
+   }
 
 
       ///////////////////////////////////

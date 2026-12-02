@@ -103,6 +103,7 @@ SoundMixer::SoundMixer() :
    current_wav_buffer_(nullptr), 
    current_wav_index_(0),
    tape_(nullptr),
+   nb_external_sources_(0),
    record_(false)
    
    
@@ -246,6 +247,28 @@ void SoundMixer::StartMixer()
 #endif
 }
 
+
+bool SoundMixer::AddExternalSource(IExternalSource* source)
+{
+   if (source == nullptr || nb_external_sources_ == kMaxExternalSources)
+      return false;
+   for (int i = 0; i < nb_external_sources_; i++)
+      if (external_sources_[i] == source) return false;
+   external_sources_[nb_external_sources_++] = source;
+   return true;
+}
+
+void SoundMixer::RemoveExternalSource(IExternalSource* source)
+{
+   for (int i = 0; i < nb_external_sources_; i++)
+   {
+      if (external_sources_[i] == source)
+      {
+         external_sources_[i] = external_sources_[--nb_external_sources_];
+         return;
+      }
+   }
+}
 
 void SoundMixer::Init(ISound* sound, IExternalSource* tape)
 {
@@ -651,6 +674,14 @@ unsigned int SoundMixer::Tick()
    {
       double tapeSnd = tape_->GetSoundVolume() * tape_adjust_volume_;
       buffer_list_[index_current_buffer_].buffer_.AddSound(tapeSnd, tapeSnd);
+   }
+   for (int i = 0; i < nb_external_sources_; i++)
+   {
+      if (external_sources_[i]->SoundOn())
+      {
+         const double level = external_sources_[i]->GetSoundVolume();
+         buffer_list_[index_current_buffer_].buffer_.AddSound(level, level);
+      }
    }
 
    // Advance
