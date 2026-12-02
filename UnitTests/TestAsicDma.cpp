@@ -3,6 +3,7 @@
 #include "TestUtils.h"
 #include "Motherboard.h"
 
+#include <algorithm>
 #include <sstream>
 #include <vector>
 
@@ -197,4 +198,140 @@ TEST(AsicDma, PauseAndPrescalerWritesGiveTheTableOfTheRealPlus)
                << row[0] << " k=" << k << " write " << write_at << " us after the HSYNC";
       }
    }
+}
+
+// Interrupt controller of the ASIC (Arnold V 2.7 ; CSig::Propagate, CSig::AcqInt) : one request flip-flop per
+// source (raster, DMA 2, 1, 0), /INT low while one is set, a fixed priority encoder sampled by the acknowledge
+// gives the vector and resets the flip-flop of that source only (a DMA one when IVR D0 = 0).
+namespace
+{
+// IM 2, I = #A0, IVR = #00 : DMA 2 -> #A000, DMA 1 -> #A002, DMA 0 -> #A004, raster -> #A006. The DMA handlers
+// store their vector (#00, #02, #04) at (HL) and go on, the raster one only returns.
+// #8000 : DI, IM 2, I = #A0, HL = #B000, then waits with interrupts disabled (JR $) ;
+// #8020 : EI, HALT, loop.
+struct VectoredMachine : public PlusMachine
+{
+   VectoredMachine(unsigned char ivr)
+   {
+      const unsigned char code[] = { 0xF3, 0xED, 0x5E, 0x3E, 0xA0, 0xED, 0x47, 0x21, 0x00, 0xB0, 0x18, 0xFE };
+      for (unsigned i = 0; i < sizeof(code); ++i) Write(0x8000 + i, code[i]);
+      const unsigned char loop[] = { 0xFB, 0x76, 0x18, 0xFC };
+      for (unsigned i = 0; i < sizeof(loop); ++i) Write(0x8020 + i, loop[i]);
+      for (int v = 0; v < 4; ++v)
+      {
+         Write(0xA000 + 2 * v, 0x10 * v);
+         Write(0xA001 + 2 * v, 0xA1);
+         const unsigned short h = 0xA100 + 0x10 * v;
+         if (v < 3)
+         {
+            const unsigned char handler[] = { 0x3E, (unsigned char)(2 * v), 0x77, 0x23, 0xFB, 0xC9 };
+            for (unsigned i = 0; i < sizeof(handler); ++i) Write(h + i, handler[i]);
+         }
+         else
+         {
+            Write(h, 0xFB); Write(h + 1, 0xC9);
+         }
+      }
+      for (int i = 0; i < 0x100; ++i) Write(0xB000 + i, 0xFF);
+      Write(0x6805, ivr);
+      machine->GetProc()->PrepareForFetch(0x8000);
+      Step(20);
+   }
+   void EnableInterrupts() { machine->GetProc()->PrepareForFetch(0x8020); }
+   // The DMA vectors received, in order (the raster ones are not stored)
+   std::vector<int> Served()
+   {
+      std::vector<int> v;
+      for (unsigned short a = 0xB000; a < 0xB100 && machine->GetMem()->Get(a) != 0xFF; ++a)
+         v.push_back(machine->GetMem()->Get(a));
+      return v;
+   }
+   bool Int() { return machine->GetMotherboard()->GetSig()->int_; }
+};
+}
+
+// Sonic GX : the DMA 0 INT (end of the screen) and the DMA 1 one come 1 us apart, the second during the
+// acknowledge of the first. Each one is served once, whatever the order (the encoder picks DMA 1 if both are set
+// when the Z80 acknowledges) : the first acknowledge does not take the other away.
+TEST(AsicDma, TwoRequestsOneMicrosecondApartAreBothServed)
+{
+   VectoredMachine m(0x00);
+   m.Program(0, { kInt | kStop });
+   m.Program(1, { kInt | kStop });
+   m.EnableInterrupts();
+   m.Step(4);
+   m.ToNextHsync();
+   m.Step(10);
+   m.Write(0x6C0F, 0x03);
+   m.ToNextHsync();
+   m.Step(60);
+   std::vector<int> served = m.Served();
+   std::sort(served.begin(), served.end());
+   EXPECT_EQ((std::vector<int>{ 2, 4 }), served);
+   EXPECT_EQ(0, m.Dcsr() & 0x70);
+}
+
+// Two requests set with interrupts disabled : served by priority, DMA 1 before DMA 0, then DMA 2 before both
+TEST(AsicDma, PendingRequestsAreServedByPriority)
+{
+   {
+      VectoredMachine m(0x00);
+      m.Program(0, { kInt | kStop });
+      m.Program(1, { kInt | kStop });
+      m.Write(0x6C0F, 0x03);
+      m.Step(130);
+      EXPECT_EQ(0x60, m.Dcsr() & 0x70);
+      m.EnableInterrupts();
+      m.Step(60);
+      EXPECT_EQ((std::vector<int>{ 2, 4 }), m.Served());
+   }
+   {
+      VectoredMachine m(0x00);
+      for (int c = 0; c < 3; ++c)
+         m.Program(c, { kInt | kStop });
+      m.Write(0x6C0F, 0x07);
+      m.Step(130);
+      EXPECT_EQ(0x70, m.Dcsr() & 0x70);
+      m.EnableInterrupts();
+      m.Step(90);
+      EXPECT_EQ((std::vector<int>{ 0, 2, 4 }), m.Served());
+   }
+}
+
+// DCSR : a 0 written to D6-D4 keeps the request (writing the enables does not take it away), a 1 resets it and
+// releases /INT when no other request is left
+TEST(AsicDma, DcsrWriteResetsOnlyTheRequestsWrittenToOne)
+{
+   VectoredMachine m(0x01);
+   m.Program(0, { kInt | kStop });
+   m.Write(0x6C0F, 0x01);
+   m.Step(130);
+   EXPECT_EQ(0x40, m.Dcsr() & 0x70);
+   EXPECT_TRUE(m.Int());
+   m.Write(0x6C0F, 0x02);
+   m.Step(2);
+   EXPECT_EQ(0x40, m.Dcsr() & 0x70);
+   EXPECT_TRUE(m.Int());
+   m.Write(0x6C0F, 0x42);
+   EXPECT_EQ(0x00, m.Dcsr() & 0x70);
+   m.Step(1);
+   EXPECT_FALSE(m.Int());
+}
+
+// IVR D0 = 1 : the acknowledge does not reset the request, the channel goes on interrupting until the DCSR write
+TEST(AsicDma, WithoutAutomaticClearTheRequestInterruptsUntilTheDcsrWrite)
+{
+   VectoredMachine m(0x01);
+   m.Program(0, { kInt | kStop });
+   m.Write(0x6C0F, 0x01);
+   m.Step(130);
+   m.EnableInterrupts();
+   m.Step(100);
+   const size_t served = m.Served().size();
+   EXPECT_GT(served, 3u);
+   EXPECT_EQ(0x40, m.Dcsr() & 0x70);
+   m.Write(0x6C0F, 0x40);
+   m.Step(100);
+   EXPECT_LE(m.Served().size(), served + 1);
+   EXPECT_EQ(0x00, m.Dcsr() & 0x70);
 }
