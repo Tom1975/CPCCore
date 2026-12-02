@@ -66,7 +66,7 @@ mesure.
   *Photos 2026-11-21 (`../screenshots/20261121_t3mode_crtc1_1.jpg` à `_3`) non exploitables* : `_1` et `_2` floues (bougé),
   `_3` nette mais reflet de la fenêtre et moiré, 4 pixels mode 2 non tranchés. À refaire dans une pièce sombre, appareil
   posé de face, mise au point sur le bord droit du noir, 2 ou 3 rangées dans le cadre.
-- [ ] **INT CRTC 1** (disquettes_test, test `Compendium_27.DISABLED_Crtc1LdANnMissesTheInterruptAtOneAlignment`) : sur CRTC 1,
+- [x] **INT CRTC 1** (disquettes_test, test `Compendium_27.DISABLED_Crtc1LdANnMissesTheInterruptAtOneAlignment`) : sur CRTC 1,
   `LD A,(nn)` rate l'interruption à un des 4 calages (INTREP 64 65 66 **67**, CRTC 2 : 63), les autres instructions non.
   À faire : `INTPOS` et `INTREP` sur le **CRTC 0 sans M4** ; puis un INTREP avec `CP (HL)`, `LD A,(HL)`, `LD HL,(nn)`,
   `LD A,(nn)` sur CRTC 1 et CRTC 2 (programme à écrire), pour savoir quelles instructions finissant par une lecture
@@ -78,6 +78,20 @@ mesure.
   (CRTC 0, 1, 2) : `36 37 38 39` / `40 36 37 38` / `36 37 36 37` / `36 37 36 37` / `36 37 36 37` / `40 36 37 38` /
   `38 37 38 37` / `36 36 36 36`. Une valeur 4 ou 5 plus haut sur un calage (l'INT prise une instruction plus tard)
   désigne les instructions concernées.
+  **Fait sur CRTC 1 (2026-12-02, photos `../screenshots/2026_12_02/`), `crtc_INT.jpg`, `crtc_INT_2.jpg`** : 2 lancements identiques. Vrai CRTC 1 :
+  `40 37 38 39` / `40 41 37 38` / `38 37 38 37` / `38 37 38 37` / `38 37 38 37` / `40 41 37 38` / `38 37 38 37` / `36 36 36 36`.
+  Écarts avec Sugarbox (une instruction plus tard) : `LD A,(nn)` calage 0 (40 contre 36) ; `LD HL,(nn)` et
+  `ADD A,(IX+0)` calage 1 (41 contre 36) ; `LD A,(HL)`, `CP (HL)`, `LD A,(DE)` calages 0 et 2 (38 contre 36). `INC HL`
+  et `NOP` : comme Sugarbox. Toutes les instructions qui finissent par une lecture mémoire ratent l'INT à un calage,
+  `INC HL` (sans lecture) non : sur CRTC 1, ces instructions se comportent comme `INC HL`. Même sens que SHAKER D `I`
+  (`#02E5`, `CP (HL)`) : `#0759` sur ce CPC et sur la photo du site, `#0758` dans Sugarbox. Reste CRTC 2 et CRTC 0.
+  **Corrigé (2026-12-02)** : `GateArray::InterruptVisibleTState`, INT_n tombe 3 pixels (190 à 250 ns, traversée du
+  compteur R52 du 40010 jusqu'à U836) après la broche HSYNC d'un CRTC 0, 1, 2 ; le noir suit la broche sans ce délai.
+  CRTC 1 (broche au pixel 5) : INT au pixel 8, le T-state 3 (dernier d'une lecture mémoire) le rate ; CRTC 0, 2 (pixel
+  4) : pixel 7, le T-state 3 le voit (INTREP CRTC 2, SHAKER `#02E3`). Test `Compendium_27.Crtc1LdANnMissesTheInterruptAtOneAlignment`
+  réactivé. Les photos SHAKER du site sur CRTC 1 (`#02E3`, `#02E7` à `#02E9`, test D `I`) suivent l'ancien modèle,
+  mais SHAKER indique pour ce test « not reliable on CRTC 1 » : références CRTC 1 de ces pages et de `#02E5` reprises du
+  modèle (triage `D_1.json`). À vérifier aussi : intack sur CRTC 2 (attendu = l'ancienne ligne Sugarbox ci-dessus) et CRTC 0 sans M4.
 - [ ] **FDC, délai commande -> résultat** (disquettes_test SEEKJIT3) : une boucle `SENSE INTERRUPT` dure ~36 µs de plus sur
   le vrai CPC que dans Sugarbox (résultat prêt vers 70 µs après l'octet `08` au lieu de moins de 34). Photographier chaque
   page de **FDCTEST2** (et FDCTEST3), qui lit l'état juste après chaque octet de commande.
@@ -267,7 +281,7 @@ La touche « Z » de SHAKER (base R9) est le **W** d'un clavier AZERTY. Les chem
 | B | `I`, 5 | `#01E3` | Texte coloré dans Sugarbox, normal sur la photo |
 | B | `COPY`, 2 | `#01D6` | Zone du haut : texte dans Sugarbox, hexa sur la photo |
 | B | `5` | `#019B` | Page en transition, émulateurs partagés |
-| D | `I`, 2 | `#02E5` | `#0759` ou `#0758` : la valeur semble dépendre de la machine. Noter plusieurs relevés |
+| D | `I`, 2 | `#02E5` | `#0759` ou `#0758` : la valeur semble dépendre de la machine. Noter plusieurs relevés — **2026-12-02** : ce CPC `#0759` comme le site, Sugarbox `#0758` : Sugarbox faux (voir INT CRTC 1, partie 0), corrigé le jour même |
 | D | `9`, puis 0 à 8 | `#0393` à `#039B` (RFD ROUND 2) | **Vidéo** de 5 secondes par page plutôt qu'une photo : les rangées sous la rupture changent-elles une trame sur deux (P9, partie 1 bis) ? Sugarbox se trompait sur `#0395` à `#039B` ; toutes conformes depuis le 2026-11-23 (P9) |
 
 ## 3. Non mesurable sur cette machine

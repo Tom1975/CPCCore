@@ -372,11 +372,15 @@ int WriteMicrosecond(CRTC::TypeCRTC type, const char* config, const std::vector<
 int ReadMicrosecond(const std::vector<unsigned char>& setup, const std::vector<unsigned char>& io)
 {
    int last_seen = -1;
+   // The program starts at the end of the instruction running at 'start' : one NOP more or less covers the
+   // microseconds that the step of 'start' skips when that instruction lasts 2 us
+   for (int pad = 0; pad < 2; ++pad)
    for (int start = 52; start < 64; ++start)
    {
       Machine m(CRTC::HD6845S);
       if (!UntilPosition(m, kVSyncLine - 1, start)) return -2;
       std::vector<unsigned char> p = { z80::kDi };
+      p.insert(p.end(), pad, z80::kNop);
       z80::Append(p, setup);
       const unsigned short at = (unsigned short)(kProgram + p.size());
       p.push_back(z80::kNop);   // marks the start (see WriteMicrosecond)
