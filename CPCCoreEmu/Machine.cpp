@@ -1591,7 +1591,11 @@ void EmulatorEngine::UpdateComputer(bool no_cart_reload)
       {
          // The cartridge named by a machine settings file is relative to the
          // base directory, like the ROMs above, not to the current directory.
-         fs::path cartridge(current_settings_->GetDefaultCartridge());
+         // A settings file written on Windows separates with '\' (CART\Sonic.cpr) : not a separator elsewhere,
+         // the cartridge would not be found. '/' is one everywhere.
+         std::string cartridge_path(current_settings_->GetDefaultCartridge());
+         std::replace(cartridge_path.begin(), cartridge_path.end(), '\\', '/');
+         fs::path cartridge(cartridge_path);
          if (cartridge.is_relative() && directories_ != nullptr)
          {
             cartridge = fs::path(directories_->GetBaseDirectory()) / cartridge;

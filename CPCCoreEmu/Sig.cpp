@@ -84,6 +84,11 @@ void CSig::Propagate()
    if (expansion_port_->IntActive())
       int_ = true;
 
+   // /INT of the ASIC : a level, low while one of the request flip-flops of the DMA channels (DCSR D6-D4) is set
+   // (Arnold V 2.7 : "it will continue to interrupt until it is acknowledged")
+   if (plus_ && (memory_->GetDCSR() & 0x70) != 0)
+      int_ = true;
+
    // ctrl_int
    /*if (req_int_)
    {
@@ -133,15 +138,23 @@ void CSig::AcqInt ()
 
    req_int_ = false;
    int_ = 0;
-   irq_ack_raster_ = int_is_raster_;
-   // DCSR : Reset to 0
 
    if (plus_)
    {
-      // if last was from dcsr, ack it
+      // Interrupt controller of the ASIC (Arnold V 2.7). Four request flip-flops : the raster one (int_is_raster_,
+      // set by the GATE ARRAY, seen once its delay is over) and the three of the DMA channels (DCSR D6-D4). The
+      // acknowledge (/M1 and /IORQ low) samples a fixed priority encoder, raster > DMA 2 > DMA 1 > DMA 0 : its
+      // output gives the bits 2-1 of the vector (raster 11, DMA 2 00, DMA 1 01, DMA 0 10) and resets the
+      // flip-flop of that source only (a DMA one when IVR D0 = 0). Another request still set keeps /INT low
+      // (Propagate) : it is served after the EI of the handler. Sonic GX : the DMA 0 INT (end of the screen)
+      // comes 1 us before the DMA 1 one, both are served, PRI then DMA 2, 1, 0 when they come together.
       unsigned char dcsr = memory_->GetDCSR();
-      if (int_is_raster_)
+      const bool raster = int_is_raster_ && int_delay_ == 0;
+      irq_ack_raster_ = raster;
+      if (raster)
       {
+         // IVR with the source 11, #00 with the ASIC locked (as GateArray::RequestRasterInterrupt)
+         interrupt_io_data_ = vga_->unlocked_ ? ((memory_->GetIVR() & 0xF8) | 0x6) : 0x00;
          dcsr |= 0x80;
          int_is_raster_ = false;
          vga_->interrupt_counter_ &= 0x1F;
@@ -149,19 +162,27 @@ void CSig::AcqInt ()
       else
       {
          dcsr &= ~0x80;
-      }
-
-      // Auto ack
-      unsigned char ivr = memory_->GetIVR();
-      if ((ivr & 1) == 0)
-      {
-         dcsr &= ~0x70;
+         // DMA 2 (D4), then DMA 1 (D5), then DMA 0 (D6)
+         for (int channel = 2; channel >= 0; --channel)
+         {
+            const unsigned char flag = 0x40 >> channel;
+            if (dcsr & flag)
+            {
+               const unsigned char ivr = memory_->GetIVR();
+               interrupt_io_data_ = (ivr & 0xF8) | ((2 - channel) << 1);
+               if ((ivr & 1) == 0)
+               {
+                  dcsr &= ~flag;
+               }
+               break;
+            }
+         }
       }
       memory_->SetDCSR(dcsr);
-
    }
    else
    {
+      irq_ack_raster_ = int_is_raster_;
       if (int_is_raster_)
          vga_->interrupt_counter_ &= 0x1F;
    }

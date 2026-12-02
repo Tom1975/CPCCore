@@ -493,31 +493,21 @@ void Memory::WriteAsicRegister(unsigned short addr, unsigned char data)
       }
       else if (addr == 0x6C0F)
       {
-         // bit 1 = acknoledge interrupt
-         if (data & 0x80)
+         // DCSR (Arnold V 2.6, 2.7) : D2-D0 enable the channels ; a 1 written to D6-D4 resets the interrupt request
+         // flip-flop of DMA 0, 1, 2, a 0 leaves it (a request set before the write is kept) ; D7 (the last
+         // acknowledge was for the raster) is read only.
+         for (int channel = 0; channel < 3; ++channel)
          {
-            // Ack Raster
-
+            if (data & (0x40 >> channel))
+               monitor_->gate_array_->GetDMAChannel(channel)->AcqInt();
          }
-         if (data & 0x40)
-         {
-            // Ack DMA 0
-            monitor_->gate_array_->GetDMAChannel(0)->AcqInt();
-            data &= ~0x40;
-         }
-         if (data & 0x20)
-         {
-            // Ack DMA 1
-            monitor_->gate_array_->GetDMAChannel(1)->AcqInt();
-            data &= ~0x20;
-         }
-         if (data & 0x10)
-         {
-            // Ack DMA 2
-            monitor_->gate_array_->GetDMAChannel(2)->AcqInt();
-            data &= ~0x10;
-         }
-         asic_io_[0x2C0F] = data & 0x7;
+         const unsigned char dcsr = (asic_io_[0x2C0F] & 0xF0 & ~(data & 0x70)) | (data & 0x07);
+         asic_io_[0x2C0F] = dcsr;
+         // /INT of the ASIC follows the flip-flops : released when no request is left (the expansion connector
+         // drives it again in CSig::Propagate if a card holds it)
+         CSig* sig = monitor_->gate_array_->sig_handler_;
+         if ((dcsr & 0x70) == 0 && !sig->int_is_raster_)
+            sig->int_ = false;
       }
       else
       {
@@ -529,6 +519,7 @@ void Memory::WriteAsicRegister(unsigned short addr, unsigned char data)
                if (monitor_->gate_array_->sig_handler_->int_is_gate_array_)
                {
                   monitor_->gate_array_->sig_handler_->int_is_gate_array_ = false;
+                  monitor_->gate_array_->sig_handler_->int_is_raster_ = false;
                   monitor_->gate_array_->sig_handler_->int_ = 0;
                }
                // Can trigger interrupt if FF2 is on

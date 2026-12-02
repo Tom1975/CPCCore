@@ -1040,6 +1040,9 @@ void GateArray::TickIO()
                sig_handler_->req_int_ = false;
                sig_handler_->int_delay_ = 0;
                sig_handler_->int_ = false;
+               // The raster request flip-flop is reset (Arnold V 2.7) ; a DMA request of the ASIC still drives /INT
+               // (CSig::Propagate)
+               sig_handler_->int_is_raster_ = false;
                //m_Sig->AcqInt ();
 
                interrupt_raised_ = false;
