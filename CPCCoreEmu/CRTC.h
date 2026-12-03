@@ -195,6 +195,8 @@ public:
    void WriteBus(unsigned short address, unsigned char data, unsigned int t_state);
    bool HSyncPinFollowsComparators() const;
    unsigned int HSyncPinEdge(bool rise, unsigned int t_state) const;
+   // CRTC 3, 4 : the CRTC is a part of the chip that holds the interrupt counter (ASIC, pre-ASIC)
+   bool InTheGateArrayChip() const { return type_crtc_ == AMS40489 || type_crtc_ == AMS40226; }
    unsigned int VSyncPinEdge() const;
    unsigned int VSyncBlackEndDelay() const;
    void HSyncStartComparatorChanged(unsigned int t_state);
