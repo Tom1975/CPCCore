@@ -84,8 +84,9 @@ TEST(Compendium_5, OneOutReachesEveryDecodedChip)
 
 // 5.1 (*) : the PAL (RAM configuration, &C0-&FF) is selected by A15 = 0, A14 = 0 or 1. The compendium finds A14 = 0
 // working "on some CPC only" ; measured on 3 real CPC (CRTC 0, 1, 2 ; disquettes de test PALA14, 2026-11-19) : &01C4
-// selects the bank on all of them, &3FC4 on the CRTC 0 and 2. On the CRTC 1, &3Fxx is also a read of the CRTC, which
-// spoils the byte (Compendium_5.Crtc1DrivesTheBusOnAnOutToItsReadPort). The GATE ARRAY itself always needs A14 = 1.
+// selects the bank on all of them, &3FC4 on the CRTC 0 and 2. On the CRTC 1, &3Fxx is also a read of the CRTC : PALA14
+// saw the byte spoiled, P10 (2026-12-02) did not (Compendium_5.DISABLED_Crtc1DrivesTheBusOnAnOutToItsReadPort). The GATE
+// ARRAY itself always needs A14 = 1.
 TEST(Compendium_5, PalSelectedWithA14ZeroOnTheCpcPlus)
 {
    Machine m(CRTC::AMS40489, "6128PLUS");
@@ -105,7 +106,6 @@ TEST(Compendium_5, PalSelectedByA15AloneOnTheCpcOld)
       z80::Append(p, z80::Out(0x01C4, 0xC2));   // A15 = 0, A14 = 0, A9 = 0
       RunProgram(m, p);
       EXPECT_EQ(2, m.Engine().GetMem()->GetRamBankConfig());
-      if (type == CRTC::UM6845R) continue;     // &3Fxx : see below
       Machine m2(type);
       std::vector<unsigned char> p2 = { z80::kDi };
       z80::Append(p2, z80::Out(0x3F00, 0xC1));
@@ -114,10 +114,13 @@ TEST(Compendium_5, PalSelectedByA15AloneOnTheCpcOld)
    }
 }
 
-// PALA14B (photo of a real CRTC 1) : R15 written, then OUT &3Fxx with the RAM configuration. The CRTC 1 reads R15 on the
-// bus at the same time : bits 0 to 5 = AND of both, bits 6, 7 from the Z80A (CSig::Out, PROVISIONAL). Real CPC : C0 for
-// R15 = &00 (no configuration written, C0 stays), C4 for &C4, &C7, &FF, &44, and Z = &C5 with R15 = &C6.
-TEST(Compendium_5, Crtc1DrivesTheBusOnAnOutToItsReadPort)
+// PALA14B (photo of a real CRTC 1, 2026-11-19) : R15 written, then OUT &3Fxx with the RAM configuration. Real CPC : C0 for
+// R15 = &00 (no configuration written, C0 stays), C4 for &C4, &C7, &FF, &44, and Z = &C5 with R15 = &C6 : as if the CRTC 1
+// read R15 on the bus at the same time, bits 0 to 5 = AND of both, bits 6, 7 from the Z80A. P10 (p10pal.asm, 2026-12-02,
+// same CPC, same instructions) : the byte of the Z80A is taken as is, whatever R15, R14, R10 or the status register. No
+// model explains both : not forced (CSig::Out takes the byte of the Z80A), measures with a dedicated program later
+// (RealCpc/README.md, P10, low priority).
+TEST(Compendium_5, DISABLED_Crtc1DrivesTheBusOnAnOutToItsReadPort)
 {
    struct Case { unsigned char z, r15, config; };
    const Case cases[] = { { 0xC4, 0x00, 0 }, { 0xC4, 0xC4, 4 }, { 0xC4, 0xC7, 4 }, { 0xC5, 0xC6, 4 }, { 0xC4, 0xFF, 4 }, { 0xC4, 0x44, 4 } };
