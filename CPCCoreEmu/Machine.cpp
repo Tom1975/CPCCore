@@ -5,24 +5,9 @@
 #include <chrono>
 #include <thread>
 
-#include "PrinterDefault.h"
 #include "MediaManager.h"
 #include "CRC.h"
 #include <stdio.h>
-
-#ifdef PROF
-#define START_CHRONO  QueryPerformanceFrequency((LARGE_INTEGER*)&freq);;QueryPerformanceCounter ((LARGE_INTEGER*)&s1);
-#define STOP_CHRONO   QueryPerformanceCounter ((LARGE_INTEGER*)&s2);t=(DWORD)(((s2 - s1) * 1000000) / freq);
-#define PROF_DISPLAY _stprintf(s, _T("Duree displays Frame: %d us\n"), t);OutputDebugString (s);
-
-static __int64 s1, s2, freq;
-static DWORD t;
-static char s [1024];
-#else
-   #define START_CHRONO
-   #define STOP_CHRONO
-   #define PROF_DISPLAY
-#endif
 
 extern unsigned int ListeColorsIndex[0x100];
 extern unsigned int ListeColorsIndexConvert[32];
@@ -34,9 +19,9 @@ const char* CartPath = "CART";
 #define MAX_SIZE_BUFFER 256
 
 EmulatorEngine::EmulatorEngine() :
-   log_(nullptr), paste_size_(0), paste_count_(0), sna_handler_(log_), media_inserted_(&disk_type_manager_),
-   do_snapshot_(false), current_settings_(nullptr),
-   directories_ (nullptr), display_(nullptr), motherboard_(&sound_mixer_, &keyboardhandler_), speed_(100)
+   speed_(100), motherboard_(&sound_mixer_, &keyboardhandler_), log_(nullptr), directories_ (nullptr), paste_count_(0),
+   paste_size_(0), current_settings_(nullptr),
+   display_(nullptr), sna_handler_(log_), media_inserted_(&disk_type_manager_), do_snapshot_(false)
 {
    breakpoint_handler_.Init(this);
    fdc_present_ = true;
@@ -73,7 +58,7 @@ void EmulatorEngine::Stop()
    sound_mixer_.StopMixer();
 }
 
-bool EmulatorEngine::Init (IDisplay* display, ISoundFactory* sound)
+bool EmulatorEngine::Init (IDisplay* display, ISoundFactory* /*sound*/)
 {
    DataContainer::Init();
 
@@ -91,21 +76,6 @@ bool EmulatorEngine::Init (IDisplay* display, ISoundFactory* sound)
    GetMonitor()->SetFramePacer(&frame_pacer_);
 
    return true;
-}
-
-void EmulatorEngine::UpdateExternalDevices()
-{
-   GetSig()->nb_expansion_ = 0;
-   
-   /*if (current_settings_->GetMultiface2())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = &multiface2_;
-   }
-   if (current_settings_->GetPlayCity())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = play_city;
-   }*/
-   //GetSig()->exp_list_[GetSig()->nb_expansion_++] = GetMotherboard()->GetPlayCity();
 }
 
 bool EmulatorEngine::InitSound ( ISound* sound)
@@ -150,11 +120,6 @@ void EmulatorEngine::Eject (unsigned int DriveNumber )
 void EmulatorEngine::FlipDisk ( unsigned int DriveNumber )
 {
    GetFDC()->FlipDisk (DriveNumber);
-}
-
-void EmulatorEngine::ReleaseContainer(DataContainer* container)
-{
-   media_inserted_.Clear();
 }
 
 DataContainer* EmulatorEngine::CanLoad (const char* file, std::vector<MediaManager::MediaType>list_of_types)
@@ -322,9 +287,9 @@ int EmulatorEngine::LoadCpr( const char* file_path)
       rewind(f);
       unsigned char* buffer = new unsigned char[buffer_size];
 
-      fread(buffer, buffer_size, 1, f);
+      const bool read_ok = (fread(buffer, buffer_size, 1, f) == 1);
       fclose(f);
-      int ret = LoadCprFromBuffer(buffer, buffer_size);
+      int ret = read_ok ? LoadCprFromBuffer(buffer, buffer_size) : -1;
       delete[]buffer;
       return ret;
    }
@@ -440,9 +405,9 @@ int EmulatorEngine::LoadXpr(const char* file_path)
       rewind(f);
       unsigned char* buffer = new unsigned char[buffer_size];
 
-      fread(buffer, buffer_size, 1, f);
+      const bool read_ok = (fread(buffer, buffer_size, 1, f) == 1);
       fclose(f);
-      int ret = LoadXprFromBuffer(buffer, buffer_size);
+      int ret = read_ok ? LoadXprFromBuffer(buffer, buffer_size) : -1;
       delete[]buffer;
       return ret;
    }
@@ -654,7 +619,6 @@ void EmulatorEngine::SaveConfiguration (const char* config_name, const char* ini
 void EmulatorEngine::LoadConfiguration(const char* config_name_file, SugarboxInitialisation* init)
 {
    delete current_settings_;
-   char tmp_buffer[MAX_SIZE_BUFFER];
    current_settings_ = MachineSettings::CreateSettings(configuration_manager_, config_name_file);
    if (current_settings_ == nullptr)
    {
@@ -780,10 +744,8 @@ void EmulatorEngine::RestartAfterReset()
    GetSig()->Reset ();
 
    display_->Reset();
-   for (int i = 0; i < GetSig()->nb_expansion_; i++)
-   {
-      GetSig()->exp_list_[i]->Reset();
-   }
+   // /RESET of the expansion connector
+   motherboard_.GetExpansionPort()->Reset();
 
    time_elapsed_ = std::chrono::steady_clock::now();
    time_computed_ = 0;
@@ -910,7 +872,7 @@ void EmulatorEngine::HandleActions()
    {
       multiface_stop_ = false;
       // Multiface 2 action
-      multiface2_.Stop();
+      motherboard_.GetMultiface()->Stop();
    }
 }
 
@@ -1027,6 +989,7 @@ void EmulatorEngine::HandleSyncro(int run_time)
          real_time = std::chrono::duration_cast<std::chrono::milliseconds> (time_elapsed_end - time_elapsed_);
       else
          real_time = std::chrono::milliseconds(0);
+      [[fallthrough]];
    case E_CUSTOM:
       real_time = real_time * speed_ / 100;
       if (std::chrono::milliseconds(time_computed_) > real_time)
@@ -1086,7 +1049,7 @@ void EmulatorEngine::RunFullSpeed()
    {
       if (current_settings_->FDCPlugged())
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<true, true, false>(run_time);
          }
@@ -1098,7 +1061,7 @@ void EmulatorEngine::RunFullSpeed()
       }
       else
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<true, false, false>(run_time);
          }
@@ -1114,7 +1077,7 @@ void EmulatorEngine::RunFullSpeed()
    {
       if (current_settings_->FDCPlugged())
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<false, true, false>(run_time);
          }
@@ -1126,7 +1089,7 @@ void EmulatorEngine::RunFullSpeed()
       }
       else
       {
-         if (motherboard_.GetSig()->nb_expansion_ == 0)
+         if (!motherboard_.HasClockedDevices())
          {
             motherboard_.StartOptimizedPlus<false, false, false>(run_time);
          }
@@ -1151,7 +1114,6 @@ EmulatorEngine::DebugRunResult EmulatorEngine::RunDebugMode(unsigned int nb_opco
    // immediately count it as "one instruction executed" before actually ticking.
    GetProc()->new_instruction_ = false;
    //
-   bool breakpoint_reached = false;
    DebugRunResult result = DBG_OPCODE_END;
    int run_time = 0;
 
@@ -1180,7 +1142,7 @@ void EmulatorEngine::RunOptimized(unsigned int nb_cycles)
 {
    const bool tape = current_settings_->TapePlugged();
    const bool fdc = current_settings_->FDCPlugged();
-   const bool expansions = motherboard_.GetSig()->nb_expansion_ != 0;
+   const bool expansions = motherboard_.HasClockedDevices();
 
    if (tape)
    {
@@ -1280,6 +1242,52 @@ void EmulatorEngine::ChangeConfig(MachineSettings* current_settings)
    // todo : update computer
    current_settings_ = current_settings;
    UpdateComputer();
+   ApplyPeripherals();
+}
+
+void EmulatorEngine::ApplyPeripherals()
+{
+   // What the machine settings plug into each connector (left as is when already in place). Only when the settings
+   // change : switching the CPC off and on does not unplug anything, a device plugged since stays plugged.
+   motherboard_.SetExpansionChain(current_settings_->GetExpansionChain());
+   motherboard_.SetPrinterDevice(current_settings_->GetPrinterDevice());
+   motherboard_.SetJoystickDevice(JoystickPort::kCom1, current_settings_->GetJoystickDevice(0));
+   motherboard_.SetJoystickDevice(JoystickPort::kCom2, current_settings_->GetJoystickDevice(1));
+   motherboard_.SetAuxDevice(current_settings_->GetAuxDevice());
+   motherboard_.GetDmp2000()->SetAutoLineFeed(current_settings_->GetDmp2000AutoLineFeed());
+   for (int socket = 0; socket < RomBoard::kNbSockets; socket++)
+      LoadRomBoardSocket(socket, current_settings_->GetRomBoardSocket(socket));
+}
+
+bool EmulatorEngine::LoadRomBoardSocket(int socket, const std::string& path)
+{
+   RomBoard* board = motherboard_.GetRomBoard();
+   if (path.empty())
+   {
+      board->ClearSocket(socket);
+      return true;
+   }
+   fs::path file(path);
+   if (file.is_relative())
+   {
+      fs::path base = (directories_ != nullptr) ? fs::path(directories_->GetBaseDirectory()) : fs::path();
+      file = base / ROMPath / file;
+   }
+   FILE* file_rom = nullptr;
+   if (fopen_s(&file_rom, file.string().c_str(), "rb") != 0 || file_rom == nullptr)
+   {
+      board->ClearSocket(socket);
+      return false;
+   }
+   std::vector<unsigned char> rom(RomBoard::kRomSize, 0);
+   const size_t read_size = fread(rom.data(), 1, rom.size(), file_rom);
+   fclose(file_rom);
+   if (read_size == 0)
+   {
+      board->ClearSocket(socket);
+      return false;
+   }
+   return board->LoadSocket(socket, rom.data(), static_cast<unsigned int>(read_size), path);
 }
 
 bool EmulatorEngine::IsQuickSnapAvailable ()
@@ -1399,32 +1407,10 @@ bool EmulatorEngine::IsDiskPresent ( int drive )
    return GetFDC()->IsDiskPresent ( drive );
 }
 
-void EmulatorEngine::Accelerate ( bool speed_on)
-{
-   // TODO : Set it with a switch it can be disabled.
-   /*if ( m_bFastTapeLoading )
-      monitor_.Accelerate ( speed_on );*/
-}
 void EmulatorEngine::Resync()
 {
    motherboard_.Resync();
 }
-void EmulatorEngine::StartPrecise(unsigned int NbCycles)
-{
-   // Run precise cycle through the clock generator line (16 Mhz)
-   for (unsigned int i = 0; i < NbCycles; i++)
-   {
-      // Gate array is the only component on the 16 Mhz line. Shunt this to be quicker
-      GetVGA()->PreciseTick ();
-
-      // Monitor tick : Sample this on 16 Mhz, to be synched with Gate Array.
-      GetMonitor()->Tick ();
-
-      // BUS tick : Handle bus datas
-      //m_Sig.Tick ();
-   }
-}
-
 bool EmulatorEngine::LoadBin(const char* path_file)
 {
    bin_to_load_path_ = path_file;
@@ -1504,7 +1490,7 @@ bool EmulatorEngine::LoadBinInt (const char* path_file)
 
       unsigned char * buffer = new unsigned char[size];
 
-      if (fread(buffer, 1, size, file) == size)
+      if (fread(buffer, 1, size, file) == static_cast<size_t>(size))
       {
          return_value= LoadBinInt(buffer, size);
       }
@@ -1520,10 +1506,6 @@ bool EmulatorEngine::LoadBinInt (const char* path_file)
    return return_value;
 }
 
-void EmulatorEngine::UpdateEmulator()
-{
-}
-
 void EmulatorEngine::LoadRom(int rom_number, const char* path)
 {
    FILE* file_rom = nullptr;
@@ -1535,18 +1517,22 @@ void EmulatorEngine::LoadRom(int rom_number, const char* path)
 
       if (lSize > 0xffff)
       {
-         Trace("ROM %s tros grosse pour un CPC ... KO !!\n", path);
          fclose(file_rom);
       }
       else
       {
-         Memory::RamBank rom;
-         fread(rom, 1, lSize, file_rom);
+         // A ROM bank is 16 KB : a bigger file gives its first 16 KB, a smaller one is padded with 0
+         Memory::RamBank rom = {};
+         const size_t to_read = std::min<size_t>(lSize, sizeof(rom));
+         const size_t read_size = fread(rom, 1, to_read, file_rom);
          fclose(file_rom);
-         if (rom_number==-1)
-            GetMem()->LoadLowerROM(rom, sizeof(rom));
-         else
-            GetMem()->LoadROM(rom_number, rom, sizeof(rom));
+         if (read_size == to_read)
+         {
+            if (rom_number==-1)
+               GetMem()->LoadLowerROM(rom, sizeof(rom));
+            else
+               GetMem()->LoadROM(rom_number, rom, sizeof(rom));
+         }
       }
    }
 }
@@ -1592,9 +1578,6 @@ void EmulatorEngine::UpdateComputer(bool no_cart_reload)
    SetPAL(current_settings_->PALPlugged());
    SetFDCPlugged(current_settings_->FDCPlugged());
 
-   // External devices
-   UpdateExternalDevices();
-
 
    // PLUS Machine ?todo
    unsigned int hardware_type = current_settings_->GetHardwareType();
@@ -1608,7 +1591,11 @@ void EmulatorEngine::UpdateComputer(bool no_cart_reload)
       {
          // The cartridge named by a machine settings file is relative to the
          // base directory, like the ROMs above, not to the current directory.
-         fs::path cartridge(current_settings_->GetDefaultCartridge());
+         // A settings file written on Windows separates with '\' (CART\Sonic.cpr) : not a separator elsewhere,
+         // the cartridge would not be found. '/' is one everywhere.
+         std::string cartridge_path(current_settings_->GetDefaultCartridge());
+         std::replace(cartridge_path.begin(), cartridge_path.end(), '\\', '/');
+         fs::path cartridge(cartridge_path);
          if (cartridge.is_relative() && directories_ != nullptr)
          {
             cartridge = fs::path(directories_->GetBaseDirectory()) / cartridge;

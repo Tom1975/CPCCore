@@ -77,6 +77,10 @@ add_executable( unitTests
                      TestMachineStateRam.cpp
                      TestMachineStateSize.cpp
                      TestMachineStateExpansions.cpp
+                     TestExpansionPort.cpp
+                     TestPrinterPort.cpp
+                     TestJoystickPort.cpp
+                     TestPeripheralsConfig.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
                      TestAsicDma.cpp

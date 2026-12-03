@@ -2,8 +2,8 @@
 #include "Z84C30.h"
 
 
-Z84C30::CTCCounter::CTCCounter() : output_(nullptr), interrupt_(nullptr), prescaler_(0), wait_for_time_constraint_(false),
-                                    control_(0), count_enabled_(false), decrement_(0), time_constant_(0), down_counter_(0)
+Z84C30::CTCCounter::CTCCounter() : control_(0), time_constant_(0), down_counter_(0), prescaler_(0),
+                                    decrement_(0), wait_for_time_constraint_(false), count_enabled_(false), output_(nullptr), interrupt_(nullptr)
 {
 }
 
@@ -133,6 +133,7 @@ unsigned int Z84C30::CTCCounter::Tick()
          // Triger or interrupt !
          if (control_ & CTRL_INTERRUPT)
          {
+            if (ctc_ != nullptr) ctc_->int_pending_[index_] = true;
             if (interrupt_)
             {
                interrupt_->Tick();
@@ -154,7 +155,30 @@ unsigned int Z84C30::CTCCounter::Tick()
 
 Z84C30::Z84C30()
 {
+   for (int i = 0; i < 4; i++)
+   {
+      channel_[i].ctc_ = this;
+      channel_[i].index_ = i;
+   }
+}
 
+bool Z84C30::InterruptPending() const
+{
+   return int_pending_[0] || int_pending_[1] || int_pending_[2] || int_pending_[3];
+}
+
+bool Z84C30::InterruptAcknowledge(unsigned char& vector)
+{
+   for (int i = 0; i < 4; i++)
+   {
+      if (int_pending_[i])
+      {
+         int_pending_[i] = false;
+         vector = static_cast<unsigned char>((interrupt_vector_ & 0xF8) | (i << 1));
+         return true;
+      }
+   }
+   return false;
 }
 
 
@@ -174,7 +198,7 @@ void Z84C30::HardReset()
    channel_[1].Reset(true);
    channel_[2].Reset(true);
    channel_[3].Reset(true);
-
+   for (int i = 0; i < 4; i++) int_pending_[i] = false;
 }
 
 IClockable* Z84C30::GetCounter(ChannelId channel)

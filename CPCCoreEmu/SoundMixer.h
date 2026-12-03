@@ -46,6 +46,9 @@ public:
 
    void SetLog(ILog* log) { log_ = log; };
    void Init(ISound* sound, IExternalSource* tape = nullptr);
+   // A device that drives the sound output while it is plugged
+   bool AddExternalSource(IExternalSource* source);
+   void RemoveExternalSource(IExternalSource* source);
 
    // Add sound
    void AddSound(double  volume_left, double  volume_right);
@@ -160,6 +163,11 @@ protected:
    ///////////////////////
    // Tape reference
    IExternalSource* tape_;
+
+   // Sources added by the devices (a DAC on the printer port...) : their level is added to both channels at each tick
+   static constexpr int kMaxExternalSources = 4;
+   IExternalSource* external_sources_[kMaxExternalSources];
+   int nb_external_sources_;
 
    ///////////////////////
    // Record to wav file

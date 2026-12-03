@@ -13,7 +13,7 @@
    if (log_) log_->WriteLogByte (str);
 
 
-CSig::CSig(void) : plus_(false), interrupt_io_data_(0xFF)
+CSig::CSig(void) : interrupt_io_data_(0xFF), plus_(false)
 {
    log_ = NULL;
    h_sync_ = false;
@@ -28,8 +28,8 @@ CSig::CSig(void) : plus_(false), interrupt_io_data_(0xFF)
    hsync_raise_ = false;
    hsync_fall_ = false;
 
-   nb_expansion_ = 0;
-   memset (exp_list_, 0, sizeof (exp_list_));
+   expansion_port_ = &no_card_port_;
+   expansion_vector_ = 0xFF;
 
    printer_port_ = NULL;
    int_is_raster_ = false;
@@ -80,6 +80,15 @@ void CSig::Propagate()
    nmi_ |= req_nmi_;
    req_nmi_ = false;
 
+   // /INT of the expansion connector : a level, held low by the cards until they are acknowledged
+   if (expansion_port_->IntActive())
+      int_ = true;
+
+   // /INT of the ASIC : a level, low while one of the request flip-flops of the DMA channels (DCSR D6-D4) is set
+   // (Arnold V 2.7 : "it will continue to interrupt until it is acknowledged")
+   if (plus_ && (memory_->GetDCSR() & 0x70) != 0)
+      int_ = true;
+
    // ctrl_int
    /*if (req_int_)
    {
@@ -95,13 +104,20 @@ void CSig::Propagate()
 
 }
 
+void CSig::InStart(unsigned short address)
+{
+   expansion_port_->IoReadStart(address);
+}
+
+bool CSig::ExpansionWait() const
+{
+   return expansion_port_->WaitActive();
+}
+
 void CSig::M1()
 {
-   // Is there something on the expansion port ?
-   for (int i = 0; i < nb_expansion_; i++)
-   {
-      exp_list_[i]->M1 ();
-   }
+   // The Z80A calls M1 on the /M1 cycle of its NMI response only
+   expansion_port_->NmiAcknowledge();
 }
 
 // INT from the GATE ARRAY, seen by the Z80A from the T-state 'from_t_state' of this microsecond (1 : the next one,
@@ -117,17 +133,28 @@ void CSig::InterruptRaster(unsigned char from_t_state)
 
 void CSig::AcqInt ()
 {
+   // /M1 and /IORQ low : the cards that hold /INT answer, in every interrupt mode (the byte is used in IM 0 / IM 2)
+   expansion_vector_ = expansion_port_->InterruptAcknowledge();
+
    req_int_ = false;
    int_ = 0;
-   irq_ack_raster_ = int_is_raster_;
-   // DCSR : Reset to 0
 
    if (plus_)
    {
-      // if last was from dcsr, ack it
+      // Interrupt controller of the ASIC (Arnold V 2.7). Four request flip-flops : the raster one (int_is_raster_,
+      // set by the GATE ARRAY, seen once its delay is over) and the three of the DMA channels (DCSR D6-D4). The
+      // acknowledge (/M1 and /IORQ low) samples a fixed priority encoder, raster > DMA 2 > DMA 1 > DMA 0 : its
+      // output gives the bits 2-1 of the vector (raster 11, DMA 2 00, DMA 1 01, DMA 0 10) and resets the
+      // flip-flop of that source only (a DMA one when IVR D0 = 0). Another request still set keeps /INT low
+      // (Propagate) : it is served after the EI of the handler. Sonic GX : the DMA 0 INT (end of the screen)
+      // comes 1 us before the DMA 1 one, both are served, PRI then DMA 2, 1, 0 when they come together.
       unsigned char dcsr = memory_->GetDCSR();
-      if (int_is_raster_)
+      const bool raster = int_is_raster_ && int_delay_ == 0;
+      irq_ack_raster_ = raster;
+      if (raster)
       {
+         // IVR with the source 11, #00 with the ASIC locked (as GateArray::RequestRasterInterrupt)
+         interrupt_io_data_ = vga_->unlocked_ ? ((memory_->GetIVR() & 0xF8) | 0x6) : 0x00;
          dcsr |= 0x80;
          int_is_raster_ = false;
          vga_->interrupt_counter_ &= 0x1F;
@@ -135,19 +162,27 @@ void CSig::AcqInt ()
       else
       {
          dcsr &= ~0x80;
-      }
-
-      // Auto ack
-      unsigned char ivr = memory_->GetIVR();
-      if ((ivr & 1) == 0)
-      {
-         dcsr &= ~0x70;
+         // DMA 2 (D4), then DMA 1 (D5), then DMA 0 (D6)
+         for (int channel = 2; channel >= 0; --channel)
+         {
+            const unsigned char flag = 0x40 >> channel;
+            if (dcsr & flag)
+            {
+               const unsigned char ivr = memory_->GetIVR();
+               interrupt_io_data_ = (ivr & 0xF8) | ((2 - channel) << 1);
+               if ((ivr & 1) == 0)
+               {
+                  dcsr &= ~flag;
+               }
+               break;
+            }
+         }
       }
       memory_->SetDCSR(dcsr);
-
    }
    else
    {
+      irq_ack_raster_ = int_is_raster_;
       if (int_is_raster_)
          vga_->interrupt_counter_ &= 0x1F;
    }
@@ -161,24 +196,11 @@ void CSig::Out (unsigned short Addr_P, unsigned char Data_P, unsigned int t_stat
    data_ = Data_P;
    address_bus_->SetBus (address_);
    // The CRTC is not wired to RD / WR : A14 = 0 selects it and A9 is its R/W line (5.1). An OUT on &BExx / &BFxx (A9 = 1)
-   // is a read for it : it drives the data bus with the status or the register while the Z80A drives the byte written.
-   // Measured on a real CRTC 1 (disquettes de test, PALA14 / PALA14B, 2026-11-19) : OUT (C),&C4 on &3Fxx with R15 selected
-   // gives the RAM configuration C0 for R15 = &00, C4 for R15 = &44, &C4, &C7, &FF, C4 for &C5 with R15 = &C6 : the bits
-   // 0 to 5 of the bus are the AND of both drivers (the low level wins), the bits 6, 7 stay those of the Z80A. The CPC
-   // with CRTC 0 or 2 of the same series take the byte of the Z80A. PROVISIONAL : why only the bits 0 to 5 and only the
-   // CRTC 1 is not known (RealCpc/README.md, part 1 bis, P10). It is also why the compendium (5.1, note *) finds the PAL
-   // selected by A14 = 0 "on some CPC only" : an RAM configuration written on &3Fxx of a CRTC 1 is spoiled.
-   if (!plus_ && crtc_->type_crtc_ == CRTC::UM6845R && (address_ & 0x4200) == 0x0200)
-   {
-      const unsigned char driven = crtc_->In(address_);
-      data_ = data_ & (driven | 0xC0);
-   }
+   // is a read for it : would it drive the data bus against the Z80A ? On a real CRTC 1, PALA14 / PALA14B (2026-11-19) saw
+   // the RAM configuration written on &3Fxx spoiled by R15, P10 (p10pal.asm, 2026-12-02, same CPC) saw the byte of the
+   // Z80A taken as is. No model explains both : nothing forced, the PAL takes the byte of the Z80A as on CRTC 0 and 2
+   // (test Compendium_5.DISABLED_Crtc1DrivesTheBusOnAnOutToItsReadPort, RealCpc/README.md, P10, low priority).
    data_bus_->SetBus (data_);
-
-   if ( address_ == 256)
-   {
-      int dbg = 1;
-   }
 
    // Is it a PPI call ?
    if ( ((address_ &0x0800) ==0x0000 )
@@ -219,24 +241,17 @@ void CSig::Out (unsigned short Addr_P, unsigned char Data_P, unsigned int t_stat
    }
 
    // Magnum Light Phaser
-   if (address_ == 0xFBFE)
-   {
-      int dbg = 1;
-   }
 
    // Is there something on the expansion port ?
-   for (int i = 0; i < nb_expansion_; i++)
-   {
-      exp_list_[i]->Out (Addr_P, Data_P);
-   }
+   expansion_port_->IoWrite(Addr_P, Data_P);
 
    // Printer port ?
    if (( address_ & 0x1000) == 0x0000)
    {
-      // Send this to printer port
+      // Printer latch (74LS273) : clocked by the OUT
       if ( printer_port_ != NULL )
       {
-         printer_port_->Out ( Data_P );
+         printer_port_->Write ( Data_P );
       }
 
    }
@@ -301,12 +316,10 @@ void CSig::In (unsigned char* a, unsigned char b, unsigned char c, bool int_mode
       vga_->TickIO();
    }
 
-   if ( (int_mode_0 == false)) // TODO !!!!
-      for (int i = 0; i < nb_expansion_; i++)
-      {
-         exp_list_[i]->In (a, address_ );
-
-      }
+   if (int_mode_0 == false)
+      expansion_port_->IoRead(address_, *a);
+   else
+      *a &= expansion_vector_;   // IM 0 : the instruction the cards put on the bus during the acknowledge
 
    // Traces
    if (!found)

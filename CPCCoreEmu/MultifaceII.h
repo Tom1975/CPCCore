@@ -1,43 +1,57 @@
 #pragma once
-#include "IExpansion.h"
-#include "Memoire.h"
+#include "IExpansionDevice.h"
 
-class CSig;
-class MultifaceII : public IExpansion
+// Multiface II (Romantic Robot), on the expansion connector.
+//
+// 8 KB ROM at #0000-#1FFF and 8 KB RAM at #2000-#3FFF, served while the card is paged in : it then asserts ROMDIS and
+// RAMDIS on the page #0000-#3FFF (whatever the lower ROM state) and drives the bus from its own memory.
+// - Paging latch : set on the /M1 of the NMI response that follows the STOP button, or by OUT #FEE8 ; cleared by
+//   OUT #FEEA and by /RESET.
+// - STOP button : latches the request and pulls /NMI ; the Z80A answers with an /M1 cycle, the card pages in, and the
+//   fetch at #0066 reads its ROM.
+// - The card keeps a copy of the write-only registers of the CPC in its RAM (it decodes the OUTs to the Gate Array,
+//   the CRTC, the PPI control and the upper ROM selection) : its software restores them when it returns.
+//
+// PROVISIONAL (RealCpc README, 1 bis, P15) : no measure on a real card.
+// - The "invisible" mode (OUT #FEE8 ignored after a return from the card, until the next STOP) is not modelled :
+//   the card stays visible.
+// - The STOP button does nothing while the card is paged in.
+// - The I/O decode of the snooped registers uses the whole high byte (#7Fxx, #BCxx, #BDxx, #F7xx, #DFxx).
+class MultifaceII : public IExpansionDevice
 {
 public:
-   MultifaceII(void);
-   virtual ~MultifaceII(void);
+   static constexpr unsigned int kMemorySize = 0x4000;
+   static constexpr unsigned short kRamStart = 0x2000;
 
-   void Init (CSig* sig);
+   MultifaceII();
 
-   // Tick
-   virtual unsigned int Tick ();
+   const char* Id() const override { return "multiface2"; }
+   const char* Name() const override { return "Multiface II"; }
+   int IoRanges(const IoRange** ranges) const override;
 
-   // Out
-   virtual void Out (unsigned short address, unsigned char data ) ;
+   void PowerOn() override;
+   void Reset() override;
 
-   // In
-   virtual void In (unsigned char* data, unsigned short address);
+   void IoWrite(unsigned short address, unsigned char data) override;
+   void NmiAcknowledge() override;
+   bool GetMemoryWindow(int page, MemoryWindow& window) const override;
 
-   virtual void Set ( unsigned short address, unsigned char data) { if (address >= 0x2000 && address < 0x4000) rom_ram_[address] = data;};
-   virtual bool CanWrite( unsigned short address) {return (address >= 0x2000) ;}
-   virtual void M1 ();
+   // STOP button
+   void Stop();
 
-   // Button actions
-   void Visible (bool bVisible){visible_ = bVisible;}
-   bool IsVisible (){return visible_;}
-   void Reset ();
-   void Stop ();
+   bool IsPagedIn() const { return paged_in_; }
+   bool IsStopPending() const { return stop_pending_; }
+   // ROM (#0000-#1FFF) then RAM (#2000-#3FFF), as the CPU sees them when the card is paged in
+   unsigned char* GetMemory() { return memory_; }
+   const unsigned char* GetMemory() const { return memory_; }
 
-   virtual unsigned char*  GetROM();
+   // State restore
+   void SetState(bool paged_in, bool stop_pending);
 
 protected:
-   CSig* sig_;
-   Memory::RamBank rom_ram_;
-   unsigned char* ram_zone_;
+   void SetPagedIn(bool paged_in);
 
-   bool nmi_enabled_;
-   bool visible_;
+   unsigned char memory_[kMemorySize];
+   bool paged_in_;
+   bool stop_pending_;
 };
-

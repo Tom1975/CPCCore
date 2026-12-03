@@ -12,6 +12,8 @@
 
 
 #include "IConfiguration.h"
+#include <string>
+#include <vector>
 #include "CRTC.h"
 
 class MachineSettings
@@ -102,6 +104,27 @@ public:
 	const char* GetKeyboardConfig() { return keyboard_config_.c_str(); };
 	void SetKeyboardConfig(const char* key_config) { keyboard_config_ = key_config; };
 
+	// Peripherals (section [Peripherals]) : device identifiers, "" for nothing plugged
+	// - expansion connector : the chain, in order (Expansion=playcity,multiface2)
+	// - printer connector : one device (Printer=dmp2000), a ready printer by default
+	// - joystick connector : COM1 and COM2 (Joystick1=joystick, Joystick2=)
+	const std::vector<std::string>& GetExpansionChain() const { return expansion_chain_; }
+	void SetExpansionChain(const std::vector<std::string>& chain) { expansion_chain_ = chain; }
+	const std::string& GetPrinterDevice() const { return printer_device_; }
+	void SetPrinterDevice(const std::string& id) { printer_device_ = id; }
+	const std::string& GetJoystickDevice(int common) const { return joystick_device_[common & 1]; }
+	// AUX socket of the Plus (Aux=trojan_phazer), nothing by default
+	const std::string& GetAuxDevice() const { return aux_device_; }
+	void SetAuxDevice(const std::string& id) { aux_device_ = id; }
+	void SetJoystickDevice(int common, const std::string& id) { joystick_device_[common & 1] = id; }
+	// ROM board (section [rom_board]) : the ROM file of each socket (Socket_0 .. Socket_15), relative to the ROM
+	// directory as the upper ROMs, "" for an empty socket
+	const std::string& GetRomBoardSocket(int socket) const { return rom_board_sockets_[socket & 15]; }
+	void SetRomBoardSocket(int socket, const std::string& path) { rom_board_sockets_[socket & 15] = path; }
+	// DMP 2000 (section [dmp2000]) : DIP switch, line feed after each carriage return
+	bool GetDmp2000AutoLineFeed() const { return dmp2000_auto_line_feed_; }
+	void SetDmp2000AutoLineFeed(bool on) { dmp2000_auto_line_feed_ = on; }
+
 protected:
 
 	// Keep track of loaded settings
@@ -141,7 +164,14 @@ protected:
 	// Keyboard
 	std::string keyboard_config_;
 
-	// External device default plugged
+	//////////////////////////
+	// Peripherals
+	std::vector<std::string> expansion_chain_;
+	std::string printer_device_;
+	std::string joystick_device_[2];
+	std::string aux_device_;
+	bool dmp2000_auto_line_feed_;
+	std::string rom_board_sockets_[16];
 
 };
 

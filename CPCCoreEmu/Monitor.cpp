@@ -1,25 +1,11 @@
 #include "stdafx.h"
 #include "Monitor.h"
+#include "LightPen.h"
 
 #include "VGA.h"
 
 
 #include <cmath>
-
-//#define PROF
-#ifdef PROF
-#define START_CHRONO  if(countLoop==0){QueryPerformanceFrequency((LARGE_INTEGER*)&freq);;QueryPerformanceCounter ((LARGE_INTEGER*)&s1);}
-#define STOP_CHRONO   if(countLoop==100000000){QueryPerformanceCounter ((LARGE_INTEGER*)&s2);totalcount++;total+=(DWORD)(((s2 - s1) * 1000000) / freq);t=total/totalcount;countLoop=0;_stprintf_s(s, 1024, _T("%s: %d us\n"),TXT_OUT_PROF, t);OutputDebugString (s);}else{countLoop++;}
-
-static __int64 s1, s2, freq, total = 0;
-static DWORD t = 0;
-static char s[1024];
-static int countLoop = 0;
-static int totalcount = 0;
-#else
-#define START_CHRONO
-#define STOP_CHRONO
-#endif
 
 #define NBPIXELADDED 16
 
@@ -130,7 +116,7 @@ struct AfcFilterStep
 static const AfcFilterStep kFilterPixel(1.0);
 static const AfcFilterStep kFilterBlock(NBPIXELADDED);
 
-Monitor::Monitor(void) : memory_(0), playback_sync_(false),keyboard_(nullptr), horizontal_position_(0), horizontal_hold_(kStandardHorizontalHold)
+Monitor::Monitor(void) : horizontal_hold_(kStandardHorizontalHold), horizontal_position_(0),memory_(0), keyboard_(nullptr), playback_sync_(false)
 {
    playback_ = nullptr;
    int i, b;
@@ -343,8 +329,22 @@ double Monitor::LinePeriod() const
 
 void Monitor::Tick( )
 {
+   // Light sensors : the 16 pixels the GATE ARRAY just drew at the beam position (x_, line y_)
+   for (int i = 0; i < nb_light_sensors_; i++)
+   {
+      ILightSensor* sensor = light_sensors_[i];
+      if (sensor->AimY() != y_) continue;
+      const int aim_x = sensor->AimX();
+      if (aim_x >= x_ && aim_x < x_ + NBPIXELADDED && x_ < 1024 - 16 && video_buffer_ != nullptr)
+      {
+         const unsigned int pixel = static_cast<unsigned int>(video_buffer_[aim_x - x_ - NBPIXELADDED]);
+         unsigned int brightness = pixel & 0xFF;
+         if (((pixel >> 8) & 0xFF) > brightness) brightness = (pixel >> 8) & 0xFF;
+         if (((pixel >> 16) & 0xFF) > brightness) brightness = (pixel >> 16) & 0xFF;
+         sensor->Beam(brightness);
+      }
+   }
 
-   START_CHRONO
 
       ///////////////////////////////////
       // Display : Monitor Part
@@ -494,6 +494,8 @@ void Monitor::Tick( )
                   }
                   break;
                }
+               default:
+                  break;
             }
 
             int y = (((y_) % (RESY)));
@@ -533,13 +535,11 @@ void Monitor::Tick( )
 
    if (!playback_sync_)
    {
-      START_CHRONO
 
       // SNR value !
       if (playback_)playback_->Playback();
       playback_sync_ = true;
 
-      STOP_CHRONO
    }
 
    

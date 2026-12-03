@@ -85,8 +85,8 @@ static unsigned char R8Mask(CRTC::TypeCRTC type_crtc)
    }
 }
 
-CRTC::CRTC(void) : signals_(nullptr), gate_array_(nullptr), ppi_(nullptr), play_back_(nullptr), log_(nullptr), cursor_line_(nullptr),
-   edge_pending_(0), edge_cycle_(0)
+CRTC::CRTC(void) : signals_(nullptr), gate_array_(nullptr), ppi_(nullptr), edge_pending_(0), edge_cycle_(0), play_back_(nullptr),
+   log_(nullptr), cursor_line_(nullptr)
 {
    DefinirTypeCRTC(UM6845R);
 
@@ -108,7 +108,6 @@ void CRTC::Reset()
    status1_ = 0;
    status2_ = 0;
 
-   gun_button_ = 0;
 
    memset(registers_mask_, 0xFF, 32);
 
@@ -602,6 +601,19 @@ bool CRTC::ClockMidVSync()
    return false;
 }
 
+// LPSTB rising edge (pin 3, expansion connector pin 47). The 6845 latches its refresh address (MA0-MA13) in the light
+// pen register R16 (bits 13-8) / R17 (bits 7-0) ; the CRTC 1 also sets its "light pen register full" status bit,
+// cleared when R16 / R17 is read. The compendium does not describe it (22).
+// PROVISIONAL (RealCpc README, 1 bis, P19) : the address of the character the CRTC is on when the beam lights the pen,
+// without the delays of the chip (the datasheets give one to three characters depending on the type, the software
+// calibrates them) ; the same on every CRTC type, the Plus ASIC included.
+void CRTC::LightPenStrobe()
+{
+   registers_list_[16] = static_cast<unsigned char>((ma_ >> 8) & 0x3F);
+   registers_list_[17] = static_cast<unsigned char>(ma_ & 0xFF);
+   lightpen_input_ = true;
+}
+
 // Register read on &BF00 (and &BE00 on CRTC 3/4) - Compendium 21.2
 unsigned char CRTC::ReadRegister()
 {
@@ -1022,9 +1034,6 @@ unsigned int CRTC::Tick (/*unsigned int nbTicks*/)
    ClockCharacter();
    gate_array_->TickSignals();
 
-   // Lightgun :
-   // If X/Y is in the current zone => do something
-   
    // Cursor
    if ( vlc_ >= registers_list_[10] && vlc_ <= registers_list_[11]
       && ma_ == registers_list_[15] + ((registers_list_[14] & 0x3F) << 8))
@@ -1033,27 +1042,7 @@ unsigned int CRTC::Tick (/*unsigned int nbTicks*/)
       if (cursor_line_) cursor_line_->Tick();
    }
 
-   if (gun_button_ == 1)
-   {
-      if (   ((((gate_array_)->monitor_)->x_ +16 - gun_x_)&0x7FFFFFFF) < 16
-         && ((gate_array_)->monitor_)->y_*2 == gun_y_
-         )
-      {
-         // Found
-         // GUNSTICK : Joystick down
-         registers_list_[16] = (ma_ >> 8) & 0x3F;
-         registers_list_[17] = (ma_  & 0xFF);
-      }
-   }
-   else
-   {
-      // todo : this rand is too expensive !
-      //if (rand() & 1)
-      {
-         registers_list_[16] = (ma_ >> 8) & 0x3F;
-         registers_list_[17] = (ma_ & 0xFF);
-      }
-   }
+   // R16 / R17 : only latched by a LPSTB rising edge (LightPenStrobe)
 
 
    /////////////////////////

@@ -28,7 +28,7 @@
 #include "Tape.h"
 #include "IComponent.h"
 #include "ISound.h"
-#include "PrinterDefault.h"
+#include "PrinterPort.h"
 #include "IPlayback.h"
 #include "Snapshot.h"
 #include "DiskContainer.h"
@@ -100,7 +100,6 @@ public:
    bool IsQuickSnapAvailable ();
    bool QuickLoadsnapshot ();
    bool QuickSavesnapshot ();
-   virtual void Accelerate ( bool speed_on);
 
    virtual int GetCurrentProgress();
 
@@ -113,7 +112,13 @@ public:
    {
       current_settings_ = new_settings;
       UpdateComputer();
+      ApplyPeripherals();
    }
+   // Plug the devices the machine settings name (section [Peripherals])
+   void ApplyPeripherals();
+   // A ROM file in a socket of the ROM board : relative to the ROM directory (as the upper ROMs) or absolute ; an
+   // empty path empties the socket. False when the file cannot be read.
+   bool LoadRomBoardSocket(int socket, const std::string& path);
 
 
    KeyboardHandler* GetKeyboardHandler () { return &keyboardhandler_;}
@@ -125,7 +130,6 @@ public:
    }
 
    void UpdateComputer(bool no_cart_reload = false);
-   void UpdateEmulator();
 
    virtual bool Init (IDisplay* display, ISoundFactory* sound);
    virtual bool InitSound ( ISound* sound);
@@ -164,8 +168,6 @@ public:
    void RunUntilBReakpoint(int nb_opcode_to_run);
 
    void Resync ();
-   void StartPrecise(unsigned int nb_cycles);
-   void UpdateExternalDevices();
    // The GX4000 has no keyboard, only a Pause button and two joystick ports, so
    // the matrix wiring follows the machine type (see KeyboardHandler).
    void SetMachineType(int type) {
@@ -213,7 +215,6 @@ public:
    void OnOff ();
 
 
-   void GunSet(int x, int y, int button) { GetCRTC()->GunSet ( x, y, button); };
 
    // Disk and tape
    void InsertBlankDisk ( unsigned int drive_number, IDisk::DiskType );
@@ -221,7 +222,6 @@ public:
 
 #ifndef MINIMUM_DEPENDENCIES
    DataContainer* CanLoad(const char* file, std::vector<MediaManager::MediaType>list_of_types = { MediaManager::MEDIA_DISK, MediaManager::MEDIA_SNA, MediaManager::MEDIA_SNR, MediaManager::MEDIA_TAPE, MediaManager::MEDIA_BIN,MediaManager::MEDIA_CPR,MediaManager::MEDIA_XPR });
-   void ReleaseContainer(DataContainer* container);
 
    int LoadMedia(DataContainer* container);
    int LoadDisk ( DataContainer* container, unsigned int drive_number = 0, bool differential_load = true);
@@ -258,11 +258,10 @@ public:
    
 
    // Multiface II
+   // STOP button of the card (taken between two instructions, by HandleActions)
    void MultifaceStop (){multiface_stop_ = true;}
-   void MultifaceToggleVisible (){multiface2_.Visible(multiface2_.IsVisible()?false:true);};
-   bool IsMultifaceIIVisible () { return multiface2_.IsVisible();};
    // Data
-   IPrinterPort* GetPrinter () { return motherboard_.GetPrinter();};
+   PrinterPort* GetPrinterPort () { return motherboard_.GetPrinterPort();};
    Memory* GetMem () { return motherboard_.GetMem();};
    Asic* GetAsic() { return motherboard_.GetAsic(); }
 
@@ -299,7 +298,6 @@ public:
    unsigned int counter_ ;
 
    // Expansion available
-   MultifaceII multiface2_;
    KeyboardHandler keyboardhandler_;
 
    bool multiface_stop_;

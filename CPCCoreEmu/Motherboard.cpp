@@ -1,24 +1,32 @@
 #include "stdafx.h"
 #include "Motherboard.h"
 
+#include <algorithm>
+
 Motherboard::Motherboard(SoundMixer* sound_mixer, IKeyboardHandler* keyboard_handler):
-   generic_breakpoint_(nullptr),
-   supervisor_(nullptr),
-   plus_(false),
-   type_machine_(0),
-   address_bus_(16), data_bus_(8),
-   memory_(&monitor_), 
-   keyboardhandler_(keyboard_handler),
-   psg_(sound_mixer, keyboardhandler_),
-   netlist_int_(&signals_), 
-   netlist_nmi_(&signals_.nmi_),
-   play_city_(&netlist_int_, &netlist_nmi_, sound_mixer),
-   cursor_line_(&play_city_),
+   step_in_(false),
    step_(false),
-   step_in_(false)
+   keyboardhandler_(keyboard_handler),
+   generic_breakpoint_(nullptr),
+   supervisor_(nullptr), plus_(false),
+   type_machine_(0), 
+   address_bus_(16),
+   data_bus_(8),
+   memory_(&monitor_), 
+   psg_(sound_mixer, keyboardhandler_),
+   netlist_nmi_(&signals_.nmi_),
+   play_city_(sound_mixer),
+   cursor_line_(&expansion_port_),
+   digiblaster_(sound_mixer)
 {
    breakpoint_index_ = 0;
    memset(breakpoint_list_, 0, sizeof(breakpoint_list_));
+   // SOUND of the expansion connector : into the amplifier
+   expansion_port_.ConnectMixer(sound_mixer);
+   // A printer ready on the printer connector by default
+   printer_port_.Plug(&idle_printer_);
+   // A joystick on COM1 by default ; the second one is plugged on demand (its switches type the keys of row 6)
+   joystick_port_.Plug(&joysticks_[0], JoystickPort::kCom1);
 
    /*auto line_4mhz = gate_array.Get4MhzLine();
    auto line_1mhz = gate_array.Get1MhzLine();
@@ -79,8 +87,11 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
    asic_.Init(&vga_, &crtc_, log);
 
    // Printer
-   printer_ = &default_printer_;
-   signals_.printer_port_ = printer_;
+   // Printer connector
+   signals_.printer_port_ = &printer_port_;
+   // Joystick connector : its common pins are driven by rows 9 and 6 of the keyboard matrix
+   if (keyboardhandler_ != nullptr)
+      keyboardhandler_->ConnectJoystickPort(&joystick_port_);
 
 
    // FDC ?
@@ -122,12 +133,27 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
    //UpdateComputer ();
 
    // Expansion
-   multiface2_.Init(&signals_);
 
    crtc_.SetCursorLine(&cursor_line_);
 
-   // Plug it to the signal
-   UpdateExternalDevices();
+   // Expansion connector
+   expansion_port_.ConnectNmi(&netlist_nmi_);
+   expansion_port_.ConnectMemory(&memory_);
+   // LPEN -> LPSTB of the CRTC ; the light pen sees the beam of the monitor
+   expansion_port_.ConnectLightPenStrobe(&crtc_);
+   // AUX socket (Plus) : its LPEN pin is the same signal, its fire pins are in parallel with the first joystick
+   aux_port_.ConnectLightPenStrobe(&crtc_);
+   joystick_port_.ConnectAux(&aux_port_);
+   if (!light_sensors_added_)
+   {
+      monitor_.AddLightSensor(&light_pen_);
+      monitor_.AddLightSensor(&magnum_phaser_);
+      monitor_.AddLightSensor(&west_phaser_);
+      monitor_.AddLightSensor(&gunstick_);
+      monitor_.AddLightSensor(&trojan_phazer_);
+      light_sensors_added_ = true;
+   }
+   signals_.expansion_port_ = &expansion_port_;
 
    if (plus_)
    {
@@ -149,6 +175,8 @@ void Motherboard::OnOff()
    monitor_.Reset();
    vga_.PowerOn();
    crtc_.AbandonCharacterEdge();
+   // The cards of the expansion connector are powered by the CPC
+   expansion_port_.PowerOn();
    ResetChips();
 }
 
@@ -167,15 +195,14 @@ void Motherboard::ResetChips()
    psg_.Reset();
    signals_.Reset();
 
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      signals_.exp_list_[i]->Reset();
-   }
+   // /RESET of the expansion connector
+   expansion_port_.Reset();
 }
 
 void Motherboard::SetPlus(bool plus)
 {
    plus_ = plus;
+   aux_port_.SetPresent(plus_);
 
    // Set component to "plus"
    signals_.SetPlus(plus_);
@@ -187,21 +214,6 @@ void Motherboard::SetPlus(bool plus)
    monitor_.SetHorizontalPosition(plus_ ? 16 : 0);
 }
 
-
-void Motherboard::UpdateExternalDevices()
-{
-   signals_.nb_expansion_ = 0;
-   /*
-   if (current_settings_->GetMultiface2())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = &multiface2_;
-   }
-   if (current_settings_->GetPlayCity())
-   {
-      m_Sig.m_ExpList[m_Sig.m_NbExpansionPlugged++] = play_city;
-   }*/
-   //GetSig()->exp_list_[GetSig()->nb_expansion_++] = &play_city_;
-}
 
 void Motherboard::InitStartOptimized()
 {
@@ -442,12 +454,6 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
    unsigned int elapsed_time_crtc = component_elapsed_time_[index++];
    unsigned int elapsed_time_fdc = component_elapsed_time_[index++];
 
-   unsigned int elapsed_components[16];
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      elapsed_components[i] = component_elapsed_time_[index++];
-   }
-
    unsigned int* elapsed = component_elapsed_time_;
    for (unsigned int i = 0; i < index; ++i)
    {
@@ -476,10 +482,8 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
-      for (int i = 0; i < signals_.nb_expansion_; i++)
-      {
-         if (elapsed_components[i] <= next_cycle) elapsed_components[i] += signals_.exp_list_[i]->Tick();
-      }
+      if (HasClockedDevices())
+         TickDevices(next_cycle);
 
       signals_.Propagate();
       ++next_cycle;
@@ -530,11 +534,7 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
    component_elapsed_time_[index++] = elapsed_time_tape - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_crtc - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_fdc - next_cycle;
-
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      component_elapsed_time_[index++] = elapsed_components[i] - next_cycle;
-   }
+   RebaseDevices(next_cycle);
 
    if (run_ &&  step_)
    {
@@ -563,12 +563,6 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
    unsigned int elapsed_time_tape = component_elapsed_time_[index++];
    unsigned int elapsed_time_crtc = component_elapsed_time_[index++];
    unsigned int elapsed_time_fdc = component_elapsed_time_[index++];
-
-   unsigned int elapsed_components[16];
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      elapsed_components[i] = component_elapsed_time_[index++];
-   }
 
    unsigned int* elapsed = component_elapsed_time_;
    for (unsigned int i = 0; i < index; ++i)
@@ -617,10 +611,8 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
-      for (int i = 0; i < signals_.nb_expansion_; i++)
-      {
-         if (elapsed_components[i] <= next_cycle) elapsed_components[i] += signals_.exp_list_[i]->Tick();
-      }
+      if (HasClockedDevices())
+         TickDevices(next_cycle);
 
       signals_.Propagate();
       ++next_cycle;
@@ -682,11 +674,7 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
    component_elapsed_time_[index++] = elapsed_time_tape - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_crtc - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_fdc - next_cycle;
-
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      component_elapsed_time_[index++] = elapsed_components[i] - next_cycle;
-   }
+   RebaseDevices(next_cycle);
 
    if (run_ &&  step_)
    {
@@ -748,4 +736,110 @@ void Motherboard::RemoveBreakpoint(unsigned short addr)
          return;
       }
    }
+}
+
+IExpansionDevice* Motherboard::FindExpansionDevice(const std::string& id)
+{
+   for (IExpansionDevice* device : ExpansionCatalog())
+      if (id == device->Id()) return device;
+   return nullptr;
+}
+
+IPrinterDevice* Motherboard::FindPrinterDevice(const std::string& id)
+{
+   for (IPrinterDevice* device : PrinterCatalog())
+      if (id == device->Id()) return device;
+   return nullptr;
+}
+
+IJoystickDevice* Motherboard::FindJoystickDevice(const std::string& id, int common)
+{
+   if (common < 0 || common > 1) return nullptr;
+   for (IJoystickDevice* device : JoystickCatalog(common))
+      if (id == device->Id()) return device;
+   return nullptr;
+}
+
+std::vector<std::string> Motherboard::GetExpansionChain() const
+{
+   std::vector<std::string> ids;
+   for (int i = 0; i < expansion_port_.NbDevices(); i++)
+      ids.push_back(expansion_port_.Device(i)->Id());
+   return ids;
+}
+
+std::string Motherboard::GetPrinterDeviceId() const
+{
+   return (printer_port_.Device() != nullptr) ? printer_port_.Device()->Id() : std::string();
+}
+
+std::string Motherboard::GetJoystickDeviceId(int common) const
+{
+   const IJoystickDevice* device = joystick_port_.Device(common);
+   return (device != nullptr) ? device->Id() : std::string();
+}
+
+bool Motherboard::SetExpansionChain(const std::vector<std::string>& ids)
+{
+   // The devices the chain will hold, in order
+   std::vector<IExpansionDevice*> chain;
+   bool all_known = true;
+   for (const std::string& id : ids)
+   {
+      IExpansionDevice* device = FindExpansionDevice(id);
+      if (device == nullptr || std::find(chain.begin(), chain.end(), device) != chain.end())
+      {
+         all_known = all_known && (device != nullptr);
+         continue;
+      }
+      chain.push_back(device);
+   }
+
+   bool same = (static_cast<int>(chain.size()) == expansion_port_.NbDevices());
+   for (size_t i = 0; same && i < chain.size(); i++)
+      same = (expansion_port_.Device(static_cast<int>(i)) == chain[i]);
+   if (same)
+      return all_known;
+
+   while (expansion_port_.NbDevices() > 0)
+      expansion_port_.Unplug(expansion_port_.Device(expansion_port_.NbDevices() - 1));
+   for (IExpansionDevice* device : chain)
+      expansion_port_.Plug(device);
+   return all_known;
+}
+
+bool Motherboard::SetPrinterDevice(const std::string& id)
+{
+   IPrinterDevice* device = id.empty() ? nullptr : FindPrinterDevice(id);
+   if (printer_port_.Device() == device)
+      return id.empty() || device != nullptr;
+   printer_port_.Unplug();
+   if (device != nullptr)
+      printer_port_.Plug(device);
+   return id.empty() || device != nullptr;
+}
+
+bool Motherboard::SetAuxDevice(const std::string& id)
+{
+   IAuxDevice* device = id.empty() ? nullptr : FindAuxDevice(id);
+   if (!id.empty() && (device == nullptr || !plus_))
+      return false;
+   if (aux_port_.Device() == device)
+      return true;
+   aux_port_.Unplug();
+   if (device != nullptr)
+      aux_port_.Plug(device);
+   return true;
+}
+
+bool Motherboard::SetJoystickDevice(int common, const std::string& id)
+{
+   if (common < 0 || common > 1) return false;
+   IJoystickDevice* device = id.empty() ? nullptr : FindJoystickDevice(id, common);
+   if (joystick_port_.Device(common) == device)
+      return id.empty() || device != nullptr;
+   joystick_port_.Unplug(common);
+   if (device != nullptr)
+      joystick_port_.Plug(device, common);
+   return id.empty() || device != nullptr;
 }

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include "Z80_Full.h"
 #include "Sig.h"
 #include "Asic.h"
@@ -10,7 +13,16 @@
 #include "DMA.h"
 #include "Bus.h"
 #include "IPlayback.h"
-#include "PrinterDefault.h"
+#include "PrinterPort.h"
+#include "IdlePrinter.h"
+#include "Dmp2000.h"
+#include "Digiblaster.h"
+#include "JoystickPort.h"
+#include "StandardJoystick.h"
+#include "AmxMouse.h"
+#include "LightPen.h"
+#include "LightGuns.h"
+#include "RomBoard.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -27,25 +39,15 @@ private:
    bool* signal_;
 };
 
-class NetListINT : public IClockable
-{
-public:
-   NetListINT(CSig* z80_int) :z80_int_(z80_int) {};
-   virtual unsigned int Tick() { if (z80_int_)z80_int_->req_int_ = true; return 1; }
-
-private:
-   CSig* z80_int_;
-};
-
-
+// CURSOR output of the CRTC, wired to the expansion connector
 class CursorLine : public IClockable
 {
 public:
-   CursorLine(PlayCity* playcity) : playcity_(playcity)
+   explicit CursorLine(ExpansionPort* port) : port_(port)
    {}
-   virtual unsigned int Tick() { playcity_->GetCtc()->channel_[1].Trg(true); playcity_->GetCtc()->channel_[1].Trg(false); return 1; }
+   virtual unsigned int Tick() { port_->Cursor(); return 1; }
 protected:
-   PlayCity* playcity_;
+   ExpansionPort* port_;
 };
 
 class ISupervisor
@@ -76,7 +78,7 @@ public:
    virtual void SetConfigurationManager(IConfiguration * configuration_manager) {
       psg_.SetConfigurationManager(configuration_manager);//keyboardhandler_.SetConfigurationManager(configuration_manager);
    }
-   virtual void SetDirectories(IDirectories * dir) {default_printer_.SetDirectories(dir);}
+   virtual void SetDirectories(IDirectories * /*dir*/) {}
    void SetLog(ILog* log) { fdc_.SetLog(log); crtc_.SetLog(log); signals_.SetLog(log); ppi_.SetLog(log); }
    void SetNotifier(IFdcNotify* notifier) { fdc_.SetNotifier(notifier); tape_.SetNotifier(notifier); }
    
@@ -115,11 +117,90 @@ public:
    PPI8255* GetPPI() { return &ppi_; }
    CSig* GetSig() { return &signals_; }
    Z80* GetProc() { return &z80_; };
-   IPrinterPort* GetPrinter() { return printer_; };
+   // Printer connector, and the devices that can be plugged into it
+   PrinterPort* GetPrinterPort() { return &printer_port_; }
+   IdlePrinter* GetIdlePrinter() { return &idle_printer_; }
+   Dmp2000* GetDmp2000() { return &dmp2000_; }
+   Digiblaster* GetDigiblaster() { return &digiblaster_; }
+   // Joystick connector, and the two joysticks (COM1, then COM2 through the pass-through of the first)
+   JoystickPort* GetJoystickPort() { return &joystick_port_; }
+   // Devices with their own clock on the connectors : the run loops tick them
+   bool HasClockedDevices() const { return expansion_port_.HasDevices() || joystick_port_.HasClock(); }
+   void TickDevices(unsigned int now)
+   {
+      expansion_port_.Tick(now);
+      joystick_port_.Tick(now);
+   }
+   void RebaseDevices(unsigned int elapsed)
+   {
+      expansion_port_.Rebase(elapsed);
+      joystick_port_.Rebase(elapsed);
+   }
+   StandardJoystick* GetJoystick(int index) { return &joysticks_[index & 1]; }
    // Printer cable plugged or not : unplugged, nothing drives BUSY and the PPI reads it high
    // (port B bit 6, PPI8255::ComposePortB)
-   void ConnectPrinter(bool connected) { signals_.printer_port_ = connected ? printer_ : nullptr; }
+   void ConnectPrinter(bool connected)
+   {
+      printer_port_.Unplug();
+      if (connected) printer_port_.Plug(&idle_printer_);
+   }
    PlayCity* GetPlayCity() { return &play_city_; }
+   MultifaceII* GetMultiface() { return &multiface2_; }
+
+   // Device catalogue : the devices of each connector, found by their identifier (configuration, saved states).
+   // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
+   // left as is (the devices keep their state). An unknown identifier is skipped and makes them return false.
+   // Every device each connector can take (catalogue order : the order the UI shows them)
+   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_ }; }
+   std::vector<IPrinterDevice*> PrinterCatalog() { return { &idle_printer_, &dmp2000_, &digiblaster_ }; }
+   // COM1 takes a joystick or the AMX Mouse, COM2 the second joystick
+   std::vector<IJoystickDevice*> JoystickCatalog(int common)
+   {
+      if ((common & 1) == 0) return { &joysticks_[0], &amx_mouse_, &west_phaser_, &gunstick_ };
+      return { &joysticks_[1] };
+   }
+   AmxMouse* GetAmxMouse() { return &amx_mouse_; }
+   LightPen* GetLightPen() { return &light_pen_; }
+   MagnumPhaser* GetMagnumPhaser() { return &magnum_phaser_; }
+   RomBoard* GetRomBoard() { return &rom_board_; }
+   // AUX socket (CPC Plus / GX4000 only)
+   AuxPort* GetAuxPort() { return &aux_port_; }
+   TrojanPhazer* GetTrojanPhazer() { return &trojan_phazer_; }
+   std::vector<IAuxDevice*> AuxCatalog() { return { &trojan_phazer_ }; }
+   IAuxDevice* FindAuxDevice(const std::string& id)
+   {
+      for (IAuxDevice* device : AuxCatalog())
+         if (id == device->Id()) return device;
+      return nullptr;
+   }
+   // "" : nothing plugged. False for a device on a machine without the socket (not a Plus).
+   bool SetAuxDevice(const std::string& id);
+   std::string GetAuxDeviceId() const { return aux_port_.Device() != nullptr ? aux_port_.Device()->Id() : std::string(); }
+   JoystickLightGun* GetWestPhaser() { return &west_phaser_; }
+   JoystickLightGun* GetGunstick() { return &gunstick_; }
+   // The light sensors plugged now (light pen, light guns) : the host aims them
+   std::vector<ILightSensor*> PluggedLightSensors()
+   {
+      std::vector<ILightSensor*> sensors;
+      if (expansion_port_.IsPlugged(&light_pen_)) sensors.push_back(&light_pen_);
+      if (expansion_port_.IsPlugged(&magnum_phaser_)) sensors.push_back(&magnum_phaser_);
+      IJoystickDevice* com1 = joystick_port_.Device(JoystickPort::kCom1);
+      if (com1 == &west_phaser_) sensors.push_back(&west_phaser_);
+      if (com1 == &gunstick_) sensors.push_back(&gunstick_);
+      if (aux_port_.IsPresent() && aux_port_.Device() == &trojan_phazer_) sensors.push_back(&trojan_phazer_);
+      return sensors;
+   }
+   IExpansionDevice* FindExpansionDevice(const std::string& id);
+   IPrinterDevice* FindPrinterDevice(const std::string& id);
+   IJoystickDevice* FindJoystickDevice(const std::string& id, int common);
+   bool SetExpansionChain(const std::vector<std::string>& ids);
+   bool SetPrinterDevice(const std::string& id);          // "" : nothing plugged
+   bool SetJoystickDevice(int common, const std::string& id);
+   std::vector<std::string> GetExpansionChain() const;
+   std::string GetPrinterDeviceId() const;
+   std::string GetJoystickDeviceId(int common) const;
+   // Expansion connector : plug / unplug cards between two run slices (hot plug allowed)
+   ExpansionPort* GetExpansionPort() { return &expansion_port_; }
    DMA* GetDMA(int i) { return &dma_[i]; }
    IKeyboardHandler * GetKeyboardHandler() { return keyboardhandler_; }
 
@@ -147,7 +228,6 @@ public:
    unsigned char* GetRamBuffer() { return memory_.GetRamBuffer(); }
 
    void ResetCounter() { counter_ = 0; }
-   void UpdateExternalDevices();
    void InitStartOptimized();
    void InitStartOptimizedPlus();
 
@@ -189,8 +269,8 @@ protected:
    Bus data_bus_;
    Memory memory_;
    Ay8912 psg_;
-   NetListINT netlist_int_;
    NetList netlist_nmi_;
+   ExpansionPort expansion_port_;
    PlayCity play_city_;
    CursorLine cursor_line_;
 
@@ -207,8 +287,21 @@ protected:
    FDC fdc_;
    MultifaceII multiface2_;
    
-   IPrinterPort* printer_;
-   PrinterDefault default_printer_;
+   PrinterPort printer_port_;
+   IdlePrinter idle_printer_;
+   Dmp2000 dmp2000_;
+   Digiblaster digiblaster_;
+   JoystickPort joystick_port_;
+   StandardJoystick joysticks_[2];
+   AmxMouse amx_mouse_;
+   LightPen light_pen_;
+   bool light_sensors_added_ = false;
+   MagnumPhaser magnum_phaser_;
+   RomBoard rom_board_;
+   AuxPort aux_port_;
+   TrojanPhazer trojan_phazer_;
+   JoystickLightGun west_phaser_{ "west_phaser", "Loriciel West Phaser", IJoystickDevice::kUp, IJoystickDevice::kFireBit5 };
+   JoystickLightGun gunstick_{ "gunstick", "MHT Gunstick", IJoystickDevice::kDown, IJoystickDevice::kFireBit4 };
 
    DskTypeManager disk_type_manager_;
 
@@ -245,12 +338,6 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
    unsigned int elapsed_time_fdc = 0;
    if constexpr (fdc_present)
       elapsed_time_fdc = component_elapsed_time_[index++];
-
-   unsigned int elapsed_components[16];
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      elapsed_components[i] = component_elapsed_time_[index++];
-   }
 
    unsigned int* elapsed = component_elapsed_time_;
    for (unsigned int i = 0; i < index; ++i)
@@ -308,11 +395,7 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
       }*/
 
       if constexpr (components_present)
-      for (int i = 0; i < signals_.nb_expansion_; i++)
-      {
-         if (elapsed_components[i] <= next_cycle) 
-            elapsed_components[i] += signals_.exp_list_[i]->Tick();
-      }
+         TickDevices(next_cycle);
 
       // Propagate SIG
       signals_.Propagate();
@@ -327,9 +410,7 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
    component_elapsed_time_[index++] = elapsed_time_asic - nb_cycles;
    if constexpr (fdc_present)
       component_elapsed_time_[index++] = elapsed_time_fdc - nb_cycles;
-   
-   for (int i = 0; i < signals_.nb_expansion_; i++)
-   {
-      component_elapsed_time_[index++] = elapsed_components[i] - nb_cycles;
-   }
+
+   if constexpr (components_present)
+      RebaseDevices(nb_cycles);
 }
