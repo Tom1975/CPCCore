@@ -156,16 +156,29 @@ void ExpansionPort::UpdateMemory()
    if (memory_ == nullptr)
       return;
 
+   // ROMDIS and RAMDIS are two open collector lines : a ROM card can take the reads of a page while a RAM card takes
+   // its writes (the upper ROM enabled over an expansion bank). Each line, and the memory behind it, comes from the
+   // first card of the chain that asserts it.
    IExpansionDevice::MemoryWindow windows[4];
    for (int page = 0; page < 4; page++)
    {
-      for (int i = 0; i < nb_devices_; i++)
+      IExpansionDevice::MemoryWindow& merged = windows[page];
+      for (int i = 0; i < nb_devices_ && !(merged.rom_dis && merged.ram_dis); i++)
       {
          IExpansionDevice::MemoryWindow window;
-         if (devices_[i]->GetMemoryWindow(page, window))
+         if (!devices_[i]->GetMemoryWindow(page, window))
+            continue;
+         if (window.rom_dis && !merged.rom_dis)
          {
-            windows[page] = window;
-            break;
+            merged.rom_dis = true;
+            merged.rom_read = window.read;
+         }
+         if (window.ram_dis && !merged.ram_dis)
+         {
+            merged.ram_dis = true;
+            merged.read = window.read;
+            merged.write = window.write;
+            merged.write_from = window.write_from;
          }
       }
    }

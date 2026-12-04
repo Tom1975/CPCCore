@@ -81,6 +81,7 @@ add_executable( unitTests
                      TestPrinterPort.cpp
                      TestJoystickPort.cpp
                      TestPeripheralsConfig.cpp
+                     TestDeviceDefinitions.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
                      TestAsicDma.cpp

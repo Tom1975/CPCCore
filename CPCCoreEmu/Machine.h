@@ -124,6 +124,9 @@ public:
    // The settings of every device now, written into the machine settings (kept as the default of the machine once
    // they are saved)
    void StoreDeviceSettings();
+   // Device definition files (DeviceDefinition.h) : every *.json of the folder, in name order, added to the expansion
+   // catalogue. Init reads the folder DEVICES of the base directory. Returns one message per file not taken.
+   std::vector<std::string> LoadDeviceDefinitions(const std::string& folder);
    // A ROM file in a socket of the ROM board : SetDeviceSetting("rom_board", "Socket_<n>", path)
    bool LoadRomBoardSocket(int socket, const std::string& path);
 

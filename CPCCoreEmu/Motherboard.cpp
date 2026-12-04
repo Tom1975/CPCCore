@@ -738,6 +738,22 @@ void Motherboard::RemoveBreakpoint(unsigned short addr)
    }
 }
 
+bool Motherboard::AddDefinedDevice(std::unique_ptr<IExpansionDevice> device, std::string& error)
+{
+   if (device == nullptr)
+   {
+      error = "no device";
+      return false;
+   }
+   if (FindDevice(device->Id()) != nullptr)
+   {
+      error = std::string("the id \"") + device->Id() + "\" is already the one of a device";
+      return false;
+   }
+   defined_devices_.push_back(std::move(device));
+   return true;
+}
+
 std::vector<IDevice*> Motherboard::AllDevices()
 {
    std::vector<IDevice*> devices;

@@ -38,6 +38,9 @@ public:
       unsigned char* read = nullptr;
       unsigned char* write = nullptr;
       unsigned short write_from = 0;
+      // Filled by the port, not by the card : ROMDIS and RAMDIS are two lines, each from the first card of the chain
+      // that asserts it ; 'rom_read' is what the card on ROMDIS drives, 'read' / 'write' the card on RAMDIS.
+      unsigned char* rom_read = nullptr;
    };
 
    // A Tick() result meaning "never call me again" : a card without its own clock.

@@ -4,10 +4,12 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <iterator>
 #include <system_error>
 #include <thread>
 
 #include "MediaManager.h"
+#include "DeviceDefinition.h"
 #include "CRC.h"
 #include <stdio.h>
 
@@ -77,7 +79,46 @@ bool EmulatorEngine::Init (IDisplay* display, ISoundFactory* /*sound*/)
    sna_handler_.SetMachine(&motherboard_);
    GetMonitor()->SetFramePacer(&frame_pacer_);
 
+   // The devices of the definition files
+   if (directories_ != nullptr)
+   {
+      for (const std::string& message : LoadDeviceDefinitions((fs::path(directories_->GetBaseDirectory()) / "DEVICES").string()))
+      {
+         if (log_ != nullptr)
+         {
+            log_->WriteLog(message.c_str());
+            log_->EndOfLine();
+         }
+      }
+   }
+
    return true;
+}
+
+std::vector<std::string> EmulatorEngine::LoadDeviceDefinitions(const std::string& folder)
+{
+   std::vector<std::string> messages;
+   std::error_code error_code;
+   const fs::path directory = fs::u8path(folder);
+   if (!fs::is_directory(directory, error_code))
+      return messages;
+   std::vector<fs::path> files;
+   for (const auto& entry : fs::directory_iterator(directory, error_code))
+   {
+      if (entry.is_regular_file(error_code) && entry.path().extension() == ".json")
+         files.push_back(entry.path());
+   }
+   std::sort(files.begin(), files.end());
+   for (const fs::path& file : files)
+   {
+      std::ifstream stream(file, std::ios::binary);
+      const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+      std::string error;
+      std::unique_ptr<IExpansionDevice> device = DeviceDefinition::Create(text, error);
+      if (device == nullptr || !motherboard_.AddDefinedDevice(std::move(device), error))
+         messages.push_back("Device definition " + file.filename().u8string() + " : " + error);
+   }
+   return messages;
 }
 
 bool EmulatorEngine::InitSound ( ISound* sound)

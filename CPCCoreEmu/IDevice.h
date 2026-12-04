@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 // What every device of a connector says about itself (docs/PERIPHERALS.md in SugarboxV2, "Device description") :
 // its identifier and name, a one line description, a category, the machines it can be used with, and the settings it
@@ -128,4 +129,11 @@ public:
    }
    // A note shown with the value of a setting (the name of the ROM read from a file...), "" for none.
    virtual std::string SettingNote(const std::string& /*key*/) const { return std::string(); }
+
+   // Saved states (MachineState, chunk DEVC) : what the device holds that its settings do not give back (latches,
+   // RAM), for the devices without a chunk of their own. HasState false : nothing saved. LoadState gets what
+   // SaveState wrote, false when it is not a valid state (the device keeps its state).
+   virtual bool HasState() const { return false; }
+   virtual void SaveState(std::vector<unsigned char>& /*out*/) const {}
+   virtual bool LoadState(const unsigned char* /*data*/, size_t /*size*/) { return false; }
 };

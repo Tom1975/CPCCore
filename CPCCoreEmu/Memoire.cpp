@@ -873,8 +873,9 @@ void Memory::SetMemoryMap ()
    {
       const IExpansionDevice::MemoryWindow& window = expansion_windows_[i];
       write_from_[i] = 0;
-      if ((rom_page[i] ? window.rom_dis : window.ram_dis) && window.read != nullptr)
-         ram_read_[i] = reinterpret_cast<RamBank*>(window.read);
+      unsigned char* read = rom_page[i] ? (window.rom_dis ? window.rom_read : nullptr) : (window.ram_dis ? window.read : nullptr);
+      if (read != nullptr)
+         ram_read_[i] = reinterpret_cast<RamBank*>(read);
       if (window.ram_dis)
       {
          if (window.write != nullptr)

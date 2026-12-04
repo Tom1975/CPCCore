@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -151,7 +152,17 @@ public:
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
    // left as is (the devices keep their state). An unknown identifier is skipped and makes them return false.
    // Every device each connector can take (catalogue order : the order the UI shows them)
-   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_ }; }
+   std::vector<IExpansionDevice*> ExpansionCatalog()
+   {
+      std::vector<IExpansionDevice*> catalog = { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_ };
+      for (const auto& device : defined_devices_) catalog.push_back(device.get());
+      return catalog;
+   }
+   // A device described by a definition file (DeviceDefinition.h), added at the end of the expansion catalogue.
+   // False, with the reason, when its identifier is already the one of a device.
+   bool AddDefinedDevice(std::unique_ptr<IExpansionDevice> device, std::string& error);
+   // The devices added so far (unplugged from the connector when they are removed)
+   const std::vector<std::unique_ptr<IExpansionDevice>>& DefinedDevices() const { return defined_devices_; }
    std::vector<IPrinterDevice*> PrinterCatalog() { return { &idle_printer_, &dmp2000_, &digiblaster_ }; }
    // COM1 takes a joystick or the AMX Mouse, COM2 the second joystick
    std::vector<IJoystickDevice*> JoystickCatalog(int common)
@@ -310,6 +321,8 @@ protected:
    bool light_sensors_added_ = false;
    MagnumPhaser magnum_phaser_;
    RomBoard rom_board_;
+   // Devices of the definition files
+   std::vector<std::unique_ptr<IExpansionDevice>> defined_devices_;
    AuxPort aux_port_;
    TrojanPhazer trojan_phazer_;
    JoystickLightGun west_phaser_{ "west_phaser", "Loriciel West Phaser", IJoystickDevice::kUp, IJoystickDevice::kFireBit5 };
