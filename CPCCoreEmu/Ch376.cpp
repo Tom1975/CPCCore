@@ -1,0 +1,1006 @@
+#include "stdafx.h"
+#include "Ch376.h"
+
+#include <algorithm>
+#include <cstring>
+#include <ctime>
+
+// PROVISIONAL (RealCpc/README.md "1 bis", P24) : values the datasheets do not give.
+// - kIcVersion : GET_IC_VER returns 40H + the firmware version (DS1 §5.1) ; the version of the chips of the Albireo is
+//   not known, 43H taken.
+// - kOperationUs : time of the commands that end with an interrupt. DS1 gives none (a real SD card takes
+//   milliseconds) ; long enough to be seen busy, short enough for the drivers that poll.
+// - kChunkMax : bytes a BYTE_READ / BYTE_WRITE round gives at most ("according to the internal buffer status",
+//   DS1 §5.27) : the length byte of RD_USB_DATA0 / WR_REQ_DATA allows 255.
+// - kFatType : file system type byte of DISK_QUERY (DS1 §5.31 refers to CH376INC.H, not available) : FAT32 = 3.
+// - the bits of the status port other than 7 and 4 read 0 ; a data read past the output of a command reads 0 (as
+//   before the first command, DS1 §5.5).
+// - a command that ends with an interrupt releases INT# when it is written (its own interrupt replaces the one
+//   pending) ; no USB_INT_CONNECT when a USB host mode is selected with a key already in.
+// - DISK_MOUNT without a medium : USB_INT_DISK_ERR on the SD card, USB_INT_DISCONNECT on the USB port.
+// - "." and ".." are enumerated in a subdirectory, as they are entries of a FAT directory.
+namespace
+{
+   constexpr unsigned char kIcVersion = 0x43;
+   constexpr unsigned int kOperationUs = 100;
+   constexpr unsigned int kResetUs = 1000;         // DS1 §5.4 : within 1 ms in the parallel mode
+   constexpr unsigned int kDelayUs = 100;          // DS2 §1.8
+   constexpr size_t kChunkMax = 255;
+   constexpr unsigned char kFatType = 3;
+   constexpr size_t kNameMax = 13;                 // DS1 §5.15 : 14 characters with the ending 0
+   constexpr unsigned char kVarFileSize = 0x68;    // DS1 §5.7
+
+   constexpr unsigned char ATTR_READ_ONLY = 0x01;
+   constexpr unsigned char ATTR_DIRECTORY = 0x10;
+   constexpr unsigned char ATTR_ARCHIVE = 0x20;
+
+   uint32_t Le32(const unsigned char* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24); }
+   void PutLe16(unsigned char* p, unsigned int v) { p[0] = v & 0xFF; p[1] = (v >> 8) & 0xFF; }
+   void PutLe32(unsigned char* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (v >> (8 * i)) & 0xFF; }
+   uint32_t Clamp32(uint64_t v) { return v > 0xFFFFFFFFull ? 0xFFFFFFFFu : static_cast<uint32_t>(v); }
+
+   // Characters of a short name (besides A-Z 0-9)
+   bool ShortNameChar(unsigned char c)
+   {
+      if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return true;
+      return strchr("!#$%&'()-@^_`{}~", c) != nullptr && c != 0;
+   }
+
+   std::string Upper(const std::string& s)
+   {
+      std::string u = s;
+      for (char& c : u) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+      return u;
+   }
+
+   // FAT date and time (local time, as a FAT driver writes them)
+   void FatDateTime(int64_t seconds, unsigned int& date, unsigned int& time)
+   {
+      std::time_t t = static_cast<std::time_t>(seconds);
+      std::tm local = {};
+#ifdef _WIN32
+      localtime_s(&local, &t);
+#else
+      localtime_r(&t, &local);
+#endif
+      if (local.tm_year < 80)
+      {
+         date = (1 << 5) | 1;
+         time = 0;
+         return;
+      }
+      date = ((local.tm_year - 80) << 9) | ((local.tm_mon + 1) << 5) | local.tm_mday;
+      time = (local.tm_hour << 11) | (local.tm_min << 5) | (local.tm_sec / 2);
+   }
+
+   int64_t SecondsOf(unsigned int date, unsigned int time)
+   {
+      std::tm local = {};
+      local.tm_year = 80 + ((date >> 9) & 0x7F);
+      local.tm_mon = ((date >> 5) & 0x0F) - 1;
+      local.tm_mday = date & 0x1F;
+      local.tm_hour = (time >> 11) & 0x1F;
+      local.tm_min = (time >> 5) & 0x3F;
+      local.tm_sec = (time & 0x1F) * 2;
+      local.tm_isdst = -1;
+      return static_cast<int64_t>(std::mktime(&local));
+   }
+
+   // "NAME    EXT" -> "NAME.EXT", as the wildcard of SET_FILE_NAME compares it
+   std::string Dotted(const std::string& fat)
+   {
+      std::string base = fat.substr(0, 8), ext = fat.substr(8, 3);
+      while (!base.empty() && base.back() == ' ') base.pop_back();
+      while (!ext.empty() && ext.back() == ' ') ext.pop_back();
+      return ext.empty() ? base : base + "." + ext;
+   }
+}
+
+Ch376::Ch376()
+{
+   HardReset();
+}
+
+void Ch376::HardReset()
+{
+   CloseFile(false);
+   ResetFileSystem();
+   mode_ = 0;
+   command_ = 0;
+   command_valid_ = false;
+   input_.clear();
+   output_.clear();
+   output_pos_ = 0;
+   int_active_ = false;
+   int_status_ = 0;
+   busy_us_ = 0;
+   pending_int_ = false;
+   delay_us_ = 0;
+   file_name_.clear();
+   buffer_length_ = 0;
+}
+
+void Ch376::ResetFileSystem()
+{
+   CloseFile(false);
+   mounted_ = false;
+   current_dir_.clear();
+   enum_entries_.clear();
+   enum_next_ = 0;
+   dir_info_index_ = -1;
+}
+
+void Ch376::SetMedium(Medium medium, std::unique_ptr<IHostStorage> storage)
+{
+   const bool in_use = (Active() == media_[medium].get()) && Active() != nullptr;
+   if (in_use)
+      ResetFileSystem();
+   media_[medium] = std::move(storage);
+   // Enabled USB host modes detect a key plugged or unplugged (DS1 §5.9)
+   if (medium == kUsb && mode_ >= 5 && mode_ <= 7)
+   {
+      int_status_ = media_[kUsb] != nullptr ? USB_INT_CONNECT : USB_INT_DISCONNECT;
+      int_active_ = true;
+   }
+}
+
+///////////////////////////////////////////////////
+// Parallel port
+
+unsigned char Ch376::ReadStatus() const
+{
+   return (int_active_ ? 0 : kStatusIntHigh) | (busy_us_ > 0 ? kStatusBusy : 0);
+}
+
+void Ch376::WriteCommand(unsigned char command)
+{
+   command_ = command;
+   command_valid_ = true;
+   input_.clear();
+   output_.clear();
+   output_pos_ = 0;
+   if (command == CMD_WR_REQ_DATA)
+   {
+      // First the length the chip asks for, then that many bytes (DS1 §5.13)
+      OutputByte(static_cast<unsigned char>(write_chunk_));
+      command_valid_ = write_chunk_ > 0;
+      return;
+   }
+   if (InputLength() == 0)
+      Execute();
+}
+
+int Ch376::InputLength() const
+{
+   switch (command_)
+   {
+   case CMD_SET_BAUDRATE: case CMD_WRITE_VAR8: return 2;
+   case CMD_SET_USB_SPEED: case CMD_CHECK_EXIST: case CMD_READ_VAR8: case CMD_READ_VAR32: case CMD_SET_USB_ADDR:
+   case CMD_SET_USB_MODE: case CMD_FILE_CLOSE: case CMD_DIR_INFO_READ:
+      return 1;
+   case CMD_WRITE_VAR32: return 5;
+   case CMD_BYTE_LOCATE: return 4;
+   case CMD_BYTE_READ: case CMD_BYTE_WRITE: return 2;
+   case CMD_SET_FILE_NAME: return -1;
+   case CMD_WR_HOST_DATA: return input_.empty() ? 1 : 1 + input_[0];
+   case CMD_WR_OFS_DATA: return input_.size() < 2 ? 2 : 2 + input_[1];
+   case CMD_WR_REQ_DATA: return static_cast<int>(write_chunk_);
+   default: return 0;
+   }
+}
+
+void Ch376::WriteData(unsigned char data)
+{
+   if (!command_valid_)
+      return;
+   if (command_ == CMD_SET_FILE_NAME)
+   {
+      if (data == 0)
+      {
+         file_name_.assign(input_.begin(), input_.end());
+         if (file_name_.size() > kNameMax) file_name_.resize(kNameMax);
+         command_valid_ = false;
+      }
+      else
+      {
+         input_.push_back(data);
+      }
+      return;
+   }
+   input_.push_back(data);
+   if (command_ == CMD_WR_OFS_DATA && input_.size() > 2)
+   {
+      // Offset and length first, then the bytes into the buffer (DS1 §5.14 : at most 32 bytes)
+      const size_t at = input_[0] + input_.size() - 3;
+      if (at < kDirEntrySize) buffer_[at] = data;
+   }
+   if (static_cast<int>(input_.size()) >= InputLength())
+      Execute();
+}
+
+unsigned char Ch376::ReadData()
+{
+   if (command_ == CMD_DELAY_100US)
+      return delay_us_ > 0 ? 0 : kIcVersion;
+   if (output_pos_ < output_.size())
+      return output_[output_pos_++];
+   return 0;
+}
+
+void Ch376::Output(const unsigned char* data, size_t size)
+{
+   output_.insert(output_.end(), data, data + size);
+}
+
+void Ch376::StartOperation(unsigned char status, unsigned int us)
+{
+   int_active_ = false;
+   pending_int_ = true;
+   pending_status_ = status;
+   busy_us_ = us;
+   if (us == 0)
+      Tick1us();
+}
+
+void Ch376::Tick1us()
+{
+   if (delay_us_ > 0)
+      --delay_us_;
+   if (busy_us_ > 0)
+      --busy_us_;
+   if (busy_us_ == 0 && pending_int_)
+   {
+      pending_int_ = false;
+      int_status_ = pending_status_;
+      int_active_ = true;
+   }
+}
+
+///////////////////////////////////////////////////
+// Commands
+
+void Ch376::Execute()
+{
+   // The input is complete : later data writes are not for this command (but WR_REQ_DATA, WR_HOST_DATA...)
+   command_valid_ = false;
+   switch (command_)
+   {
+   case CMD_GET_IC_VER:
+      OutputByte(kIcVersion);
+      break;
+   case CMD_SET_BAUDRATE:
+      OutputByte(CMD_RET_SUCCESS);
+      break;
+   case CMD_RESET_ALL:
+      HardReset();
+      busy_us_ = kResetUs;
+      break;
+   case CMD_CHECK_EXIST:
+      OutputByte(static_cast<unsigned char>(~input_[0]));
+      break;
+   case CMD_READ_VAR8:
+      OutputByte(0);
+      break;
+   case CMD_READ_VAR32:
+   {
+      unsigned char value[4] = {};
+      if (input_[0] == kVarFileSize) PutLe32(value, file_size_);
+      Output(value, 4);
+      break;
+   }
+   case CMD_WRITE_VAR32:
+      if (input_[0] == kVarFileSize) file_size_ = Le32(&input_[1]);
+      break;
+   case CMD_DELAY_100US:
+      delay_us_ = kDelayUs;
+      break;
+   case CMD_SET_USB_MODE:
+      if (input_[0] <= 7)
+      {
+         ResetFileSystem();
+         mode_ = input_[0];
+         OutputByte(CMD_RET_SUCCESS);
+      }
+      else
+      {
+         OutputByte(CMD_RET_ABORT);
+      }
+      break;
+   case CMD_TEST_CONNECT:
+      if (mode_ >= 4 && mode_ <= 7 && media_[kUsb] != nullptr)
+         OutputByte(mounted_ ? USB_INT_USB_READY : USB_INT_CONNECT);
+      else
+         OutputByte(USB_INT_DISCONNECT);
+      break;
+   case CMD_GET_STATUS:
+      OutputByte(int_status_);
+      int_active_ = false;
+      break;
+   case CMD_RD_USB_DATA0:
+      OutputByte(static_cast<unsigned char>(buffer_length_));
+      Output(buffer_, buffer_length_);
+      break;
+   case CMD_WR_REQ_DATA:
+      ByteWriteData();
+      break;
+   case CMD_WR_HOST_DATA:
+      // USB transactions are not modelled : the block is taken and dropped
+      break;
+   case CMD_WR_OFS_DATA:
+      break;
+   case CMD_DISK_CONNECT:
+      if (mode_ >= 4 && mode_ <= 7)
+         StartOperation(media_[kUsb] != nullptr ? USB_INT_SUCCESS : USB_INT_DISCONNECT, kOperationUs);
+      else
+         StartOperation(USB_INT_DISK_ERR, kOperationUs);
+      break;
+   case CMD_DISK_MOUNT:
+      if (HasFiles())
+      {
+         // SCSI INQUIRY data (36 bytes, DS1 §5.17) : direct access, removable
+         static const unsigned char kInquiry[36] = { 0x00, 0x80, 0x02, 0x02, 0x1F, 0, 0, 0,
+            'S', 'U', 'G', 'A', 'R', 'B', 'O', 'X',
+            'H', 'O', 'S', 'T', ' ', 'F', 'O', 'L', 'D', 'E', 'R', ' ', ' ', ' ', ' ', ' ',
+            '1', '.', '0', '0' };
+         memcpy(buffer_, kInquiry, sizeof kInquiry);
+         buffer_length_ = sizeof kInquiry;
+         mounted_ = true;
+         StartOperation(USB_INT_SUCCESS, kOperationUs);
+      }
+      else
+      {
+         buffer_length_ = 0;
+         StartOperation(mode_ == 3 ? USB_INT_DISK_ERR : USB_INT_DISCONNECT, kOperationUs);
+      }
+      break;
+   case CMD_FILE_OPEN:
+      StartOperation(FileOpen(), kOperationUs);
+      break;
+   case CMD_FILE_ENUM_GO:
+      StartOperation(EnumNext(), kOperationUs);
+      break;
+   case CMD_FILE_CREATE:
+      StartOperation(FileCreate(), kOperationUs);
+      break;
+   case CMD_FILE_ERASE:
+      StartOperation(FileErase(), kOperationUs);
+      break;
+   case CMD_FILE_CLOSE:
+      CloseFile(input_[0] != 0);
+      StartOperation(HasFiles() ? USB_INT_SUCCESS : ERR_DISK_DISCON, kOperationUs);
+      break;
+   case CMD_DIR_INFO_READ:
+      StartOperation(DirInfoRead(input_[0]), kOperationUs);
+      break;
+   case CMD_DIR_INFO_SAVE:
+      StartOperation(DirInfoSave(), kOperationUs);
+      break;
+   case CMD_BYTE_LOCATE:
+      StartOperation(ByteLocate(Le32(input_.data())), kOperationUs);
+      break;
+   case CMD_BYTE_READ:
+      remaining_ = input_[0] | (input_[1] << 8);
+      StartOperation(ByteReadStep(), kOperationUs);
+      break;
+   case CMD_BYTE_RD_GO:
+      StartOperation(ByteReadStep(), kOperationUs);
+      break;
+   case CMD_BYTE_WRITE:
+      remaining_ = input_[0] | (input_[1] << 8);
+      if (remaining_ == 0)
+      {
+         // Length refresh (DS1 §5.29 step 3)
+         unsigned char status = ERR_FILE_CLOSE;
+         if (open_ == Open::File)
+         {
+            dir_size_ = file_size_;
+            Active()->Resize(handle_, dir_size_);
+            status = USB_INT_SUCCESS;
+         }
+         StartOperation(status, kOperationUs);
+      }
+      else
+      {
+         StartOperation(ByteWriteStep(), kOperationUs);
+      }
+      break;
+   case CMD_BYTE_WR_GO:
+      StartOperation(ByteWriteStep(), kOperationUs);
+      break;
+   case CMD_DISK_CAPACITY:
+      if (HasFiles())
+      {
+         PutLe32(buffer_, Clamp32(Active()->TotalSpace() / IHostStorage::kSectorSize));
+         buffer_length_ = 4;
+         StartOperation(USB_INT_SUCCESS, kOperationUs);
+      }
+      else
+      {
+         StartOperation(ERR_DISK_DISCON, kOperationUs);
+      }
+      break;
+   case CMD_DISK_QUERY:
+      if (HasFiles())
+      {
+         PutLe32(buffer_, Clamp32(Active()->TotalSpace() / IHostStorage::kSectorSize));
+         PutLe32(buffer_ + 4, Clamp32(Active()->FreeSpace() / IHostStorage::kSectorSize));
+         buffer_[8] = kFatType;
+         buffer_length_ = 9;
+         StartOperation(USB_INT_SUCCESS, kOperationUs);
+      }
+      else
+      {
+         StartOperation(ERR_DISK_DISCON, kOperationUs);
+      }
+      break;
+   case CMD_DIR_CREATE:
+      StartOperation(DirCreate(), kOperationUs);
+      break;
+   default:
+      // ENTER_SLEEP, SET_USB_SPEED, SET_USB_ADDR, ABORT_NAK, DIRTY_BUFFER, WRITE_VAR8 and the USB / sector commands
+      // that are not modelled : no answer
+      break;
+   }
+}
+
+///////////////////////////////////////////////////
+// File system
+
+IHostStorage* Ch376::Active() const
+{
+   if (mode_ == 3) return media_[kSdCard].get();
+   if (mode_ >= 4 && mode_ <= 7) return media_[kUsb].get();
+   return nullptr;
+}
+
+bool Ch376::HasFiles() const
+{
+   const IHostStorage* storage = Active();
+   return storage != nullptr && storage->HasFiles();
+}
+
+std::string Ch376::HostPath(const std::vector<std::string>& dirs, const std::string& name) const
+{
+   std::string path;
+   for (const std::string& dir : dirs) path += "/" + dir;
+   if (!name.empty()) path += "/" + name;
+   return path.empty() ? "/" : path;
+}
+
+std::string Ch376::ShortName(const std::string& host_name, const std::vector<std::string>& taken)
+{
+   auto is_taken = [&taken](const std::string& name) {
+      return std::find(taken.begin(), taken.end(), name) != taken.end();
+   };
+   const std::string upper = Upper(host_name);
+   const size_t dot = upper.find_last_of('.');
+   const std::string base = (dot == std::string::npos) ? upper : upper.substr(0, dot);
+   const std::string ext = (dot == std::string::npos) ? std::string() : upper.substr(dot + 1);
+
+   // A valid 8.3 name is its own short name
+   bool valid = !base.empty() && base.size() <= 8 && ext.size() <= 3 && (dot == std::string::npos || !ext.empty());
+   for (unsigned char c : base) valid = valid && ShortNameChar(c);
+   for (unsigned char c : ext) valid = valid && ShortNameChar(c);
+   if (valid)
+   {
+      std::string fat = base + std::string(8 - base.size(), ' ') + ext + std::string(3 - ext.size(), ' ');
+      if (!is_taken(fat)) return fat;
+   }
+
+   // Else "BASIS~N.EXT" : the valid characters, the others as '_', spaces and dots dropped
+   auto clean = [](const std::string& part, size_t max) {
+      std::string out;
+      for (unsigned char c : part)
+      {
+         if (c == ' ' || c == '.') continue;
+         out += ShortNameChar(c) ? static_cast<char>(c) : '_';
+         if (out.size() == max) break;
+      }
+      return out;
+   };
+   // A name that starts with a dot keeps the whole name as its base
+   const bool leading_dot = (dot == 0);
+   std::string basis = clean(leading_dot ? upper : base, 8);
+   const std::string short_ext = leading_dot ? std::string() : clean(ext, 3);
+   if (basis.empty()) basis = "_";
+   for (int n = 1; n < 1000000; n++)
+   {
+      const std::string tail = "~" + std::to_string(n);
+      const std::string head = basis.substr(0, std::min(basis.size(), 8 - tail.size()));
+      const std::string name = head + tail;
+      std::string fat = name + std::string(8 - name.size(), ' ') + short_ext + std::string(3 - short_ext.size(), ' ');
+      if (!is_taken(fat)) return fat;
+   }
+   return std::string(11, '_');
+}
+
+bool Ch376::ListDirectory(const std::vector<std::string>& dirs, std::vector<DirEntry>& entries) const
+{
+   entries.clear();
+   IHostStorage* storage = Active();
+   std::vector<IHostStorage::Entry> host;
+   if (storage == nullptr || !storage->List(HostPath(dirs), host))
+      return false;
+   std::vector<std::string> taken;
+   if (!dirs.empty())
+   {
+      for (const char* dot : { ".", ".." })
+      {
+         DirEntry entry;
+         entry.short_name = std::string(dot) + std::string(11 - strlen(dot), ' ');
+         entry.info.directory = true;
+         entry.dot = true;
+         storage->Stat(HostPath(dirs), entry.info);
+         entry.info.directory = true;
+         entries.push_back(entry);
+         taken.push_back(entry.short_name);
+      }
+   }
+   for (const IHostStorage::Entry& info : host)
+   {
+      DirEntry entry;
+      entry.short_name = ShortName(info.name, taken);
+      entry.host_name = info.name;
+      entry.info = info;
+      taken.push_back(entry.short_name);
+      entries.push_back(entry);
+   }
+   return true;
+}
+
+std::string Ch376::FatName(const std::string& name)
+{
+   if (name == "." || name == "..")
+      return name + std::string(11 - name.size(), ' ');
+   const size_t dot = name.find_last_of('.');
+   std::string base = (dot == std::string::npos) ? name : name.substr(0, dot);
+   std::string ext = (dot == std::string::npos) ? std::string() : name.substr(dot + 1);
+   base.resize(8, ' ');
+   ext.resize(3, ' ');
+   return base + ext;
+}
+
+std::string Ch376::HostNameOf(const std::string& fat_name)
+{
+   return Dotted(fat_name);
+}
+
+int Ch376::FindEntry(const std::vector<DirEntry>& entries, const std::string& fat_name) const
+{
+   for (size_t i = 0; i < entries.size(); i++)
+      if (entries[i].short_name == fat_name) return static_cast<int>(i);
+   return -1;
+}
+
+bool Ch376::SplitFileName(std::vector<std::string>& dirs, std::string& last, bool& root) const
+{
+   std::string name = file_name_;
+   std::replace(name.begin(), name.end(), '\\', '/');
+   root = !name.empty() && name[0] == '/';
+   dirs = root ? std::vector<std::string>() : current_dir_;
+   std::vector<std::string> parts;
+   std::string part;
+   for (size_t i = 0; i <= name.size(); i++)
+   {
+      if (i == name.size() || name[i] == '/')
+      {
+         if (!part.empty()) parts.push_back(part);
+         part.clear();
+      }
+      else
+      {
+         part += name[i];
+      }
+   }
+   last = parts.empty() ? std::string() : parts.back();
+   for (size_t i = 0; i + 1 < parts.size(); i++)
+   {
+      std::vector<DirEntry> entries;
+      if (!ListDirectory(dirs, entries)) return false;
+      const int found = FindEntry(entries, FatName(parts[i]));
+      if (found < 0 || !entries[found].info.directory) return false;
+      if (entries[found].dot)
+      {
+         if (parts[i] == ".." && !dirs.empty()) dirs.pop_back();
+      }
+      else
+      {
+         dirs.push_back(entries[found].host_name);
+      }
+   }
+   return true;
+}
+
+void Ch376::CloseFile(bool update_length)
+{
+   if (open_ == Open::File && handle_ != IHostStorage::kNoHandle && Active() != nullptr)
+   {
+      IHostStorage* storage = Active();
+      if (update_length)
+         dir_size_ = file_size_;
+      // The directory keeps the length it was given : what was written past it is lost, as on the FAT
+      if (storage->Size(handle_) != dir_size_)
+         storage->Resize(handle_, dir_size_);
+      storage->Close(handle_);
+   }
+   handle_ = IHostStorage::kNoHandle;
+   open_ = Open::None;
+   open_name_.clear();
+   remaining_ = 0;
+   write_chunk_ = 0;
+}
+
+unsigned char Ch376::FileOpen()
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   CloseFile(false);
+   if (file_name_.empty())
+      return USB_INT_SUCCESS;    // file system initialised, nothing opened (DS1 §5.18)
+   std::vector<std::string> dirs;
+   std::string last;
+   bool root = false;
+   if (!SplitFileName(dirs, last, root)) return ERR_MISS_FILE;
+   if (last.empty())
+   {
+      // "/" : the root directory
+      current_dir_.clear();
+      open_ = Open::Directory;
+      open_dir_.clear();
+      file_size_ = 0xFFFFFFFF;
+      return ERR_OPEN_DIR;
+   }
+   std::vector<DirEntry> entries;
+   if (!ListDirectory(dirs, entries)) return ERR_MISS_FILE;
+
+   const size_t star = last.find('*');
+   if (star != std::string::npos)
+   {
+      // Enumeration : each entry whose name starts with what is before '*' (DS1 §5.19)
+      enum_entries_ = entries;
+      enum_prefix_ = last.substr(0, star);
+      enum_next_ = 0;
+      current_dir_ = dirs;
+      return EnumNext();
+   }
+
+   const int found = FindEntry(entries, FatName(last));
+   if (found < 0) return ERR_MISS_FILE;
+   const DirEntry& entry = entries[found];
+   if (entry.info.directory)
+   {
+      if (entry.dot)
+      {
+         if (last == ".." && !dirs.empty()) dirs.pop_back();
+      }
+      else
+      {
+         dirs.push_back(entry.host_name);
+      }
+      current_dir_ = dirs;
+      open_ = Open::Directory;
+      open_dir_ = dirs;
+      open_index_ = found;
+      file_size_ = 0xFFFFFFFF;
+      return ERR_OPEN_DIR;
+   }
+
+   IHostStorage* storage = Active();
+   const std::string path = HostPath(dirs, entry.host_name);
+   handle_ = storage->Open(path, IHostStorage::OpenMode::ReadWrite);
+   writable_ = handle_ != IHostStorage::kNoHandle;
+   if (handle_ == IHostStorage::kNoHandle)
+      handle_ = storage->Open(path, IHostStorage::OpenMode::Read);
+   if (handle_ == IHostStorage::kNoHandle) return USB_INT_DISK_ERR;
+   current_dir_ = dirs;
+   open_ = Open::File;
+   open_name_ = entry.host_name;
+   open_index_ = found;
+   pointer_ = 0;
+   file_size_ = dir_size_ = Clamp32(storage->Size(handle_));
+   return USB_INT_SUCCESS;
+}
+
+unsigned char Ch376::EnumNext()
+{
+   while (enum_next_ < enum_entries_.size())
+   {
+      const size_t index = enum_next_++;
+      const DirEntry& entry = enum_entries_[index];
+      if (Dotted(entry.short_name).compare(0, enum_prefix_.size(), enum_prefix_) == 0)
+      {
+         MakeDirEntry(entry, index, buffer_);
+         buffer_length_ = kDirEntrySize;
+         return USB_INT_DISK_READ;
+      }
+   }
+   enum_entries_.clear();
+   return ERR_MISS_FILE;
+}
+
+void Ch376::MakeDirEntry(const DirEntry& entry, size_t index, unsigned char out[kDirEntrySize]) const
+{
+   memset(out, 0, kDirEntrySize);
+   memcpy(out, entry.short_name.data(), 11);
+   unsigned char attr = entry.info.directory ? ATTR_DIRECTORY : ATTR_ARCHIVE;
+   if (entry.info.read_only && !entry.info.directory) attr |= ATTR_READ_ONLY;
+   out[0x0B] = attr;
+   unsigned int date = 0, time = 0;
+   FatDateTime(entry.info.modified, date, time);
+   PutLe16(out + 0x0E, time);       // DIR_CrtTime
+   PutLe16(out + 0x10, date);       // DIR_CrtDate
+   PutLe16(out + 0x12, date);       // DIR_LstAccDate
+   PutLe16(out + 0x16, time);       // DIR_WrtTime
+   PutLe16(out + 0x18, date);       // DIR_WrtDate
+   // A cluster number of its own for each entry that has data (not a real cluster : there is no FAT behind)
+   uint32_t size = entry.info.directory ? 0 : Clamp32(entry.info.size);
+   if (open_ == Open::File && !entry.dot && entry.host_name == open_name_ && index == open_index_)
+      size = dir_size_;
+   const uint32_t cluster = (entry.dot || (size == 0 && !entry.info.directory)) ? 0 : static_cast<uint32_t>(3 + index);
+   PutLe16(out + 0x14, cluster >> 16);
+   PutLe16(out + 0x1A, cluster & 0xFFFF);
+   PutLe32(out + 0x1C, size);
+}
+
+unsigned char Ch376::FileCreate()
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   CloseFile(false);
+   std::vector<std::string> dirs;
+   std::string last;
+   bool root = false;
+   if (!SplitFileName(dirs, last, root) || last.empty() || last.find('*') != std::string::npos) return ERR_MISS_FILE;
+   std::vector<DirEntry> entries;
+   if (!ListDirectory(dirs, entries)) return ERR_MISS_FILE;
+   IHostStorage* storage = Active();
+   if (storage->IsReadOnly()) return USB_INT_DISK_ERR;
+   const int found = FindEntry(entries, FatName(last));
+   if (found >= 0 && entries[found].info.directory) return ERR_FOUND_NAME;
+   // An existing file is deleted first (DS1 §5.20) : the new one takes its host name
+   const std::string host_name = (found >= 0) ? entries[found].host_name : HostNameOf(FatName(last));
+   const std::string path = HostPath(dirs, host_name);
+   if (found >= 0 && !storage->Remove(path)) return USB_INT_DISK_ERR;
+   handle_ = storage->Open(path, IHostStorage::OpenMode::Create);
+   if (handle_ == IHostStorage::kNoHandle) return USB_INT_DISK_ERR;
+   writable_ = true;
+   ListDirectory(dirs, entries);
+   for (size_t i = 0; i < entries.size(); i++)
+      if (!entries[i].dot && entries[i].host_name == host_name) open_index_ = i;
+   current_dir_ = dirs;
+   open_ = Open::File;
+   open_name_ = host_name;
+   pointer_ = 0;
+   file_size_ = dir_size_ = 0;
+   return USB_INT_SUCCESS;
+}
+
+unsigned char Ch376::FileErase()
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   IHostStorage* storage = Active();
+   if (storage->IsReadOnly()) return USB_INT_DISK_ERR;
+   if (open_ == Open::File)
+   {
+      // The opened file is deleted (DS1 §5.21)
+      const std::string path = HostPath(current_dir_, open_name_);
+      storage->Close(handle_);
+      handle_ = IHostStorage::kNoHandle;
+      open_ = Open::None;
+      open_name_.clear();
+      return storage->Remove(path) ? USB_INT_SUCCESS : USB_INT_DISK_ERR;
+   }
+   if (open_ == Open::Directory)
+   {
+      open_ = Open::None;
+      if (open_dir_.empty()) return USB_INT_DISK_ERR;     // not the root
+      const std::string path = HostPath(open_dir_);
+      current_dir_ = open_dir_;
+      current_dir_.pop_back();
+      return storage->Remove(path) ? USB_INT_SUCCESS : USB_INT_DISK_ERR;
+   }
+   std::vector<std::string> dirs;
+   std::string last;
+   bool root = false;
+   if (!SplitFileName(dirs, last, root) || last.empty()) return ERR_MISS_FILE;
+   std::vector<DirEntry> entries;
+   if (!ListDirectory(dirs, entries)) return ERR_MISS_FILE;
+   const int found = FindEntry(entries, FatName(last));
+   if (found < 0 || entries[found].dot) return ERR_MISS_FILE;
+   return storage->Remove(HostPath(dirs, entries[found].host_name)) ? USB_INT_SUCCESS : USB_INT_DISK_ERR;
+}
+
+unsigned char Ch376::DirCreate()
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   CloseFile(false);
+   std::vector<std::string> dirs;
+   std::string last;
+   bool root = false;
+   if (!SplitFileName(dirs, last, root) || last.empty() || last.find('*') != std::string::npos) return ERR_MISS_FILE;
+   std::vector<DirEntry> entries;
+   if (!ListDirectory(dirs, entries)) return ERR_MISS_FILE;
+   IHostStorage* storage = Active();
+   int found = FindEntry(entries, FatName(last));
+   if (found >= 0 && !entries[found].info.directory) return ERR_FOUND_NAME;
+   std::string host_name;
+   if (found >= 0)
+   {
+      host_name = entries[found].host_name;
+   }
+   else
+   {
+      host_name = HostNameOf(FatName(last));
+      if (storage->IsReadOnly() || !storage->MakeDirectory(HostPath(dirs, host_name))) return USB_INT_DISK_ERR;
+      ListDirectory(dirs, entries);
+      for (size_t i = 0; i < entries.size(); i++)
+         if (!entries[i].dot && entries[i].host_name == host_name) found = static_cast<int>(i);
+   }
+   // Created or existing : opened (DS1 §5.32)
+   dirs.push_back(host_name);
+   current_dir_ = dirs;
+   open_ = Open::Directory;
+   open_dir_ = dirs;
+   open_index_ = found < 0 ? 0 : found;
+   file_size_ = 0xFFFFFFFF;
+   return USB_INT_SUCCESS;
+}
+
+unsigned char Ch376::DirInfoRead(unsigned char index)
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   if (open_ == Open::None) return ERR_FILE_CLOSE;
+   // The directory that holds the opened entry, and its sector of 16 entries (DS1 §5.23)
+   std::vector<std::string> dirs = (open_ == Open::File) ? current_dir_ : open_dir_;
+   if (open_ == Open::Directory)
+   {
+      if (dirs.empty())
+      {
+         // The root has no entry
+         memset(buffer_, 0, kDirEntrySize);
+         buffer_length_ = kDirEntrySize;
+         dir_info_index_ = -1;
+         return USB_INT_SUCCESS;
+      }
+      dirs.pop_back();
+   }
+   std::vector<DirEntry> entries;
+   if (!ListDirectory(dirs, entries)) return USB_INT_DISK_ERR;
+   const size_t entry = (index == 0xFF) ? open_index_ : (open_index_ / 16) * 16 + (index & 0x0F);
+   if (entry < entries.size())
+      MakeDirEntry(entries[entry], entry, buffer_);
+   else
+      memset(buffer_, 0, kDirEntrySize);     // free entry
+   buffer_length_ = kDirEntrySize;
+   dir_info_index_ = entry < entries.size() ? static_cast<int>(entry) : -1;
+   return USB_INT_SUCCESS;
+}
+
+unsigned char Ch376::DirInfoSave()
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   if (dir_info_index_ < 0 || open_ == Open::None) return USB_INT_SUCCESS;
+   IHostStorage* storage = Active();
+   std::vector<std::string> dirs = (open_ == Open::File) ? current_dir_ : open_dir_;
+   if (open_ == Open::Directory) dirs.pop_back();
+   std::vector<DirEntry> entries;
+   if (!ListDirectory(dirs, entries) || static_cast<size_t>(dir_info_index_) >= entries.size()) return USB_INT_DISK_ERR;
+   const DirEntry entry = entries[dir_info_index_];
+   if (entry.dot) return USB_INT_SUCCESS;
+   unsigned char before[kDirEntrySize];
+   MakeDirEntry(entry, dir_info_index_, before);
+   if (storage->IsReadOnly())
+      return memcmp(before, buffer_, kDirEntrySize) == 0 ? USB_INT_SUCCESS : USB_INT_DISK_ERR;
+
+   const bool is_open_file = (open_ == Open::File && entry.host_name == open_name_);
+   std::string host_name = entry.host_name;
+
+   // DIR_Name : the file is renamed
+   const std::string new_fat(reinterpret_cast<const char*>(buffer_), 11);
+   if (new_fat != entry.short_name)
+   {
+      const std::string new_name = HostNameOf(new_fat);
+      for (const DirEntry& other : entries)
+         if (other.short_name == new_fat) return USB_INT_DISK_ERR;     // two entries cannot have the same host name
+      if (is_open_file)
+      {
+         storage->Close(handle_);
+         handle_ = IHostStorage::kNoHandle;
+      }
+      const bool renamed = storage->Rename(HostPath(dirs, host_name), HostPath(dirs, new_name));
+      if (renamed) host_name = new_name;
+      if (is_open_file)
+      {
+         open_name_ = host_name;
+         handle_ = storage->Open(HostPath(dirs, host_name), IHostStorage::OpenMode::ReadWrite);
+         writable_ = handle_ != IHostStorage::kNoHandle;
+         if (handle_ == IHostStorage::kNoHandle)
+            handle_ = storage->Open(HostPath(dirs, host_name), IHostStorage::OpenMode::Read);
+      }
+      if (!renamed) return USB_INT_DISK_ERR;
+      if (open_ == Open::Directory)
+      {
+         open_dir_.back() = host_name;
+         current_dir_ = open_dir_;
+      }
+   }
+   const std::string path = HostPath(dirs, host_name);
+   // DIR_Attr : the write protection (the other attributes have no place on the host)
+   if ((buffer_[0x0B] ^ before[0x0B]) & ATTR_READ_ONLY)
+      storage->SetFileReadOnly(path, (buffer_[0x0B] & ATTR_READ_ONLY) != 0);
+   // DIR_WrtTime / DIR_WrtDate
+   if (memcmp(buffer_ + 0x16, before + 0x16, 4) != 0)
+      storage->SetModified(path, SecondsOf(buffer_[0x18] | (buffer_[0x19] << 8), buffer_[0x16] | (buffer_[0x17] << 8)));
+   // DIR_FileSize of the opened file
+   if (is_open_file && memcmp(buffer_ + 0x1C, before + 0x1C, 4) != 0)
+   {
+      dir_size_ = Le32(buffer_ + 0x1C);
+      storage->Resize(handle_, dir_size_);
+   }
+   return USB_INT_SUCCESS;
+}
+
+uint32_t Ch376::Lba(uint64_t position) const
+{
+   // A sector number of its own for each entry (there is no FAT behind) : 2048 sectors per entry from sector 4096
+   return static_cast<uint32_t>(0x1000 + open_index_ * 0x800 + position / IHostStorage::kSectorSize);
+}
+
+unsigned char Ch376::ByteLocate(uint32_t offset)
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   if (open_ != Open::File) return ERR_FILE_CLOSE;
+   pointer_ = std::min<uint64_t>(offset, file_size_);
+   // LBA of the pointer, 0FFFFFFFFH at the end of the file (DS1 §5.25)
+   PutLe32(buffer_, pointer_ >= file_size_ ? 0xFFFFFFFFu : Lba(pointer_));
+   buffer_length_ = 4;
+   return USB_INT_SUCCESS;
+}
+
+unsigned char Ch376::ByteReadStep()
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   if (open_ != Open::File) return ERR_FILE_CLOSE;
+   buffer_length_ = 0;
+   if (remaining_ == 0 || pointer_ >= file_size_)
+      return USB_INT_SUCCESS;
+   const size_t chunk = static_cast<size_t>(std::min<uint64_t>({ remaining_, file_size_ - pointer_, kChunkMax }));
+   IHostStorage* storage = Active();
+   memset(buffer_, 0, chunk);
+   if (storage->Seek(handle_, pointer_))
+      storage->Read(handle_, buffer_, static_cast<int>(chunk));   // past the end of the host file : zeros
+   pointer_ += chunk;
+   remaining_ -= static_cast<uint32_t>(chunk);
+   buffer_length_ = chunk;
+   return USB_INT_DISK_READ;
+}
+
+unsigned char Ch376::ByteWriteStep()
+{
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   if (open_ != Open::File) return ERR_FILE_CLOSE;
+   write_chunk_ = 0;
+   if (remaining_ == 0)
+      return USB_INT_SUCCESS;
+   IHostStorage* storage = Active();
+   // A FAT driver would write a protected file ; the host does not let it (docs/PERIPHERALS.md, "Albireo")
+   if (storage->IsReadOnly() || !writable_) return USB_INT_DISK_ERR;
+   const size_t chunk = std::min<size_t>(remaining_, kChunkMax);
+   if (storage->FreeSpace() < chunk) return ERR_DISK_FULL;
+   write_position_ = pointer_;
+   write_chunk_ = chunk;
+   pointer_ += chunk;
+   remaining_ -= static_cast<uint32_t>(chunk);
+   if (pointer_ > file_size_) file_size_ = Clamp32(pointer_);
+   return USB_INT_DISK_WRITE;
+}
+
+void Ch376::ByteWriteData()
+{
+   IHostStorage* storage = Active();
+   if (storage == nullptr || open_ != Open::File) return;
+   // Past the end of the host file (a length cut by FILE_CLOSE 0) : the gap is filled with zeros first
+   if (storage->Size(handle_) < write_position_)
+      storage->Resize(handle_, write_position_);
+   storage->Seek(handle_, write_position_);
+   storage->Write(handle_, input_.data(), static_cast<int>(input_.size()));
+   write_chunk_ = 0;
+}

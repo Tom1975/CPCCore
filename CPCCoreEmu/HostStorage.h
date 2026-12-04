@@ -60,12 +60,17 @@ public:
    virtual bool Seek(Handle /*handle*/, uint64_t /*position*/) { return false; }
    virtual uint64_t Tell(Handle /*handle*/) { return 0; }
    virtual uint64_t Size(Handle /*handle*/) { return 0; }
+   // New size of an open file (cut or extended with zeros) ; the position does not move
+   virtual bool Resize(Handle /*handle*/, uint64_t /*size*/) { return false; }
    virtual bool Close(Handle /*handle*/) { return false; }
    virtual void CloseAll() {}
    virtual bool MakeDirectory(const std::string& /*path*/) { return false; }
    // A file, or an empty directory
    virtual bool Remove(const std::string& /*path*/) { return false; }
    virtual bool Rename(const std::string& /*from*/, const std::string& /*to*/) { return false; }
+   // Date of the last write (seconds since 1970-01-01 UTC) ; write protection of a file
+   virtual bool SetModified(const std::string& /*path*/, int64_t /*modified*/) { return false; }
+   virtual bool SetFileReadOnly(const std::string& /*path*/, bool /*read_only*/) { return false; }
    virtual uint64_t FreeSpace() { return 0; }
    virtual uint64_t TotalSpace() { return 0; }
 
@@ -100,11 +105,14 @@ public:
    bool Seek(Handle handle, uint64_t position) override;
    uint64_t Tell(Handle handle) override;
    uint64_t Size(Handle handle) override;
+   bool Resize(Handle handle, uint64_t size) override;
    bool Close(Handle handle) override;
    void CloseAll() override;
    bool MakeDirectory(const std::string& path) override;
    bool Remove(const std::string& path) override;
    bool Rename(const std::string& from, const std::string& to) override;
+   bool SetModified(const std::string& path, int64_t modified) override;
+   bool SetFileReadOnly(const std::string& path, bool read_only) override;
    uint64_t FreeSpace() override;
    uint64_t TotalSpace() override;
 
@@ -116,6 +124,7 @@ protected:
    struct OpenFile
    {
       std::fstream stream;
+      std::string host_path;
       bool writable = false;
       bool append = false;
    };

@@ -18,6 +18,7 @@
 #include "IdlePrinter.h"
 #include "Dmp2000.h"
 #include "Digiblaster.h"
+#include "Albireo.h"
 #include "JoystickPort.h"
 #include "StandardJoystick.h"
 #include "AmxMouse.h"
@@ -147,6 +148,7 @@ public:
    }
    PlayCity* GetPlayCity() { return &play_city_; }
    MultifaceII* GetMultiface() { return &multiface2_; }
+   Albireo* GetAlbireo() { return &albireo_; }
 
    // Device catalogue : the devices of each connector, found by their identifier (configuration, saved states).
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
@@ -154,7 +156,8 @@ public:
    // Every device each connector can take (catalogue order : the order the UI shows them)
    std::vector<IExpansionDevice*> ExpansionCatalog()
    {
-      std::vector<IExpansionDevice*> catalog = { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_ };
+      std::vector<IExpansionDevice*> catalog = { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_,
+                                                      &albireo_ };
       for (const auto& device : defined_devices_) catalog.push_back(device.get());
       return catalog;
    }
@@ -309,6 +312,7 @@ protected:
    CTape tape_;
    FDC fdc_;
    MultifaceII multiface2_;
+   Albireo albireo_;
    
    PrinterPort printer_port_;
    IdlePrinter idle_printer_;

@@ -246,7 +246,9 @@ TEST(PeripheralsConfig, EveryDeviceDescribesItself)
          EXPECT_NE(0u, strlen(settings[i].label));
          EXPECT_NE(nullptr, settings[i].default_value);
          // The value of a device just booted is its default, and a default is a valid value
-         if (settings[i].type != IDevice::Setting::Type::File)
+         // (File, Folder and Image settings go through the engine, which reads or opens them)
+         if (settings[i].type != IDevice::Setting::Type::File && settings[i].type != IDevice::Setting::Type::Folder
+             && settings[i].type != IDevice::Setting::Type::Image)
          {
             EXPECT_EQ(settings[i].default_value, device->GetSetting(settings[i].key));
             EXPECT_TRUE(device->SetSetting(settings[i].key, settings[i].default_value));

@@ -187,6 +187,17 @@ bool RomBoard::SetFileSetting(const std::string& key, const std::string& path, c
       ClearSocket(socket);
       return path.empty();
    }
+   // A ROM file saved by AMSDOS starts with its 128-byte header (checksum of bytes 0-66 in 67-68) : the ROM follows
+   if (size > 128)
+   {
+      unsigned int sum = 0;
+      for (int i = 0; i < 67; i++) sum += data[i];
+      if ((sum & 0xFFFF) == static_cast<unsigned int>(data[67] | (data[68] << 8)) && sum != 0)
+      {
+         data += 128;
+         size -= 128;
+      }
+   }
    return LoadSocket(socket, data, static_cast<unsigned int>(size < kRomSize ? size : kRomSize), path);
 }
 

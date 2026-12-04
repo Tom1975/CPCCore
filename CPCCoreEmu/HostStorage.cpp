@@ -57,7 +57,8 @@ namespace
       const auto now_file = fs::file_time_type::clock::now();
       const auto now_system = std::chrono::system_clock::now();
       const auto system_time = now_system + std::chrono::duration_cast<std::chrono::system_clock::duration>(time - now_file);
-      return std::chrono::duration_cast<std::chrono::seconds>(system_time.time_since_epoch()).count();
+      // The two clocks are read one after the other : to the nearest second
+      return std::chrono::round<std::chrono::seconds>(system_time.time_since_epoch()).count();
    }
 
    bool EntryOf(const fs::path& path, IHostStorage::Entry& entry)
@@ -185,6 +186,7 @@ IHostStorage::Handle HostFolderStorage::Open(const std::string& path, OpenMode m
    std::unique_ptr<OpenFile> file(new OpenFile());
    file->stream.open(fs::u8path(host), flags);
    if (!file->stream.is_open()) return kNoHandle;
+   file->host_path = host;
    file->writable = writes;
    file->append = (mode == OpenMode::Append);
    if (file->append) file->stream.seekg(0, std::ios::end);
@@ -256,6 +258,17 @@ uint64_t HostFolderStorage::Size(Handle handle)
    return end < 0 ? 0 : static_cast<uint64_t>(end);
 }
 
+bool HostFolderStorage::Resize(Handle handle, uint64_t size)
+{
+   OpenFile* file = File(handle);
+   if (file == nullptr || !file->writable || read_only_) return false;
+   file->stream.flush();
+   std::error_code error;
+   fs::resize_file(fs::u8path(file->host_path), size, error);
+   file->stream.clear();
+   return !error;
+}
+
 bool HostFolderStorage::Close(Handle handle)
 {
    if (File(handle) == nullptr) return false;
@@ -298,6 +311,32 @@ bool HostFolderStorage::Rename(const std::string& from, const std::string& to)
    if (fs::exists(fs::u8path(host_to), error) && !fs::equivalent(fs::u8path(host_from), fs::u8path(host_to), error))
       return false;
    fs::rename(fs::u8path(host_from), fs::u8path(host_to), error);
+   return !error;
+}
+
+bool HostFolderStorage::SetModified(const std::string& path, int64_t modified)
+{
+   std::string host;
+   if (read_only_ || !Resolve(path, false, host)) return false;
+   // Through the difference with now, as SecondsSince1970
+   const auto now_file = fs::file_time_type::clock::now();
+   const auto now_system = std::chrono::system_clock::now();
+   const auto wanted = std::chrono::system_clock::time_point(std::chrono::seconds(modified));
+   const auto time = now_file + std::chrono::duration_cast<fs::file_time_type::duration>(wanted - now_system);
+   std::error_code error;
+   fs::last_write_time(fs::u8path(host), time, error);
+   return !error;
+}
+
+bool HostFolderStorage::SetFileReadOnly(const std::string& path, bool read_only)
+{
+   std::string host;
+   if (read_only_ || !Resolve(path, false, host)) return false;
+   // Protected : nobody may write ; unprotected : the owner may write again
+   const fs::perms bits = read_only ? (fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write)
+                                    : fs::perms::owner_write;
+   std::error_code error;
+   fs::permissions(fs::u8path(host), bits, read_only ? fs::perm_options::remove : fs::perm_options::add, error);
    return !error;
 }
 
