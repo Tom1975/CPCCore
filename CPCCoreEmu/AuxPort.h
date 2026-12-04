@@ -1,14 +1,16 @@
 #pragma once
 
+#include "IDevice.h"
+
 class CRTC;
 
 // A device plugged into the AUX socket of the CPC Plus / GX4000.
-class IAuxDevice
+class IAuxDevice : public IDevice
 {
 public:
-   virtual ~IAuxDevice() = default;
-   virtual const char* Id() const = 0;
-   virtual const char* Name() const = 0;
+   // Identifier, name, description, category and settings : IDevice. Only the Plus and the GX4000 have the socket.
+   Category GetCategory() const override { return Category::Input; }
+   unsigned int Machines() const override { return kMachinesPlus; }
    virtual void Plugged(class AuxPort* port) { port_ = port; }
    virtual void Unplugged() { port_ = nullptr; }
    // Fire switches closed (row 9 bits : Fire 2 = 0x10, Fire 1 = 0x20)

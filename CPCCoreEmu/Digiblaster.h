@@ -20,6 +20,8 @@ public:
 
    const char* Id() const override { return "digiblaster"; }
    const char* Name() const override { return "Digiblaster"; }
+   const char* Description() const override { return "8 bit DAC on the printer port (bit 7 inverted) : sampled sound"; }
+   Category GetCategory() const override { return Category::Sound; }
 
    void Plugged(PrinterPort* port) override;
    void Unplugged() override;

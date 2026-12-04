@@ -27,6 +27,7 @@ public:
 
    const char* Id() const override { return id_; }
    const char* Name() const override { return name_; }
+   const char* Description() const override { return "Light gun on the joystick port : aim with the pointer, click to shoot"; }
 
    unsigned char Switches() const override
    {
@@ -75,6 +76,8 @@ public:
 
    const char* Id() const override { return "magnum_phaser"; }
    const char* Name() const override { return "Amstrad Magnum Phaser"; }
+   const char* Description() const override { return "Light gun : LPEN -> CRTC R16 / R17 while the trigger (click) is held"; }
+   Category GetCategory() const override { return Category::Input; }
    int IoRanges(const IoRange** ranges) const override { *ranges = nullptr; return 0; }
    void PowerOn() override {}
 
@@ -99,6 +102,7 @@ public:
 
    const char* Id() const override { return "trojan_phazer"; }
    const char* Name() const override { return "Trojan Light Phazer"; }
+   const char* Description() const override { return "Light gun on the AUX socket : aim with the pointer, click to shoot"; }
    unsigned char Switches() const override { return trigger_ ? 0x10 : 0x00; }
 
    void Beam(unsigned int brightness) override

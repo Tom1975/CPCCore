@@ -114,10 +114,17 @@ public:
       UpdateComputer();
       ApplyPeripherals();
    }
-   // Plug the devices the machine settings name (section [Peripherals])
+   // Plug the devices the machine settings name (section [Peripherals]), and give every device the settings it
+   // declares (section [<device id>])
    void ApplyPeripherals();
-   // A ROM file in a socket of the ROM board : relative to the ROM directory (as the upper ROMs) or absolute ; an
-   // empty path empties the socket. False when the file cannot be read.
+   // A setting a device declares (IDevice::Setting), to every device with this identifier. A File setting : the path
+   // is relative to the ROM directory (as the upper ROMs) or absolute, "" removes the file ; the engine reads the file
+   // and hands its content to the device. False for an unknown device or key, a value refused, a file not read.
+   bool SetDeviceSetting(const std::string& id, const std::string& key, const std::string& value);
+   // The settings of every device now, written into the machine settings (kept as the default of the machine once
+   // they are saved)
+   void StoreDeviceSettings();
+   // A ROM file in a socket of the ROM board : SetDeviceSetting("rom_board", "Socket_<n>", path)
    bool LoadRomBoardSocket(int socket, const std::string& path);
 
 

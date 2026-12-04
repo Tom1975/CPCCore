@@ -27,6 +27,8 @@ public:
 
    const char* Id() const override { return "playcity"; }
    const char* Name() const override { return "PlayCity"; }
+   const char* Description() const override { return "2 x YMZ294 and a Z84C30 CTC (#F880-#F98x) : 6 more sound channels"; }
+   Category GetCategory() const override { return Category::Sound; }
    int IoRanges(const IoRange** ranges) const override;
 
    void PowerOn() override;

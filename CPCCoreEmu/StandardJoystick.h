@@ -11,6 +11,7 @@ class StandardJoystick : public IJoystickDevice
 public:
    const char* Id() const override { return "joystick"; }
    const char* Name() const override { return "Joystick"; }
+   const char* Description() const override { return "Switches driven by the gamepad or the keys of the host"; }
 
    unsigned char Switches() const override { return switches_; }
 

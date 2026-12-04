@@ -25,6 +25,7 @@ public:
 
    const char* Id() const override { return "amx_mouse"; }
    const char* Name() const override { return "AMX Mouse"; }
+   const char* Description() const override { return "Mouse : click on the CPC screen to hand the mouse over, Ctrl+Alt to take it back"; }
 
    unsigned char Switches() const override { return directions_ | static_cast<unsigned char>(buttons_.load() << 4); }
 

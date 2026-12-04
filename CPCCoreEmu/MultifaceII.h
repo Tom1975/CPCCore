@@ -27,6 +27,7 @@ public:
 
    const char* Id() const override { return "multiface2"; }
    const char* Name() const override { return "Multiface II"; }
+   const char* Description() const override { return "8 KB ROM, 8 KB RAM and a STOP button (NMI) : freezes the running program"; }
    int IoRanges(const IoRange** ranges) const override;
 
    void PowerOn() override;

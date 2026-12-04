@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
+#include <system_error>
 #include <thread>
 
 #include "MediaManager.h"
@@ -1254,40 +1256,93 @@ void EmulatorEngine::ApplyPeripherals()
    motherboard_.SetJoystickDevice(JoystickPort::kCom1, current_settings_->GetJoystickDevice(0));
    motherboard_.SetJoystickDevice(JoystickPort::kCom2, current_settings_->GetJoystickDevice(1));
    motherboard_.SetAuxDevice(current_settings_->GetAuxDevice());
-   motherboard_.GetDmp2000()->SetAutoLineFeed(current_settings_->GetDmp2000AutoLineFeed());
-   for (int socket = 0; socket < RomBoard::kNbSockets; socket++)
-      LoadRomBoardSocket(socket, current_settings_->GetRomBoardSocket(socket));
+   // Every setting of every device, plugged or not (a device keeps its settings while unplugged)
+   for (IDevice* device : motherboard_.AllDevices())
+   {
+      const IDevice::Setting* settings = nullptr;
+      const int count = device->Settings(&settings);
+      for (int i = 0; i < count; i++)
+      {
+         const std::string value = current_settings_->GetDeviceSetting(device->Id(), settings[i].key, settings[i].default_value);
+         // A file already in place is not read again
+         if (settings[i].type == IDevice::Setting::Type::File && value == device->GetSetting(settings[i].key))
+            continue;
+         SetDeviceSetting(device->Id(), settings[i].key, value);
+      }
+   }
+}
+
+namespace
+{
+   // Largest file a device setting reads (a ROM, a disc image of a card...)
+   constexpr std::uintmax_t kMaxDeviceFileSize = 64 * 1024 * 1024;
+}
+
+bool EmulatorEngine::SetDeviceSetting(const std::string& id, const std::string& key, const std::string& value)
+{
+   const std::vector<IDevice*> devices = motherboard_.FindDevices(id);
+   if (devices.empty())
+      return false;
+   const IDevice::Setting* setting = devices.front()->FindSetting(key);
+   if (setting == nullptr)
+      return false;
+
+   if (setting->type != IDevice::Setting::Type::File)
+   {
+      bool ok = true;
+      for (IDevice* device : devices)
+         ok = device->SetSetting(key, value) && ok;
+      return ok;
+   }
+
+   // File : read here, the device only gets the content
+   std::vector<unsigned char> content;
+   bool read = value.empty();
+   if (!value.empty())
+   {
+      fs::path file = fs::u8path(value);
+      if (file.is_relative())
+      {
+         fs::path base = (directories_ != nullptr) ? fs::path(directories_->GetBaseDirectory()) : fs::path();
+         file = base / ROMPath / file;
+      }
+      std::error_code error;
+      const std::uintmax_t size = fs::file_size(file, error);
+      if (!error && size > 0 && size <= kMaxDeviceFileSize)
+      {
+         std::ifstream stream(file, std::ios::binary);
+         content.resize(static_cast<size_t>(size));
+         read = stream.read(reinterpret_cast<char*>(content.data()), static_cast<std::streamsize>(size)).good();
+      }
+   }
+   bool ok = read;
+   for (IDevice* device : devices)
+   {
+      // A file not read removes the previous one : the device does not keep a content its setting no longer names
+      if (read && !content.empty())
+         ok = device->SetFileSetting(key, value, content.data(), content.size()) && ok;
+      else
+         device->SetFileSetting(key, std::string(), nullptr, 0);
+   }
+   return ok;
+}
+
+void EmulatorEngine::StoreDeviceSettings()
+{
+   if (current_settings_ == nullptr)
+      return;
+   for (IDevice* device : motherboard_.AllDevices())
+   {
+      const IDevice::Setting* settings = nullptr;
+      const int count = device->Settings(&settings);
+      for (int i = 0; i < count; i++)
+         current_settings_->SetDeviceSetting(device->Id(), settings[i].key, device->GetSetting(settings[i].key));
+   }
 }
 
 bool EmulatorEngine::LoadRomBoardSocket(int socket, const std::string& path)
 {
-   RomBoard* board = motherboard_.GetRomBoard();
-   if (path.empty())
-   {
-      board->ClearSocket(socket);
-      return true;
-   }
-   fs::path file(path);
-   if (file.is_relative())
-   {
-      fs::path base = (directories_ != nullptr) ? fs::path(directories_->GetBaseDirectory()) : fs::path();
-      file = base / ROMPath / file;
-   }
-   FILE* file_rom = nullptr;
-   if (fopen_s(&file_rom, file.string().c_str(), "rb") != 0 || file_rom == nullptr)
-   {
-      board->ClearSocket(socket);
-      return false;
-   }
-   std::vector<unsigned char> rom(RomBoard::kRomSize, 0);
-   const size_t read_size = fread(rom.data(), 1, rom.size(), file_rom);
-   fclose(file_rom);
-   if (read_size == 0)
-   {
-      board->ClearSocket(socket);
-      return false;
-   }
-   return board->LoadSocket(socket, rom.data(), static_cast<unsigned int>(read_size), path);
+   return SetDeviceSetting("rom_board", "Socket_" + std::to_string(socket & (RomBoard::kNbSockets - 1)), path);
 }
 
 bool EmulatorEngine::IsQuickSnapAvailable ()

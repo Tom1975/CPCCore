@@ -43,6 +43,8 @@ public:
 
    const char* Id() const override { return "lightpen"; }
    const char* Name() const override { return "DK'tronics light pen"; }
+   const char* Description() const override { return "LPEN -> CRTC R16 / R17 : click on the CPC screen to press the pen (hold to draw)"; }
+   Category GetCategory() const override { return Category::Input; }
    int IoRanges(const IoRange** ranges) const override { *ranges = nullptr; return 0; }
    void PowerOn() override {}
    void Unplugged() override { HostAway(); IExpansionDevice::Unplugged(); }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "IDevice.h"
+
 class ExpansionPort;
 
 // A card plugged into the expansion connector of the CPC (50 pins on the 464 / 6128, same signals on the Plus).
@@ -14,7 +16,7 @@ class ExpansionPort;
 //   ExpansionPort::SetInt until the card releases it), /NMI (ExpansionPort::PulseNmi : the Z80A takes /NMI on
 //   its falling edge), ROMDIS and RAMDIS with the memory the card drives instead (GetMemoryWindow, read again by
 //   the port on ExpansionPort::UpdateMemory).
-class IExpansionDevice
+class IExpansionDevice : public IDevice
 {
 public:
    // An I/O window the card decodes : the card is called for every address with (address & mask) == value.
@@ -41,12 +43,7 @@ public:
    // A Tick() result meaning "never call me again" : a card without its own clock.
    static constexpr unsigned int kNoClock = 0xFFFFFFFF;
 
-   virtual ~IExpansionDevice() = default;
-
-   // Short identifier, stable across versions (configuration files, saved states).
-   virtual const char* Id() const = 0;
-   // Name shown to the user.
-   virtual const char* Name() const = 0;
+   // Identifier, name, description, category, machines and settings : IDevice.
 
    // The I/O windows the card decodes. The port builds its decode table from them when the card is plugged : the
    // card is only called for addresses in one of them, and must still check the whole address itself.

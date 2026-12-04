@@ -1,20 +1,18 @@
 #pragma once
 
+#include "IDevice.h"
+
 class PrinterPort;
 
 // A device plugged into the printer connector of the CPC (Centronics subset, docs/PERIPHERALS.md in SugarboxV2).
 //
 // It sees what a real device sees on the connector : the data pins D0-D7 and /STROBE, driven by the printer latch of
 // the CPC (PrinterPort), and answers on BUSY. ACK and the other Centronics lines are not wired on the CPC.
-class IPrinterDevice
+class IPrinterDevice : public IDevice
 {
 public:
-   virtual ~IPrinterDevice() = default;
-
-   // Short identifier, stable across versions (configuration files, saved states).
-   virtual const char* Id() const = 0;
-   // Name shown to the user.
-   virtual const char* Name() const = 0;
+   // Identifier, name, description, category, machines and settings : IDevice.
+   Category GetCategory() const override { return Category::Printer; }
 
    // Plugged into / unplugged from the connector. The device has its own power : plugging it does not power it on.
    virtual void Plugged(PrinterPort* port) { port_ = port; }

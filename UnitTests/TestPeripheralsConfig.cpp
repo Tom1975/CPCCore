@@ -5,6 +5,7 @@
 #include "MachineState.h"
 #include "Motherboard.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -104,7 +105,7 @@ TEST(PeripheralsConfig, SettingsWithoutThePeripheralsSectionKeepTheFormerDevices
    EXPECT_EQ("idle_printer", settings.GetPrinterDevice());
    EXPECT_EQ("joystick", settings.GetJoystickDevice(0));
    EXPECT_EQ("", settings.GetJoystickDevice(1));
-   EXPECT_FALSE(settings.GetDmp2000AutoLineFeed());
+   EXPECT_EQ("0", settings.GetDeviceSetting("dmp2000", "AutoLineFeed", "0"));
 }
 
 TEST(PeripheralsConfig, SettingsRoundTrip)
@@ -117,8 +118,8 @@ TEST(PeripheralsConfig, SettingsRoundTrip)
    saved.SetExpansionChain({ "multiface2", "playcity" });
    saved.SetPrinterDevice("");                 // nothing on the printer connector
    saved.SetJoystickDevice(1, "joystick");
-   saved.SetDmp2000AutoLineFeed(true);
-   saved.SetRomBoardSocket(3, "HackIt.rom");
+   saved.SetDeviceSetting("dmp2000", "AutoLineFeed", "1");
+   saved.SetDeviceSetting("rom_board", "Socket_3", "HackIt.rom");
    ASSERT_TRUE(saved.Save(path));
 
    MachineSettings loaded;
@@ -129,9 +130,10 @@ TEST(PeripheralsConfig, SettingsRoundTrip)
    EXPECT_EQ("", loaded.GetPrinterDevice());
    EXPECT_EQ("joystick", loaded.GetJoystickDevice(0));
    EXPECT_EQ("joystick", loaded.GetJoystickDevice(1));
-   EXPECT_TRUE(loaded.GetDmp2000AutoLineFeed());
-   EXPECT_EQ("HackIt.rom", loaded.GetRomBoardSocket(3));
-   EXPECT_EQ("", loaded.GetRomBoardSocket(4));
+   // Same sections and keys as before the settings were generic : [dmp2000] AutoLineFeed, [rom_board] Socket_<n>
+   EXPECT_EQ("1", loaded.GetDeviceSetting("dmp2000", "AutoLineFeed", "0"));
+   EXPECT_EQ("HackIt.rom", loaded.GetDeviceSetting("rom_board", "Socket_3", ""));
+   EXPECT_EQ("", loaded.GetDeviceSetting("rom_board", "Socket_4", ""));
 }
 
 TEST(PeripheralsConfig, CatalogPlugsTheChainInOrder)
@@ -213,5 +215,116 @@ TEST(PeripheralsConfig, StateCarriesWhatIsPlugged)
    ASSERT_TRUE(MachineState::Load(machine, state.data(), state.size()));
    EXPECT_TRUE(board->GetExpansionChain().empty());
    EXPECT_EQ("", board->GetPrinterDeviceId());
+   delete machine;
+}
+
+// Device description (IDevice) : every device of every catalogue says what it is, and its settings are well formed
+TEST(PeripheralsConfig, EveryDeviceDescribesItself)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+
+   const std::vector<IDevice*> devices = board->AllDevices();
+   ASSERT_FALSE(devices.empty());
+   for (IDevice* device : devices)
+   {
+      SCOPED_TRACE(device->Id());
+      EXPECT_NE(0u, strlen(device->Id()));
+      EXPECT_NE(0u, strlen(device->Name()));
+      EXPECT_NE(0u, strlen(device->Description()));
+      EXPECT_NE(0u, device->Machines());
+      const std::vector<IDevice*> same_id = board->FindDevices(device->Id());
+      EXPECT_NE(same_id.end(), std::find(same_id.begin(), same_id.end(), device));
+      const IDevice::Setting* settings = nullptr;
+      const int count = device->Settings(&settings);
+      for (int i = 0; i < count; i++)
+      {
+         SCOPED_TRACE(settings[i].key);
+         EXPECT_EQ(&settings[i], device->FindSetting(settings[i].key)) << "keys are unique";
+         EXPECT_NE(0u, strlen(settings[i].label));
+         EXPECT_NE(nullptr, settings[i].default_value);
+         // The value of a device just booted is its default, and a default is a valid value
+         if (settings[i].type != IDevice::Setting::Type::File)
+         {
+            EXPECT_EQ(settings[i].default_value, device->GetSetting(settings[i].key));
+            EXPECT_TRUE(device->SetSetting(settings[i].key, settings[i].default_value));
+         }
+      }
+   }
+   // Every device once, the two joysticks share their identifier
+   EXPECT_EQ(2u, board->FindDevices("joystick").size());
+   EXPECT_EQ(board->GetDmp2000(), board->FindDevice("dmp2000"));
+   EXPECT_EQ(nullptr, board->FindDevice("teletype"));
+
+   // A 6128 has the expansion connector, not the AUX socket
+   EXPECT_TRUE(board->WorksHere(board->GetPlayCity()));
+   EXPECT_FALSE(board->WorksHere(board->GetTrojanPhazer()));
+   EXPECT_TRUE(board->GetTrojanPhazer()->WorksWith(MachineSettings::PLUS_6128));
+   EXPECT_FALSE(board->GetPlayCity()->WorksWith(MachineSettings::GX400));
+   delete machine;
+}
+
+TEST(PeripheralsConfig, DeviceSettingsGoThroughTheEngine)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = Boot6128(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+
+   // Bool
+   EXPECT_TRUE(machine->SetDeviceSetting("dmp2000", "AutoLineFeed", "1"));
+   EXPECT_TRUE(board->GetDmp2000()->AutoLineFeed());
+   EXPECT_FALSE(machine->SetDeviceSetting("dmp2000", "AutoLineFeed", "yes")) << "not a Bool value";
+   EXPECT_TRUE(board->GetDmp2000()->AutoLineFeed());
+   EXPECT_FALSE(machine->SetDeviceSetting("dmp2000", "Pitch", "12")) << "unknown key";
+   EXPECT_FALSE(machine->SetDeviceSetting("teletype", "AutoLineFeed", "1")) << "unknown device";
+
+   // File : read by the engine, relative to the ROM directory or absolute
+   const std::string rom_path = (std::filesystem::temp_directory_path() / "sugarbox_device_setting.rom").string();
+   {
+      std::vector<unsigned char> rom(0x4000, 0);
+      rom[0] = 1;      // background ROM
+      rom[4] = 0x10; rom[5] = 0xC0;      // command table at #C010
+      const char name[] = "TESTRO";
+      memcpy(&rom[0x10], name, 6);
+      rom[0x16] = 'M' | 0x80;
+      FILE* f = fopen(rom_path.c_str(), "wb");
+      ASSERT_NE(nullptr, f);
+      fwrite(rom.data(), 1, rom.size(), f);
+      fclose(f);
+   }
+   EXPECT_TRUE(machine->SetDeviceSetting("rom_board", "Socket_6", rom_path));
+   EXPECT_TRUE(board->GetRomBoard()->IsFilled(6));
+   EXPECT_EQ(rom_path, board->GetRomBoard()->GetSetting("Socket_6"));
+   EXPECT_EQ("TESTROM", board->GetRomBoard()->SettingNote("Socket_6"));
+
+   // A file that cannot be read empties the socket : it no longer holds what its setting names
+   EXPECT_FALSE(machine->SetDeviceSetting("rom_board", "Socket_6", rom_path + ".missing"));
+   EXPECT_FALSE(board->GetRomBoard()->IsFilled(6));
+   EXPECT_EQ("", board->GetRomBoard()->GetSetting("Socket_6"));
+   EXPECT_TRUE(machine->LoadRomBoardSocket(6, rom_path));
+   EXPECT_TRUE(machine->SetDeviceSetting("rom_board", "Socket_6", ""));
+   EXPECT_FALSE(board->GetRomBoard()->IsFilled(6));
+
+   // The machine settings keep the values of every device (StoreDeviceSettings), ApplyPeripherals gives them back.
+   // Nothing is saved : the values stay in the settings in memory.
+   MachineSettings& settings = *machine->GetSettings();
+   machine->ApplyPeripherals();
+   EXPECT_FALSE(board->GetDmp2000()->AutoLineFeed()) << "the default of the declaration (not in TestConf.ini)";
+   ASSERT_TRUE(machine->SetDeviceSetting("dmp2000", "AutoLineFeed", "1"));
+   ASSERT_TRUE(machine->LoadRomBoardSocket(2, rom_path));
+   machine->StoreDeviceSettings();
+   EXPECT_EQ("1", settings.GetDeviceSetting("dmp2000", "AutoLineFeed", "0"));
+   EXPECT_EQ(rom_path, settings.GetDeviceSetting("rom_board", "Socket_2", ""));
+   ASSERT_TRUE(machine->SetDeviceSetting("dmp2000", "AutoLineFeed", "0"));
+   ASSERT_TRUE(machine->SetDeviceSetting("rom_board", "Socket_2", ""));
+   machine->ApplyPeripherals();
+   EXPECT_TRUE(board->GetDmp2000()->AutoLineFeed());
+   EXPECT_TRUE(board->GetRomBoard()->IsFilled(2));
+   EXPECT_EQ(rom_path, board->GetRomBoard()->Source(2));
+
+   std::remove(rom_path.c_str());
    delete machine;
 }

@@ -190,6 +190,18 @@ public:
       if (aux_port_.IsPresent() && aux_port_.Device() == &trojan_phazer_) sensors.push_back(&trojan_phazer_);
       return sensors;
    }
+   // Every device of every connector, each once (the two joysticks share their identifier : both are listed), in the
+   // order of the catalogues : expansion, printer, joystick, AUX
+   std::vector<IDevice*> AllDevices();
+   // The devices with this identifier (two for "joystick"), none if unknown
+   std::vector<IDevice*> FindDevices(const std::string& id);
+   IDevice* FindDevice(const std::string& id)
+   {
+      const std::vector<IDevice*> devices = FindDevices(id);
+      return devices.empty() ? nullptr : devices.front();
+   }
+   // The device works with this machine (MachineSettings::HardwareType of the machine now)
+   bool WorksHere(const IDevice* device) const { return device != nullptr && device->WorksWith(type_machine_); }
    IExpansionDevice* FindExpansionDevice(const std::string& id);
    IPrinterDevice* FindPrinterDevice(const std::string& id);
    IJoystickDevice* FindJoystickDevice(const std::string& id, int common);

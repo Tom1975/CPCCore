@@ -23,6 +23,13 @@ public:
 
    const char* Id() const override { return "rom_board"; }
    const char* Name() const override { return "ROM board (16 sockets)"; }
+   const char* Description() const override { return "16 sockets of upper ROMs, selected by #DFxx (ROMDIS) : a filled socket replaces the ROM of the CPC with that number"; }
+   Category GetCategory() const override { return Category::Memory; }
+   // Settings : the ROM file of each socket (Socket_0 .. Socket_15)
+   int Settings(const Setting** settings) const override;
+   std::string GetSetting(const std::string& key) const override;
+   bool SetFileSetting(const std::string& key, const std::string& path, const unsigned char* data, size_t size) override;
+   std::string SettingNote(const std::string& key) const override;
    int IoRanges(const IoRange** ranges) const override;
 
    void PowerOn() override;

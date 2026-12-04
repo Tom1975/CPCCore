@@ -738,6 +738,29 @@ void Motherboard::RemoveBreakpoint(unsigned short addr)
    }
 }
 
+std::vector<IDevice*> Motherboard::AllDevices()
+{
+   std::vector<IDevice*> devices;
+   auto add = [&devices](IDevice* device)
+   {
+      if (std::find(devices.begin(), devices.end(), device) == devices.end()) devices.push_back(device);
+   };
+   for (IExpansionDevice* device : ExpansionCatalog()) add(device);
+   for (IPrinterDevice* device : PrinterCatalog()) add(device);
+   for (int common = 0; common < 2; common++)
+      for (IJoystickDevice* device : JoystickCatalog(common)) add(device);
+   for (IAuxDevice* device : AuxCatalog()) add(device);
+   return devices;
+}
+
+std::vector<IDevice*> Motherboard::FindDevices(const std::string& id)
+{
+   std::vector<IDevice*> found;
+   for (IDevice* device : AllDevices())
+      if (id == device->Id()) found.push_back(device);
+   return found;
+}
+
 IExpansionDevice* Motherboard::FindExpansionDevice(const std::string& id)
 {
    for (IExpansionDevice* device : ExpansionCatalog())
