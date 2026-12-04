@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
+
+class IHostStorage;
 
 // What every device of a connector says about itself (docs/PERIPHERALS.md in SugarboxV2, "Device description") :
 // its identifier and name, a one line description, a category, the machines it can be used with, and the settings it
@@ -68,6 +71,9 @@ public:
    // - Choice : one of 'choices' (values separated by '|') ;
    // - File : a path, relative to the ROM directory of the emulator or absolute, "" for none. The engine reads the
    //   file and hands its content to the device (SetFileSetting) : a device never opens a file itself.
+   // - Folder : a folder of the host (relative to the base directory of the emulator, or absolute), "" for none ;
+   //   Image : a disk image file of the host (same), "" for none. The engine opens it as a medium (IHostStorage,
+   //   files for a folder, sectors for an image) and hands it to the device (SetStorageSetting).
    struct Setting
    {
       enum class Type
@@ -75,7 +81,9 @@ public:
          Bool,
          Integer,
          Choice,
-         File
+         File,
+         Folder,
+         Image
       };
 
       const char* key;
@@ -86,7 +94,7 @@ public:
       int min;
       int max;
       const char* choices;     // Choice only
-      const char* filter;      // File only : file name patterns, separated by ';' ("*.rom;*.bin")
+      const char* filter;      // File and Image : file name patterns, separated by ';' ("*.rom;*.bin")
    };
 
    virtual ~IDevice() = default;
@@ -124,6 +132,13 @@ public:
    // path is "", the file removed). False when the device refuses the content.
    virtual bool SetFileSetting(const std::string& /*key*/, const std::string& /*path*/, const unsigned char* /*data*/,
                                size_t /*size*/)
+   {
+      return false;
+   }
+   // Folder and Image settings : 'path' as given by the user, the medium the engine opened (nullptr when the path is
+   // "", the medium removed). False when the device refuses it.
+   virtual bool SetStorageSetting(const std::string& /*key*/, const std::string& /*path*/,
+                                  std::unique_ptr<IHostStorage> /*storage*/)
    {
       return false;
    }

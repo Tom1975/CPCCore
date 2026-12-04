@@ -10,6 +10,7 @@
 
 #include "MediaManager.h"
 #include "DeviceDefinition.h"
+#include "HostStorage.h"
 #include "CRC.h"
 #include <stdio.h>
 
@@ -1305,8 +1306,10 @@ void EmulatorEngine::ApplyPeripherals()
       for (int i = 0; i < count; i++)
       {
          const std::string value = current_settings_->GetDeviceSetting(device->Id(), settings[i].key, settings[i].default_value);
-         // A file already in place is not read again
-         if (settings[i].type == IDevice::Setting::Type::File && value == device->GetSetting(settings[i].key))
+         // A file or a medium already in place is not read or opened again
+         if ((settings[i].type == IDevice::Setting::Type::File || settings[i].type == IDevice::Setting::Type::Folder
+              || settings[i].type == IDevice::Setting::Type::Image)
+             && value == device->GetSetting(settings[i].key))
             continue;
          SetDeviceSetting(device->Id(), settings[i].key, value);
       }
@@ -1327,6 +1330,44 @@ bool EmulatorEngine::SetDeviceSetting(const std::string& id, const std::string& 
    const IDevice::Setting* setting = devices.front()->FindSetting(key);
    if (setting == nullptr)
       return false;
+
+   if (setting->type == IDevice::Setting::Type::Folder || setting->type == IDevice::Setting::Type::Image)
+   {
+      // A medium : a folder (files) or an image (sectors), relative to the base directory. One per device : two
+      // devices with the same identifier (none so far) would each open their own.
+      fs::path resolved = fs::u8path(value);
+      if (!value.empty() && resolved.is_relative() && directories_ != nullptr)
+         resolved = fs::u8path(directories_->GetBaseDirectory()) / resolved;
+      bool ok = true;
+      for (IDevice* device : devices)
+      {
+         std::unique_ptr<IHostStorage> storage;
+         if (!value.empty())
+         {
+            if (setting->type == IDevice::Setting::Type::Folder)
+            {
+               std::unique_ptr<HostFolderStorage> folder(new HostFolderStorage(resolved.u8string()));
+               if (folder->IsValid()) storage = std::move(folder);
+            }
+            else
+            {
+               std::unique_ptr<HostImageStorage> image(new HostImageStorage(resolved.u8string()));
+               if (image->IsValid()) storage = std::move(image);
+            }
+         }
+         // A medium that cannot be opened removes the previous one
+         if (!value.empty() && storage == nullptr)
+         {
+            device->SetStorageSetting(key, std::string(), nullptr);
+            ok = false;
+         }
+         else
+         {
+            ok = device->SetStorageSetting(key, value, std::move(storage)) && ok;
+         }
+      }
+      return ok;
+   }
 
    if (setting->type != IDevice::Setting::Type::File)
    {

@@ -82,6 +82,7 @@ add_executable( unitTests
                      TestJoystickPort.cpp
                      TestPeripheralsConfig.cpp
                      TestDeviceDefinitions.cpp
+                     TestHostStorage.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
                      TestAsicDma.cpp
