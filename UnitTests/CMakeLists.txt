@@ -84,6 +84,7 @@ add_executable( unitTests
                      TestDeviceDefinitions.cpp
                      TestHostStorage.cpp
                      TestAlbireo.cpp
+                     TestM4Board.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
                      TestAsicDma.cpp
