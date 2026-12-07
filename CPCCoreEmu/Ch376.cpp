@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "Ch376.h"
+#include "StateStream.h"
 
 #include <algorithm>
 #include <cstring>
@@ -19,6 +20,10 @@
 //   pending) ; no USB_INT_CONNECT when a USB host mode is selected with a key already in.
 // - DISK_MOUNT without a medium : USB_INT_DISK_ERR on the SD card, USB_INT_DISCONNECT on the USB port.
 // - "." and ".." are enumerated in a subdirectory, as they are entries of a FAT directory.
+// - the sector commands in the SD card mode (not supported, DS1 §5.33-5.40) : USB_INT_DISK_ERR ; bytes 1-3 of the
+//   SEC_READ / SEC_WRITE result : 0 ; SEC_WRITE does not give more sectors than the free space and the 2048 sectors of
+//   the LBA range of a file on a folder ; a physical sector of a folder out of the open file : USB_INT_DISK_ERR ; an
+//   image medium mounts (its FAT is not read : the file commands answer ERR_DISK_DISCON on it).
 namespace
 {
    constexpr unsigned char kIcVersion = 0x43;
@@ -118,6 +123,7 @@ void Ch376::HardReset()
    delay_us_ = 0;
    file_name_.clear();
    buffer_length_ = 0;
+   disk_active_ = false;
 }
 
 void Ch376::ResetFileSystem()
@@ -128,6 +134,7 @@ void Ch376::ResetFileSystem()
    enum_entries_.clear();
    enum_next_ = 0;
    dir_info_index_ = -1;
+   disk_active_ = false;
 }
 
 void Ch376::SetMedium(Medium medium, std::unique_ptr<IHostStorage> storage)
@@ -178,8 +185,9 @@ int Ch376::InputLength() const
    case CMD_SET_USB_SPEED: case CMD_CHECK_EXIST: case CMD_READ_VAR8: case CMD_READ_VAR32: case CMD_SET_USB_ADDR:
    case CMD_SET_USB_MODE: case CMD_FILE_CLOSE: case CMD_DIR_INFO_READ:
       return 1;
-   case CMD_WRITE_VAR32: return 5;
-   case CMD_BYTE_LOCATE: return 4;
+   case CMD_WRITE_VAR32: case CMD_DISK_READ: case CMD_DISK_WRITE: return 5;
+   case CMD_BYTE_LOCATE: case CMD_SEC_LOCATE: return 4;
+   case CMD_SEC_READ: case CMD_SEC_WRITE: return 1;
    case CMD_BYTE_READ: case CMD_BYTE_WRITE: return 2;
    case CMD_SET_FILE_NAME: return -1;
    case CMD_WR_HOST_DATA: return input_.empty() ? 1 : 1 + input_[0];
@@ -324,7 +332,12 @@ void Ch376::Execute()
       ByteWriteData();
       break;
    case CMD_WR_HOST_DATA:
-      // USB transactions are not modelled : the block is taken and dropped
+      // A block of a physical sector write ; else a USB transaction, not modelled : the block is dropped
+      if (disk_active_ && disk_write_)
+      {
+         const size_t size = std::min<size_t>(input_[0], kBlockSize);
+         memcpy(sector_ + disk_block_ * kBlockSize, input_.data() + 1, std::min(size, input_.size() - 1));
+      }
       break;
    case CMD_WR_OFS_DATA:
       break;
@@ -335,7 +348,7 @@ void Ch376::Execute()
          StartOperation(USB_INT_DISK_ERR, kOperationUs);
       break;
    case CMD_DISK_MOUNT:
-      if (HasFiles())
+      if (HasFiles() || (Active() != nullptr && Active()->HasSectors()))
       {
          // SCSI INQUIRY data (36 bytes, DS1 §5.17) : direct access, removable
          static const unsigned char kInquiry[36] = { 0x00, 0x80, 0x02, 0x02, 0x1F, 0, 0, 0,
@@ -408,7 +421,13 @@ void Ch376::Execute()
       StartOperation(ByteWriteStep(), kOperationUs);
       break;
    case CMD_DISK_CAPACITY:
-      if (HasFiles())
+      if (Active() != nullptr && Active()->HasSectors())
+      {
+         PutLe32(buffer_, Clamp32(Active()->SectorCount()));
+         buffer_length_ = 4;
+         StartOperation(USB_INT_SUCCESS, kOperationUs);
+      }
+      else if (HasFiles())
       {
          PutLe32(buffer_, Clamp32(Active()->TotalSpace() / IHostStorage::kSectorSize));
          buffer_length_ = 4;
@@ -435,6 +454,28 @@ void Ch376::Execute()
       break;
    case CMD_DIR_CREATE:
       StartOperation(DirCreate(), kOperationUs);
+      break;
+   case CMD_SEC_LOCATE:
+      StartOperation(SecLocate(Le32(input_.data())), kOperationUs);
+      break;
+   case CMD_SEC_READ:
+      StartOperation(SecRead(input_[0]), kOperationUs);
+      break;
+   case CMD_SEC_WRITE:
+      StartOperation(SecWrite(input_[0]), kOperationUs);
+      break;
+   case CMD_DISK_READ:
+   case CMD_DISK_WRITE:
+      disk_lba_ = Le32(input_.data());
+      disk_count_ = input_[4];
+      disk_block_ = 0;
+      StartOperation(DiskStart(command_ == CMD_DISK_WRITE), kOperationUs);
+      break;
+   case CMD_DISK_RD_GO:
+      StartOperation(disk_active_ && !disk_write_ ? DiskReadStep() : USB_INT_DISK_ERR, kOperationUs);
+      break;
+   case CMD_DISK_WR_GO:
+      StartOperation(disk_active_ && disk_write_ ? DiskWriteStep() : USB_INT_DISK_ERR, kOperationUs);
       break;
    default:
       // ENTER_SLEEP, SET_USB_SPEED, SET_USB_ADDR, ABORT_NAK, DIRTY_BUFFER, WRITE_VAR8 and the USB / sector commands
@@ -1003,4 +1044,348 @@ void Ch376::ByteWriteData()
    storage->Seek(handle_, write_position_);
    storage->Write(handle_, input_.data(), static_cast<int>(input_.size()));
    write_chunk_ = 0;
+}
+
+///////////////////////////////////////////////////
+// Sectors
+
+unsigned char Ch376::SecLocate(uint32_t offset)
+{
+   if (!UsbMode()) return USB_INT_DISK_ERR;
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   if (open_ != Open::File) return ERR_FILE_CLOSE;
+   // 0FFFFFFFFH (or any offset past the end) : the end of the file, to append (DS1 §5.33)
+   pointer_ = std::min<uint64_t>(static_cast<uint64_t>(offset) * IHostStorage::kSectorSize, file_size_);
+   PutLe32(buffer_, pointer_ >= file_size_ ? 0xFFFFFFFFu : Lba(pointer_));
+   buffer_length_ = 4;
+   return USB_INT_SUCCESS;
+}
+
+unsigned char Ch376::SecRead(unsigned int count)
+{
+   if (!UsbMode()) return USB_INT_DISK_ERR;
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   if (open_ != Open::File) return ERR_FILE_CLOSE;
+   // Sectors allowed : up to the end of the file (0 : the pointer is at its end) ; the pointer moves past them
+   const uint64_t left = pointer_ < file_size_ ? file_size_ - pointer_ : 0;
+   const unsigned int allowed = static_cast<unsigned int>(
+      std::min<uint64_t>(count, (left + IHostStorage::kSectorSize - 1) / IHostStorage::kSectorSize));
+   memset(buffer_, 0, 8);
+   buffer_[0] = static_cast<unsigned char>(allowed);
+   PutLe32(buffer_ + 4, Lba(pointer_));
+   buffer_length_ = 8;
+   pointer_ = std::min<uint64_t>(pointer_ + static_cast<uint64_t>(allowed) * IHostStorage::kSectorSize, file_size_);
+   return USB_INT_SUCCESS;
+}
+
+unsigned char Ch376::SecWrite(unsigned int count)
+{
+   if (!UsbMode()) return USB_INT_DISK_ERR;
+   if (!HasFiles()) return ERR_DISK_DISCON;
+   if (open_ != Open::File) return ERR_FILE_CLOSE;
+   IHostStorage* storage = Active();
+   memset(buffer_, 0, 8);
+   buffer_length_ = 8;
+   if (count == 0)
+   {
+      // Length refresh (DS1 §5.35 step 3)
+      dir_size_ = file_size_;
+      storage->Resize(handle_, dir_size_);
+      return USB_INT_SUCCESS;
+   }
+   if (storage->IsReadOnly() || !writable_) return USB_INT_DISK_ERR;
+   // Sectors allowed : the free space, and the LBA range of the file (2048 sectors, Lba)
+   const uint64_t first = pointer_ / IHostStorage::kSectorSize;
+   const uint64_t room = first < 0x800 ? 0x800 - first : 0;
+   const unsigned int allowed = static_cast<unsigned int>(
+      std::min<uint64_t>({ count, storage->FreeSpace() / IHostStorage::kSectorSize, room }));
+   buffer_[0] = static_cast<unsigned char>(allowed);
+   PutLe32(buffer_ + 4, Lba(pointer_));
+   pointer_ = (first + allowed) * IHostStorage::kSectorSize;
+   if (pointer_ > file_size_) file_size_ = Clamp32(pointer_);
+   return allowed == 0 ? ERR_DISK_FULL : USB_INT_SUCCESS;
+}
+
+unsigned char Ch376::DiskStart(bool write)
+{
+   disk_active_ = false;
+   if (!UsbMode()) return USB_INT_DISK_ERR;
+   if (Active() == nullptr) return USB_INT_DISCONNECT;
+   disk_write_ = write;
+   disk_active_ = disk_count_ > 0;
+   if (!disk_active_) return USB_INT_SUCCESS;
+   if (write)
+   {
+      // The first block is asked for (DS1 §5.40 step 2)
+      if (Active()->IsReadOnly()) { disk_active_ = false; return USB_INT_DISK_ERR; }
+      memset(sector_, 0, sizeof sector_);
+      return USB_INT_DISK_WRITE;
+   }
+   return DiskReadStep();
+}
+
+unsigned char Ch376::DiskReadStep()
+{
+   // A sector read whole at its first block, then given 64 bytes per interrupt
+   if (disk_count_ == 0)
+   {
+      disk_active_ = false;
+      buffer_length_ = 0;
+      return USB_INT_SUCCESS;
+   }
+   if (disk_block_ == 0 && !ReadPhysical(disk_lba_, sector_))
+   {
+      disk_active_ = false;
+      return USB_INT_DISK_ERR;
+   }
+   memcpy(buffer_, sector_ + disk_block_ * kBlockSize, kBlockSize);
+   buffer_length_ = kBlockSize;
+   if (++disk_block_ == IHostStorage::kSectorSize / kBlockSize)
+   {
+      disk_block_ = 0;
+      ++disk_lba_;
+      --disk_count_;
+   }
+   return USB_INT_DISK_READ;
+}
+
+unsigned char Ch376::DiskWriteStep()
+{
+   // The block given by WR_HOST_DATA is in sector_ : the sector is written once its 8 blocks are there
+   if (++disk_block_ == IHostStorage::kSectorSize / kBlockSize)
+   {
+      if (!WritePhysical(disk_lba_, sector_))
+      {
+         disk_active_ = false;
+         return USB_INT_DISK_ERR;
+      }
+      disk_block_ = 0;
+      ++disk_lba_;
+      memset(sector_, 0, sizeof sector_);
+      if (--disk_count_ == 0)
+      {
+         disk_active_ = false;
+         return USB_INT_SUCCESS;
+      }
+   }
+   return USB_INT_DISK_WRITE;
+}
+
+bool Ch376::ReadPhysical(uint32_t lba, unsigned char* data)
+{
+   IHostStorage* storage = Active();
+   if (storage == nullptr)
+      return false;
+   if (storage->HasSectors())
+      return lba < storage->SectorCount() && storage->ReadSectors(lba, 1, data);
+   // A folder : the sectors of the open file (zeros past the end of the host file)
+   if (open_ != Open::File || lba < Lba(0) || lba >= Lba(0) + 0x800u)
+      return false;
+   memset(data, 0, IHostStorage::kSectorSize);
+   if (storage->Seek(handle_, static_cast<uint64_t>(lba - Lba(0)) * IHostStorage::kSectorSize))
+      storage->Read(handle_, data, IHostStorage::kSectorSize);
+   return true;
+}
+
+bool Ch376::WritePhysical(uint32_t lba, const unsigned char* data)
+{
+   IHostStorage* storage = Active();
+   if (storage == nullptr || storage->IsReadOnly())
+      return false;
+   if (storage->HasSectors())
+      return lba < storage->SectorCount() && storage->WriteSectors(lba, 1, data);
+   if (open_ != Open::File || !writable_ || lba < Lba(0) || lba >= Lba(0) + 0x800u)
+      return false;
+   const uint64_t position = static_cast<uint64_t>(lba - Lba(0)) * IHostStorage::kSectorSize;
+   if (storage->Size(handle_) < position)
+      storage->Resize(handle_, position);
+   return storage->Seek(handle_, position) && storage->Write(handle_, data, IHostStorage::kSectorSize) == static_cast<int>(IHostStorage::kSectorSize);
+}
+
+///////////////////////////////////////////////////
+// Saved state
+
+namespace
+{
+   constexpr unsigned int kCh376StateVersion = 1;
+}
+
+void Ch376::SaveState(std::vector<unsigned char>& out) const
+{
+   StateWriter state(out);
+   state.U8(kCh376StateVersion);
+   // Interface
+   state.U8(command_);
+   state.Bool(command_valid_);
+   state.Bytes(input_);
+   state.Bytes(output_);
+   state.U32(output_pos_);
+   state.Bool(int_active_);
+   state.U8(int_status_);
+   state.U32(busy_us_);
+   state.Bool(pending_int_);
+   state.U8(pending_status_);
+   state.U32(delay_us_);
+   // Firmware
+   state.U8(mode_);
+   state.Bool(mounted_);
+   state.Text(file_name_);
+   state.Bytes(buffer_, sizeof buffer_);
+   state.U32(buffer_length_);
+   state.U32(current_dir_.size());
+   for (const std::string& dir : current_dir_) state.Text(dir);
+   state.U8(static_cast<unsigned int>(open_));
+   state.Text(open_name_);
+   state.U32(open_dir_.size());
+   for (const std::string& dir : open_dir_) state.Text(dir);
+   state.Bool(writable_);
+   state.U64(pointer_);
+   state.U32(file_size_);
+   state.U32(dir_size_);
+   state.U32(open_index_);
+   state.U32(static_cast<uint32_t>(dir_info_index_));
+   state.U32(enum_entries_.size());
+   for (const DirEntry& entry : enum_entries_)
+   {
+      state.Text(entry.short_name);
+      state.Text(entry.host_name);
+      state.Text(entry.info.name);
+      state.Bool(entry.info.directory);
+      state.U64(entry.info.size);
+      state.Bool(entry.info.read_only);
+      state.U64(static_cast<uint64_t>(entry.info.modified));
+      state.Bool(entry.dot);
+   }
+   state.Text(enum_prefix_);
+   state.U32(enum_next_);
+   state.U32(remaining_);
+   state.U32(write_chunk_);
+   state.U64(write_position_);
+   state.Bool(disk_active_);
+   state.Bool(disk_write_);
+   state.U32(disk_lba_);
+   state.U32(disk_count_);
+   state.U32(disk_block_);
+   state.Bytes(sector_, sizeof sector_);
+}
+
+bool Ch376::LoadState(const unsigned char* data, size_t size)
+{
+   StateReader state(data, size);
+   if (state.U8() != kCh376StateVersion)
+      return false;
+   Ch376 loaded;
+   loaded.command_ = static_cast<unsigned char>(state.U8());
+   loaded.command_valid_ = state.Bool();
+   loaded.input_ = state.Bytes();
+   loaded.output_ = state.Bytes();
+   loaded.output_pos_ = static_cast<size_t>(state.U32());
+   loaded.int_active_ = state.Bool();
+   loaded.int_status_ = static_cast<unsigned char>(state.U8());
+   loaded.busy_us_ = static_cast<unsigned int>(state.U32());
+   loaded.pending_int_ = state.Bool();
+   loaded.pending_status_ = static_cast<unsigned char>(state.U8());
+   loaded.delay_us_ = static_cast<unsigned int>(state.U32());
+   loaded.mode_ = static_cast<unsigned char>(state.U8());
+   loaded.mounted_ = state.Bool();
+   loaded.file_name_ = state.Text();
+   const std::vector<unsigned char> buffer = state.Bytes();
+   loaded.buffer_length_ = static_cast<size_t>(state.U32());
+   loaded.current_dir_.resize(static_cast<size_t>(std::min<uint64_t>(state.U32(), 256)));
+   for (std::string& dir : loaded.current_dir_) dir = state.Text();
+   const unsigned int open = state.U8();
+   loaded.open_name_ = state.Text();
+   loaded.open_dir_.resize(static_cast<size_t>(std::min<uint64_t>(state.U32(), 256)));
+   for (std::string& dir : loaded.open_dir_) dir = state.Text();
+   loaded.writable_ = state.Bool();
+   loaded.pointer_ = state.U64();
+   loaded.file_size_ = static_cast<uint32_t>(state.U32());
+   loaded.dir_size_ = static_cast<uint32_t>(state.U32());
+   loaded.open_index_ = static_cast<size_t>(state.U32());
+   loaded.dir_info_index_ = static_cast<int>(static_cast<int32_t>(state.U32()));
+   loaded.enum_entries_.resize(static_cast<size_t>(std::min<uint64_t>(state.U32(), 65536)));
+   for (DirEntry& entry : loaded.enum_entries_)
+   {
+      entry.short_name = state.Text();
+      entry.host_name = state.Text();
+      entry.info.name = state.Text();
+      entry.info.directory = state.Bool();
+      entry.info.size = state.U64();
+      entry.info.read_only = state.Bool();
+      entry.info.modified = static_cast<int64_t>(state.U64());
+      entry.dot = state.Bool();
+   }
+   loaded.enum_prefix_ = state.Text();
+   loaded.enum_next_ = static_cast<size_t>(state.U32());
+   loaded.remaining_ = static_cast<uint32_t>(state.U32());
+   loaded.write_chunk_ = static_cast<size_t>(state.U32());
+   loaded.write_position_ = state.U64();
+   loaded.disk_active_ = state.Bool();
+   loaded.disk_write_ = state.Bool();
+   loaded.disk_lba_ = static_cast<uint32_t>(state.U32());
+   loaded.disk_count_ = static_cast<unsigned int>(state.U32());
+   loaded.disk_block_ = static_cast<unsigned int>(state.U32());
+   const std::vector<unsigned char> sector = state.Bytes();
+   if (!state.Ok() || buffer.size() != sizeof buffer_ || sector.size() != sizeof sector_ || open > 2
+       || loaded.buffer_length_ > sizeof buffer_ || loaded.disk_block_ >= IHostStorage::kSectorSize / kBlockSize)
+      return false;
+
+   // The file of the current state is closed as at a power cut ; the media stay
+   CloseFile(false);
+   command_ = loaded.command_;
+   command_valid_ = loaded.command_valid_;
+   input_ = loaded.input_;
+   output_ = loaded.output_;
+   output_pos_ = loaded.output_pos_;
+   int_active_ = loaded.int_active_;
+   int_status_ = loaded.int_status_;
+   busy_us_ = loaded.busy_us_;
+   pending_int_ = loaded.pending_int_;
+   pending_status_ = loaded.pending_status_;
+   delay_us_ = loaded.delay_us_;
+   mode_ = loaded.mode_;
+   mounted_ = loaded.mounted_;
+   file_name_ = loaded.file_name_;
+   memcpy(buffer_, buffer.data(), sizeof buffer_);
+   buffer_length_ = loaded.buffer_length_;
+   current_dir_ = loaded.current_dir_;
+   open_dir_ = loaded.open_dir_;
+   pointer_ = loaded.pointer_;
+   file_size_ = loaded.file_size_;
+   dir_size_ = loaded.dir_size_;
+   open_index_ = loaded.open_index_;
+   dir_info_index_ = loaded.dir_info_index_;
+   enum_entries_ = loaded.enum_entries_;
+   enum_prefix_ = loaded.enum_prefix_;
+   enum_next_ = loaded.enum_next_;
+   remaining_ = loaded.remaining_;
+   write_chunk_ = loaded.write_chunk_;
+   write_position_ = loaded.write_position_;
+   disk_active_ = loaded.disk_active_;
+   disk_write_ = loaded.disk_write_;
+   disk_lba_ = loaded.disk_lba_;
+   disk_count_ = loaded.disk_count_;
+   disk_block_ = loaded.disk_block_;
+   memcpy(sector_, sector.data(), sizeof sector_);
+
+   // The file open : opened again by its path (gone : closed)
+   open_ = static_cast<Open>(open);
+   open_name_ = loaded.open_name_;
+   writable_ = false;
+   if (open_ == Open::File)
+   {
+      IHostStorage* storage = Active();
+      const std::string path = HostPath(current_dir_, open_name_);
+      handle_ = storage != nullptr && storage->HasFiles() ? storage->Open(path, IHostStorage::OpenMode::ReadWrite)
+                                                          : IHostStorage::kNoHandle;
+      writable_ = handle_ != IHostStorage::kNoHandle && loaded.writable_;
+      if (handle_ == IHostStorage::kNoHandle && storage != nullptr && storage->HasFiles())
+         handle_ = storage->Open(path, IHostStorage::OpenMode::Read);
+      if (handle_ == IHostStorage::kNoHandle)
+      {
+         open_ = Open::None;
+         open_name_.clear();
+      }
+   }
+   return true;
 }

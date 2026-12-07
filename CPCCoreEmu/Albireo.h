@@ -9,7 +9,8 @@
 //   its A0. #FE80 : data (read / write), #FE81 : command (write) and status (read). The solder jumpers JP2 / JP3 move
 //   it to #FE40 / #FE41 (a second card) : setting "Address".
 // - The microSD slot and the USB port : two host folders (settings "SdCard" and "UsbKey"), the CH376 takes the one of
-//   its mode (03H : SD card, 04H-07H : USB host).
+//   its mode (03H : SD card, 04H-07H : USB host). The USB port can hold an image instead (setting "UsbImage"), read by
+//   sectors (DISK_READ / DISK_WRITE) by a driver with its own FAT (SymbOS).
 // - DIP switch S2 : the CH376 is reset with the CPC (RSTI on /RESET), setting "ResetWithCpc".
 // - Version 1.x had a UART (#FEB0-#FEB7) that also gathered the interrupts ; it is not on the 2.0, and how the 2.0
 //   routes INT# of the CH376 is not known (CPCWiki) : INT# is not wired to the CPC, the drivers (UniDOS) poll the
@@ -39,6 +40,11 @@ public:
    void IoWrite(unsigned short address, unsigned char data) override;
    bool IoRead(unsigned short address, unsigned char& data) override;
 
+   // State : the CH376 (the address, the switch and the media are settings)
+   bool HasState() const override { return true; }
+   void SaveState(std::vector<unsigned char>& out) const override { ch376_.SaveState(out); }
+   bool LoadState(const unsigned char* data, size_t size) override { return ch376_.LoadState(data, size); }
+
    Ch376& Chip() { return ch376_; }
    // A15-A1 of the CH376 (#FE80 or #FE40)
    unsigned short Base() const { return base_; }
@@ -47,5 +53,7 @@ private:
    Ch376 ch376_;
    unsigned short base_ = 0xFE80;
    bool reset_with_cpc_ = true;
-   std::string paths_[Ch376::kNbMedia];
+   // Paths of the settings SdCard, UsbKey, UsbImage ; the setting whose medium is in each port (-1 : none)
+   std::string paths_[3];
+   int in_port_[Ch376::kNbMedia] = { -1, -1 };
 };

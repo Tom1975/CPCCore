@@ -480,6 +480,205 @@ TEST(Ch376, DirectoryInformationRenamesProtectsAndDates)
 // ---------------------------------------------------------------------------------------------------------------------
 // The card
 
+namespace
+{
+// The 64-byte blocks of DISK_READ (count sectors from lba) ; the last status
+unsigned char DiskRead(Driver& drive, uint32_t lba, unsigned char count, std::string& data)
+{
+   drive.Cmd(Ch376::CMD_DISK_READ);
+   drive.Data({ static_cast<unsigned char>(lba), static_cast<unsigned char>(lba >> 8), static_cast<unsigned char>(lba >> 16),
+                static_cast<unsigned char>(lba >> 24), count });
+   unsigned char status;
+   while ((status = drive.Wait()) == Ch376::USB_INT_DISK_READ)
+   {
+      const std::vector<unsigned char> block = drive.UsbData();
+      EXPECT_EQ(64u, block.size());
+      data.append(block.begin(), block.end());
+      drive.Cmd(Ch376::CMD_DISK_RD_GO);
+   }
+   return status;
+}
+
+unsigned char DiskWrite(Ch376& chip, Driver& drive, uint32_t lba, const std::string& data)
+{
+   drive.Cmd(Ch376::CMD_DISK_WRITE);
+   drive.Data({ static_cast<unsigned char>(lba), static_cast<unsigned char>(lba >> 8), static_cast<unsigned char>(lba >> 16),
+                static_cast<unsigned char>(lba >> 24), static_cast<unsigned char>(data.size() / 512) });
+   unsigned char status;
+   size_t at = 0;
+   while ((status = drive.Wait()) == Ch376::USB_INT_DISK_WRITE)
+   {
+      drive.Cmd(Ch376::CMD_WR_HOST_DATA);
+      chip.WriteData(64);
+      for (int i = 0; i < 64; i++) chip.WriteData(static_cast<unsigned char>(data[at++]));
+      drive.Cmd(Ch376::CMD_DISK_WR_GO);
+   }
+   return status;
+}
+
+std::string Sectors(int count, char first)
+{
+   std::string data;
+   for (int s = 0; s < count; s++) data += std::string(512, static_cast<char>(first + s));
+   return data;
+}
+}  // namespace
+
+TEST(Ch376, PhysicalSectorsOfAnImageInUsbHostMode)
+{
+   TempFolder folder("sugarbox_ch376_image");
+   folder.Write("key.img", Sectors(64, 'A'));
+   Ch376 chip;
+   Driver drive(chip);
+   chip.SetMedium(Ch376::kUsb, std::unique_ptr<IHostStorage>(new HostImageStorage((folder.Path() / "key.img").u8string())));
+   drive.Cmd(Ch376::CMD_SET_USB_MODE);
+   drive.Data({ 0x06 });
+   EXPECT_EQ(Ch376::CMD_RET_SUCCESS, drive.Read());
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_CONNECT));
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_MOUNT)) << "an image mounts (its FAT is the driver's)";
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_CAPACITY));
+   EXPECT_EQ(std::vector<unsigned char>({ 64, 0, 0, 0 }), drive.UsbData());
+   EXPECT_EQ(Ch376::ERR_DISK_DISCON, drive.Open("FILE.TXT")) << "no file level on an image";
+
+   // DISK_READ : 8 blocks of 64 bytes per sector, an interrupt each, then USB_INT_SUCCESS
+   std::string data;
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, DiskRead(drive, 3, 2, data));
+   EXPECT_EQ(Sectors(2, 'D'), data);
+   data.clear();
+   EXPECT_EQ(Ch376::USB_INT_DISK_ERR, DiskRead(drive, 64, 1, data)) << "past the end of the image";
+   // DISK_WRITE : a block asked for by each USB_INT_DISK_WRITE, given by WR_HOST_DATA
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, DiskWrite(chip, drive, 5, Sectors(2, 'a')));
+   EXPECT_EQ(Sectors(2, 'a'), folder.Content("key.img").substr(5 * 512, 1024));
+   EXPECT_EQ(Sectors(1, 'H'), folder.Content("key.img").substr(7 * 512, 512)) << "the next sector untouched";
+   // RD_GO / WR_GO out of an operation
+   EXPECT_EQ(Ch376::USB_INT_DISK_ERR, drive.Run(Ch376::CMD_DISK_RD_GO));
+   // A protected key
+   chip.GetMedium(Ch376::kUsb)->SetReadOnly(true);
+   EXPECT_EQ(Ch376::USB_INT_DISK_ERR, DiskWrite(chip, drive, 0, Sectors(1, 'z')));
+   EXPECT_EQ('A', folder.Content("key.img")[0]);
+
+   // SD card mode : the sector commands are not supported (DS1 §5.37)
+   chip.SetMedium(Ch376::kSdCard, std::unique_ptr<IHostStorage>(new HostImageStorage((folder.Path() / "key.img").u8string())));
+   drive.Cmd(Ch376::CMD_SET_USB_MODE);
+   drive.Data({ 0x03 });
+   EXPECT_EQ(Ch376::CMD_RET_SUCCESS, drive.Read());
+   data.clear();
+   EXPECT_EQ(Ch376::USB_INT_DISK_ERR, DiskRead(drive, 0, 1, data));
+}
+
+TEST(Ch376, FileSectorsOnAFolderInUsbHostMode)
+{
+   TempFolder folder("sugarbox_ch376_secfile");
+   folder.Write("DATA.BIN", Sectors(2, 'p') + std::string(476, 'r'));   // 1500 bytes
+   Ch376 chip;
+   Driver drive(chip);
+   chip.SetMedium(Ch376::kUsb, folder.Storage());
+   drive.Cmd(Ch376::CMD_SET_USB_MODE);
+   drive.Data({ 0x06 });
+   EXPECT_EQ(Ch376::CMD_RET_SUCCESS, drive.Read());
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_MOUNT));
+   ASSERT_EQ(Ch376::USB_INT_SUCCESS, drive.Open("/DATA.BIN"));
+
+   // SEC_READ : sectors allowed (3 : up to the end) and their LBA ; DISK_READ reads them
+   drive.Cmd(Ch376::CMD_SEC_READ);
+   drive.Data({ 5 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   std::vector<unsigned char> info = drive.UsbData();
+   ASSERT_EQ(8u, info.size());
+   EXPECT_EQ(3, info[0]);
+   const uint32_t lba = info[4] | (info[5] << 8) | (info[6] << 16) | (static_cast<uint32_t>(info[7]) << 24);
+   std::string data;
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, DiskRead(drive, lba, 3, data));
+   EXPECT_EQ(Sectors(2, 'p') + std::string(476, 'r') + std::string(36, '\0'), data);
+   drive.Cmd(Ch376::CMD_SEC_READ);
+   drive.Data({ 1 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   EXPECT_EQ(0, drive.UsbData()[0]) << "at the end of the file";
+   // SEC_LOCATE : the LBA of a sector of the file
+   drive.Cmd(Ch376::CMD_SEC_LOCATE);
+   drive.Data({ 1, 0, 0, 0 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   info = drive.UsbData();
+   EXPECT_EQ(lba + 1, info[0] | (info[1] << 8) | (info[2] << 16) | (static_cast<uint32_t>(info[3]) << 24));
+   data.clear();
+   EXPECT_EQ(Ch376::USB_INT_DISK_ERR, DiskRead(drive, lba + 0x800, 1, data)) << "a sector of no open file";
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Close(false));
+
+   // SEC_WRITE on a new file : 2 sectors, written by DISK_WRITE, the length refreshed by SEC_WRITE 0
+   drive.Name("/NEW.BIN");
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_FILE_CREATE));
+   drive.Cmd(Ch376::CMD_SEC_WRITE);
+   drive.Data({ 2 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   info = drive.UsbData();
+   EXPECT_EQ(2, info[0]);
+   const uint32_t new_lba = info[4] | (info[5] << 8) | (info[6] << 16) | (static_cast<uint32_t>(info[7]) << 24);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, DiskWrite(chip, drive, new_lba, Sectors(2, 'w')));
+   drive.Cmd(Ch376::CMD_SEC_WRITE);
+   drive.Data({ 0 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Close(false));
+   EXPECT_EQ(Sectors(2, 'w'), folder.Content("NEW.BIN"));
+
+   // SD card mode : not supported
+   SdChip sd(folder);
+   ASSERT_EQ(Ch376::USB_INT_SUCCESS, sd.drive.Open("/DATA.BIN"));
+   sd.drive.Cmd(Ch376::CMD_SEC_READ);
+   sd.drive.Data({ 1 });
+   EXPECT_EQ(Ch376::USB_INT_DISK_ERR, sd.drive.Wait());
+}
+
+TEST(Albireo, UsbPortTakesAFolderOrAnImage)
+{
+   TempFolder folder("sugarbox_albireo_usbimage");
+   folder.Write("key.img", Sectors(4, 'k'));
+   Albireo card;
+   card.PowerOn();
+   const std::string image = (folder.Path() / "key.img").u8string();
+   EXPECT_FALSE(card.SetStorageSetting("UsbImage", image, folder.Storage())) << "a folder is not an image";
+   EXPECT_FALSE(card.SetStorageSetting("UsbKey", image, std::unique_ptr<IHostStorage>(new HostImageStorage(image))));
+   ASSERT_TRUE(card.SetStorageSetting("UsbKey", folder.Path().u8string(), folder.Storage()));
+   ASSERT_TRUE(card.SetStorageSetting("UsbImage", image, std::unique_ptr<IHostStorage>(new HostImageStorage(image))));
+   EXPECT_TRUE(card.Chip().GetMedium(Ch376::kUsb)->HasSectors()) << "the last one set is in the port";
+   EXPECT_FALSE(card.SettingNote("UsbKey").empty());
+   EXPECT_EQ("", card.SettingNote("UsbImage"));
+   // Removing the folder setting leaves the image in the port
+   ASSERT_TRUE(card.SetStorageSetting("UsbKey", "", nullptr));
+   ASSERT_NE(nullptr, card.Chip().GetMedium(Ch376::kUsb));
+   ASSERT_TRUE(card.SetStorageSetting("UsbImage", "", nullptr));
+   EXPECT_EQ(nullptr, card.Chip().GetMedium(Ch376::kUsb));
+}
+
+TEST(Albireo, SavedStateOpensTheFileAgain)
+{
+   TempFolder folder("sugarbox_albireo_state");
+   folder.Write("HELLO.TXT", "0123456789");
+   std::vector<unsigned char> state;
+   {
+      Albireo card;
+      card.PowerOn();
+      ASSERT_TRUE(card.SetStorageSetting("SdCard", folder.Path().u8string(), folder.Storage()));
+      Driver drive(card.Chip());
+      drive.Cmd(Ch376::CMD_SET_USB_MODE);
+      drive.Data({ 0x03 });
+      drive.Read();
+      EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_MOUNT));
+      ASSERT_EQ(Ch376::USB_INT_SUCCESS, drive.Open("/HELLO.TXT"));
+      EXPECT_EQ("0123", drive.ReadFile(4));
+      ASSERT_TRUE(card.HasState());
+      card.SaveState(state);
+   }
+   Albireo card;
+   card.PowerOn();
+   ASSERT_TRUE(card.SetStorageSetting("SdCard", folder.Path().u8string(), folder.Storage()));
+   ASSERT_TRUE(card.LoadState(state.data(), state.size()));
+   EXPECT_EQ(3, card.Chip().Mode());
+   Driver drive(card.Chip());
+   EXPECT_EQ("456", drive.ReadFile(3)) << "the file open again, at its position";
+   EXPECT_FALSE(card.LoadState(state.data(), state.size() / 2)) << "a cut state is refused";
+   EXPECT_EQ("789", drive.ReadFile(3)) << "and the card keeps its state";
+}
+
 TEST(Albireo, PortsJumpersAndReset)
 {
    Albireo card;

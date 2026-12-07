@@ -22,6 +22,12 @@
 // A command that "generates an interrupt" (DS1 §5) runs for a while : busy is high, then the firmware stores its
 // interrupt status and pulls INT# low. GET_STATUS (DS1 §5.10) reads the status and releases INT#.
 //
+// Sectors (DS1 §5.33-5.40, "does not support SD card" : USB host modes only) : DISK_READ / DISK_WRITE move 512-byte
+// physical sectors in 64-byte blocks, one interrupt per block (USB_INT_DISK_READ / USB_INT_DISK_WRITE), DISK_RD_GO /
+// DISK_WR_GO for the next one, USB_INT_SUCCESS at the end. On an image medium (IHostStorage sectors : a key image for
+// SymbOS and its own FAT driver) the LBA is the sector of the image ; on a folder there is no FAT behind, the sectors
+// are those of the open file, at the LBA that SEC_LOCATE / SEC_READ / SEC_WRITE (and BYTE_LOCATE) give for it.
+//
 // File system : the FAT seen by the CPC is made from the host folder. Each entry gets an 8.3 short name : its own
 // name in upper case when it is a valid one, else a "NAME~N.EXT" alias as a FAT driver makes it (docs/PERIPHERALS.md
 // in SugarboxV2, "Albireo"). A subdirectory starts with its "." and ".." entries, as on a FAT disk.
@@ -70,6 +76,13 @@ public:
       CMD_DISK_CAPACITY = 0x3E,
       CMD_DISK_QUERY = 0x3F,
       CMD_DIR_CREATE = 0x40,
+      CMD_SEC_LOCATE = 0x4A,
+      CMD_SEC_READ = 0x4B,
+      CMD_SEC_WRITE = 0x4C,
+      CMD_DISK_READ = 0x54,
+      CMD_DISK_RD_GO = 0x55,
+      CMD_DISK_WRITE = 0x56,
+      CMD_DISK_WR_GO = 0x57,
    };
 
    // Direct answers (DS1 §5) and interrupt statuses (DS1 §5.10)
@@ -128,6 +141,10 @@ public:
    // One microsecond of the firmware
    void Tick1us();
 
+   // Saved state (the media are settings : a file open is opened again by its path)
+   void SaveState(std::vector<unsigned char>& out) const;
+   bool LoadState(const unsigned char* data, size_t size);
+
    // For tests and the debugger
    unsigned char Mode() const { return mode_; }
    unsigned char InterruptStatus() const { return int_status_; }
@@ -164,6 +181,7 @@ private:
 
    IHostStorage* Active() const;
    bool HasFiles() const;
+   bool UsbMode() const { return mode_ >= 4 && mode_ <= 7; }
    void CloseFile(bool update_length);
    void ResetFileSystem();
 
@@ -191,6 +209,16 @@ private:
    unsigned char ByteWriteStep();
    void ByteWriteData();
    uint32_t Lba(uint64_t position) const;
+
+   // Sectors
+   unsigned char SecLocate(uint32_t offset);
+   unsigned char SecRead(unsigned int count);
+   unsigned char SecWrite(unsigned int count);
+   unsigned char DiskStart(bool write);
+   unsigned char DiskReadStep();
+   unsigned char DiskWriteStep();
+   bool ReadPhysical(uint32_t lba, unsigned char* data);
+   bool WritePhysical(uint32_t lba, const unsigned char* data);
 
    std::unique_ptr<IHostStorage> media_[kNbMedia];
 
@@ -238,4 +266,13 @@ private:
    uint32_t remaining_ = 0;
    size_t write_chunk_ = 0;
    uint64_t write_position_ = 0;
+
+   // Physical sector read / write in progress
+   static constexpr unsigned int kBlockSize = 64;
+   bool disk_active_ = false;
+   bool disk_write_ = false;
+   uint32_t disk_lba_ = 0;
+   unsigned int disk_count_ = 0;     // sectors left, the current one included
+   unsigned int disk_block_ = 0;     // 64-byte block of the current sector
+   unsigned char sector_[IHostStorage::kSectorSize] = {};
 };
