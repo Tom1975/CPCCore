@@ -2,11 +2,17 @@
 
 #include "FatImageStorage.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
 
 // FatImageStorage : the files of the FAT of a raw image (FAT12 / FAT16 / FAT32, Microsoft FATGEN 1.03), read and
 // written as the firmware of the CH376 or of the M4 Board does on a real medium.
@@ -285,3 +291,136 @@ TEST(FatImageStorage, ImageWithoutFatAndSectorWritesOfTheCpc)
    EXPECT_TRUE(storage.HasFiles());
    EXPECT_EQ("from the cpc", ReadFile(storage, "A.TXT"));
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Cross check with dosfstools and mtools (skipped without them) : images made by mkfs.fat and filled by mtools read
+// here, then written here and checked by fsck.fat and read back by mtools
+
+#ifndef _WIN32
+namespace
+{
+bool HasTools()
+{
+   return std::system("command -v mkfs.fat >/dev/null 2>&1 && command -v fsck.fat >/dev/null 2>&1 && "
+                      "command -v mcopy >/dev/null 2>&1") == 0;
+}
+
+// Output and status of a shell command
+int Shell(const std::string& command, std::string& output)
+{
+   output.clear();
+   FILE* pipe = popen(("MTOOLS_SKIP_CHECK=1 " + command + " 2>&1").c_str(), "r");
+   if (pipe == nullptr) return -1;
+   char buffer[512];
+   size_t n;
+   while ((n = fread(buffer, 1, sizeof buffer, pipe)) > 0) output.append(buffer, n);
+   const int status = pclose(pipe);
+   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+std::string HostFile(const std::string& name, const std::string& content)
+{
+   const std::string path = (fs::temp_directory_path() / name).u8string();
+   std::ofstream(path, std::ios::binary) << content;
+   return path;
+}
+}  // namespace
+
+class FatCrossCheck : public ::testing::TestWithParam<int>
+{
+};
+
+TEST_P(FatCrossCheck, WithMkfsFsckAndMtools)
+{
+   if (!HasTools()) GTEST_SKIP() << "dosfstools / mtools not installed";
+   const int type = GetParam();
+   TempImage image(("sugarbox_cross" + std::to_string(type) + ".img").c_str());
+   const std::string size_kb = type == 12 ? "2048" : type == 16 ? "32768" : "40960";
+   std::string out;
+   ASSERT_EQ(0, Shell("mkfs.fat -C -F " + std::to_string(type) + " -s 1 '" + image.Path() + "' " + size_kb, out)) << out;
+   const std::string img = "-i '" + image.Path() + "'";
+
+   // Filled by mtools : a long name, a subdirectory, a fragmented file (a hole left by a removed one)
+   const std::string a = HostFile("sugarbox_a.bin", Pattern(3000, 1)), b = HostFile("sugarbox_b.bin", Pattern(2000, 2));
+   const std::string c = HostFile("sugarbox_c.bin", Pattern(9000, 3)), t = HostFile("sugarbox_t.txt", "mtools text");
+   ASSERT_EQ(0, Shell("mcopy " + img + " '" + a + "' ::A.BIN && mcopy " + img + " '" + b + "' ::B.BIN && mdel " + img
+                         + " ::A.BIN && mcopy " + img + " '" + c + "' ::FRAG.BIN && mmd " + img + " ::Sub && mcopy " + img
+                         + " '" + t + "' '::Sub/A long text name.txt'",
+                      out)) << out;
+   {
+      FatImageStorage storage(image.Path());
+      ASSERT_EQ(type, storage.FatType());
+      EXPECT_EQ(Pattern(2000, 2), ReadFile(storage, "B.BIN"));
+      EXPECT_EQ(Pattern(9000, 3), ReadFile(storage, "FRAG.BIN")) << "a chain with a break";
+      EXPECT_EQ("mtools text", ReadFile(storage, "SUB/a long text name.txt"));
+      std::vector<IHostStorage::Entry> entries;
+      ASSERT_TRUE(storage.List("Sub", entries));
+      ASSERT_EQ(1u, entries.size());
+      EXPECT_EQ("A long text name.txt", entries[0].name);
+      EXPECT_EQ("ALONGT~1TXT", entries[0].short_name) << "the short name mtools gave";
+      // FRAG.BIN : on FAT12 / FAT16 the 6 sectors of the hole of A.BIN, then a break (on FAT32 mtools starts from the
+      // free cluster hint of FSInfo : one run)
+      const IHostStorage::Handle h = storage.Open("FRAG.BIN", IHostStorage::OpenMode::Read);
+      uint64_t lba = 0;
+      unsigned int contiguous = 0;
+      ASSERT_TRUE(storage.FileExtent(h, 0, lba, contiguous));
+      EXPECT_EQ(type == 32 ? 18u : 6u, contiguous);
+      storage.Close(h);
+
+      // Written here
+      ASSERT_TRUE(WriteFile(storage, "Written by Sugarbox.txt", Pattern(5000, 4)));
+      ASSERT_TRUE(storage.MakeDirectory("NEWDIR"));
+      for (int i = 0; i < 20; i++) ASSERT_TRUE(WriteFile(storage, "NEWDIR/File number " + std::to_string(i) + ".dat", std::string(100 * i, 'q')));
+      ASSERT_TRUE(storage.Rename("B.BIN", "NEWDIR/Moved.bin"));
+      ASSERT_TRUE(storage.Remove("FRAG.BIN"));
+      ASSERT_TRUE(WriteFile(storage, "AFTER.BIN", Pattern(20000, 5))) << "into the clusters freed";
+      IHostStorage::Handle w = storage.Open("AFTER.BIN", IHostStorage::OpenMode::ReadWrite);
+      ASSERT_TRUE(storage.Resize(w, 1234));
+      storage.Close(w);
+   }
+   // fsck.fat : no error, nothing to change (-n : read only)
+   EXPECT_EQ(0, Shell("fsck.fat -n -v '" + image.Path() + "'", out)) << out;
+   EXPECT_EQ(std::string::npos, out.find("differ")) << out;
+   // mtools reads it back
+   ASSERT_EQ(0, Shell("mtype " + img + " '::Written by Sugarbox.txt'", out)) << out;
+   EXPECT_EQ(Pattern(5000, 4), out);
+   ASSERT_EQ(0, Shell("mtype " + img + " '::NEWDIR/File number 19.dat'", out)) << out;
+   EXPECT_EQ(std::string(1900, 'q'), out);
+   ASSERT_EQ(0, Shell("mtype " + img + " ::NEWDIR/moved.bin", out)) << out;
+   EXPECT_EQ(Pattern(2000, 2), out);
+   ASSERT_EQ(0, Shell("mtype " + img + " ::AFTER.BIN", out)) << out;
+   EXPECT_EQ(Pattern(1234, 5), out);
+   EXPECT_NE(0, Shell("mtype " + img + " ::FRAG.BIN", out)) << "removed";
+}
+
+TEST_P(FatCrossCheck, ImagesMadeHereAreValid)
+{
+   if (!HasTools()) GTEST_SKIP() << "dosfstools / mtools not installed";
+   const int type = GetParam();
+   // A superfloppy for fsck.fat (a whole volume) ; the same with a partition read by mtools at its offset
+   TempImage image(("sugarbox_made" + std::to_string(type) + ".img").c_str());
+   TempImage parted(("sugarbox_made_p" + std::to_string(type) + ".img").c_str());
+   const uint64_t size = type == 12 ? 2ull << 20 : type == 16 ? 32ull << 20 : 40ull << 20;
+   ASSERT_TRUE(FatImageStorage::Create(image.Path(), size, false, type));
+   ASSERT_TRUE(FatImageStorage::Create(parted.Path(), size, true, type));
+   for (const TempImage* which : { &image, &parted })
+   {
+      FatImageStorage storage(which->Path());
+      ASSERT_TRUE(WriteFile(storage, "README.TXT", "made here"));
+      ASSERT_TRUE(storage.MakeDirectory("Long directory name"));
+      ASSERT_TRUE(WriteFile(storage, "Long directory name/x.bin", Pattern(4000, 6)));
+   }
+   std::string out;
+   EXPECT_EQ(0, Shell("fsck.fat -n -v '" + image.Path() + "'", out)) << out;
+   EXPECT_NE(std::string::npos, out.find(std::to_string(type) + " bit entries")) << out;
+   for (const std::string img : { "-i '" + image.Path() + "'", "-i '" + parted.Path() + "@@1M'" })
+   {
+      ASSERT_EQ(0, Shell("mtype " + img + " ::README.TXT", out)) << out;
+      EXPECT_EQ("made here", out);
+      ASSERT_EQ(0, Shell("mtype " + img + " '::Long directory name/x.bin'", out)) << out;
+      EXPECT_EQ(Pattern(4000, 6), out);
+   }
+}
+
+INSTANTIATE_TEST_SUITE_P(Types, FatCrossCheck, ::testing::Values(12, 16, 32));
+#endif
