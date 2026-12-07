@@ -5,7 +5,9 @@
 #include <string>
 #include <vector>
 
-class IHostStorage;
+// Complete type : the default SetStorageSetting below destroys the unique_ptr it receives (MSVC instantiates its
+// destructor in the inline body)
+#include "HostStorage.h"
 
 // What every device of a connector says about itself (docs/PERIPHERALS.md in SugarboxV2, "Device description") :
 // its identifier and name, a one line description, a category, the machines it can be used with, and the settings it
