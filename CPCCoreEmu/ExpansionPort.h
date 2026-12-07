@@ -2,6 +2,8 @@
 
 #include "IExpansionDevice.h"
 
+#include <functional>
+
 class IClockable;
 class Memory;
 class CRTC;
@@ -36,6 +38,8 @@ public:
 
    // /NMI of the Z80A
    void ConnectNmi(IClockable* nmi_line) { nmi_line_ = nmi_line; }
+   // /RESET of the CPC (pin 40) : a card that pulls it low resets the CPC, as its reset button does
+   void ConnectReset(std::function<void()> reset_line) { reset_line_ = std::move(reset_line); }
    // Memory map, which ROMDIS / RAMDIS act on
    void ConnectMemory(Memory* memory) { memory_ = memory; }
    // LPEN (pin 47) goes to the LPSTB input of the CRTC
@@ -101,6 +105,11 @@ public:
    void SetInt(const IExpansionDevice* device, bool active);
    bool IntActive() const { return nb_int_ != 0; }
    void PulseNmi();
+   // /RESET pulled low by a card (the M4 Board after |M4ROMOFF) : the reset of the CPC, which every card sees too
+   void PulseReset()
+   {
+      if (reset_line_) reset_line_();
+   }
    // LPEN : a pulse, the CRTC takes its rising edge
    void PulseLpen();
    // /WAIT (READY), held by a card until it releases it
@@ -154,6 +163,7 @@ private:
    IoEntry io_table_[256];
 
    IClockable* nmi_line_;
+   std::function<void()> reset_line_;
    Memory* memory_;
    CRTC* crtc_ = nullptr;
    SoundMixer* mixer_ = nullptr;

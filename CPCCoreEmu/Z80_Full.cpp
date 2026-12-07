@@ -88,6 +88,9 @@ void Z80::Reset()
 
    rw_opcode_ = false;
 
+   // /RESET clears the instruction decoder too : a prefix (CB, ED, DD, FD) being decoded is dropped, the next fetch
+   // is decoded from the main table (an OUT (C),r that resets the CPC through the expansion connector)
+   current_function_ = &fetch_func;
    machine_cycle_ = M_FETCH;
    pc_ = 0x0000;
    sp_ = 0xFFFF;

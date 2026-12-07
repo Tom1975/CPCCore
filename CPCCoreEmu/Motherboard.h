@@ -342,6 +342,10 @@ protected:
    unsigned int component_elapsed_time_[32];
    // A run loop is running : its deadlines are in local copies
    bool running_ = false;
+   // /RESET pulled by a card of the expansion connector : the reset, applied by the run loop after the Z80 cycle (the
+   // card pulls it during an OUT, in the middle of the instruction)
+   bool expansion_reset_pending_ = false;
+   void ApplyExpansionReset();
    // ForceTick asked for the tape during a run loop, applied by the loop after the Z80 cycle
    bool tape_force_pending_ = false;
    int tape_force_ticks_ = 0;
@@ -411,6 +415,8 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
          z80_.counter_++;
          elapsed_time_z80 += (z80_.*(z80_.tick_functions_)[z80_.machine_cycle_ | z80_.t_])();
       }
+      if (expansion_reset_pending_)
+         ApplyExpansionReset();
       if (tape_force_pending_)
       {
          if constexpr (tape_present)
