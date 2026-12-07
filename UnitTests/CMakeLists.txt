@@ -83,6 +83,7 @@ add_executable( unitTests
                      TestPeripheralsConfig.cpp
                      TestDeviceDefinitions.cpp
                      TestHostStorage.cpp
+                     TestFatImageStorage.cpp
                      TestAlbireo.cpp
                      TestM4Board.cpp
                      TestReset.cpp

@@ -28,6 +28,7 @@ public:
       uint64_t size = 0;
       bool read_only = false;
       int64_t modified = 0;      // seconds since 1970-01-01 UTC
+      std::string short_name;    // a medium with a FAT : its 8.3 name, 11 characters ("README  TXT") ; "" otherwise
    };
 
    enum class OpenMode
@@ -73,6 +74,12 @@ public:
    virtual bool SetFileReadOnly(const std::string& /*path*/, bool /*read_only*/) { return false; }
    virtual uint64_t FreeSpace() { return 0; }
    virtual uint64_t TotalSpace() { return 0; }
+   // A medium with both levels : the sector of the medium that holds the sector 'sector' of an open file, and the
+   // number of sectors of the file that follow it there (contiguous, itself included). False on a folder.
+   virtual bool FileExtent(Handle /*handle*/, uint64_t /*sector*/, uint64_t& /*lba*/, unsigned int& /*contiguous*/)
+   {
+      return false;
+   }
 
    // Sectors
    virtual bool HasSectors() const { return false; }

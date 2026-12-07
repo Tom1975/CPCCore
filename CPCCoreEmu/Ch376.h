@@ -28,7 +28,8 @@
 // SymbOS and its own FAT driver) the LBA is the sector of the image ; on a folder there is no FAT behind, the sectors
 // are those of the open file, at the LBA that SEC_LOCATE / SEC_READ / SEC_WRITE (and BYTE_LOCATE) give for it.
 //
-// File system : the FAT seen by the CPC is made from the host folder. Each entry gets an 8.3 short name : its own
+// File system : on an image (FatImageStorage) the FAT of the image, its short names and its sectors. On a folder the
+// FAT seen by the CPC is made from the host folder. Each entry gets an 8.3 short name : its own
 // name in upper case when it is a valid one, else a "NAME~N.EXT" alias as a FAT driver makes it (docs/PERIPHERALS.md
 // in SugarboxV2, "Albireo"). A subdirectory starts with its "." and ".." entries, as on a FAT disk.
 class Ch376
@@ -209,6 +210,9 @@ private:
    unsigned char ByteWriteStep();
    void ByteWriteData();
    uint32_t Lba(uint64_t position) const;
+   // The open file is on an image with its FAT (FatImageStorage) : its sectors are those of the medium
+   bool OnImage() const;
+   unsigned int Contiguous(uint64_t position) const;
 
    // Sectors
    unsigned char SecLocate(uint32_t offset);

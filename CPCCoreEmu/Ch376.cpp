@@ -23,7 +23,8 @@
 // - the sector commands in the SD card mode (not supported, DS1 §5.33-5.40) : USB_INT_DISK_ERR ; bytes 1-3 of the
 //   SEC_READ / SEC_WRITE result : 0 ; SEC_WRITE does not give more sectors than the free space and the 2048 sectors of
 //   the LBA range of a file on a folder ; a physical sector of a folder out of the open file : USB_INT_DISK_ERR ; an
-//   image medium mounts (its FAT is not read : the file commands answer ERR_DISK_DISCON on it).
+//   image medium without a FAT mounts (the file commands answer ERR_DISK_DISCON on it) ; SEC_WRITE on an image
+//   allocates the clusters of the sectors asked (the file length is set by SEC_WRITE 0, DS1 §5.35).
 namespace
 {
    constexpr unsigned char kIcVersion = 0x43;
@@ -580,7 +581,8 @@ bool Ch376::ListDirectory(const std::vector<std::string>& dirs, std::vector<DirE
    for (const IHostStorage::Entry& info : host)
    {
       DirEntry entry;
-      entry.short_name = ShortName(info.name, taken);
+      // A medium with a FAT gives the short name it holds ; a folder gets one made as a FAT driver does
+      entry.short_name = info.short_name.size() == 11 ? info.short_name : ShortName(info.name, taken);
       entry.host_name = info.name;
       entry.info = info;
       taken.push_back(entry.short_name);
@@ -981,8 +983,31 @@ unsigned char Ch376::DirInfoSave()
 
 uint32_t Ch376::Lba(uint64_t position) const
 {
-   // A sector number of its own for each entry (there is no FAT behind) : 2048 sectors per entry from sector 4096
+   // An image with its FAT : the sector of the medium that holds the position
+   IHostStorage* storage = Active();
+   uint64_t lba = 0;
+   unsigned int contiguous = 0;
+   if (OnImage() && storage->FileExtent(handle_, position / IHostStorage::kSectorSize, lba, contiguous))
+      return static_cast<uint32_t>(lba);
+   // A folder : a sector number of its own for each entry (there is no FAT behind) : 2048 sectors per entry from
+   // sector 4096
    return static_cast<uint32_t>(0x1000 + open_index_ * 0x800 + position / IHostStorage::kSectorSize);
+}
+
+bool Ch376::OnImage() const
+{
+   IHostStorage* storage = Active();
+   return storage != nullptr && storage->HasSectors() && storage->HasFiles() && open_ == Open::File;
+}
+
+unsigned int Ch376::Contiguous(uint64_t position) const
+{
+   // Sectors of the file that follow 'position' without a break on the medium (a folder : no limit)
+   uint64_t lba = 0;
+   unsigned int contiguous = 0;
+   if (OnImage() && Active()->FileExtent(handle_, position / IHostStorage::kSectorSize, lba, contiguous))
+      return contiguous;
+   return OnImage() ? 0 : 0xFFFF;
 }
 
 unsigned char Ch376::ByteLocate(uint32_t offset)
@@ -1068,8 +1093,9 @@ unsigned char Ch376::SecRead(unsigned int count)
    if (open_ != Open::File) return ERR_FILE_CLOSE;
    // Sectors allowed : up to the end of the file (0 : the pointer is at its end) ; the pointer moves past them
    const uint64_t left = pointer_ < file_size_ ? file_size_ - pointer_ : 0;
-   const unsigned int allowed = static_cast<unsigned int>(
-      std::min<uint64_t>(count, (left + IHostStorage::kSectorSize - 1) / IHostStorage::kSectorSize));
+   // On an image, the sectors that follow on the medium (DS1 §5.36 : the count read continuously from the LBA)
+   const unsigned int allowed = static_cast<unsigned int>(std::min<uint64_t>(
+      { count, (left + IHostStorage::kSectorSize - 1) / IHostStorage::kSectorSize, Contiguous(pointer_) }));
    memset(buffer_, 0, 8);
    buffer_[0] = static_cast<unsigned char>(allowed);
    PutLe32(buffer_ + 4, Lba(pointer_));
@@ -1094,11 +1120,24 @@ unsigned char Ch376::SecWrite(unsigned int count)
       return USB_INT_SUCCESS;
    }
    if (storage->IsReadOnly() || !writable_) return USB_INT_DISK_ERR;
-   // Sectors allowed : the free space, and the LBA range of the file (2048 sectors, Lba)
+   // Sectors allowed : the free space, and the LBA range of the file (a folder : 2048 sectors, Lba). On an image the
+   // clusters are allocated now and the sectors that follow on the medium are given.
    const uint64_t first = pointer_ / IHostStorage::kSectorSize;
-   const uint64_t room = first < 0x800 ? 0x800 - first : 0;
-   const unsigned int allowed = static_cast<unsigned int>(
-      std::min<uint64_t>({ count, storage->FreeSpace() / IHostStorage::kSectorSize, room }));
+   unsigned int allowed = 0;
+   if (OnImage())
+   {
+      const uint64_t end = (first + count) * IHostStorage::kSectorSize;
+      if (storage->Size(handle_) < end) storage->Resize(handle_, end);
+      allowed = static_cast<unsigned int>(std::min<uint64_t>(count, Contiguous(pointer_)));
+      const uint64_t held = storage->Size(handle_);
+      const uint64_t have = held > pointer_ ? (held - pointer_) / IHostStorage::kSectorSize : 0;
+      allowed = static_cast<unsigned int>(std::min<uint64_t>(allowed, have));
+   }
+   else
+   {
+      const uint64_t room = first < 0x800 ? 0x800 - first : 0;
+      allowed = static_cast<unsigned int>(std::min<uint64_t>({ count, storage->FreeSpace() / IHostStorage::kSectorSize, room }));
+   }
    buffer_[0] = static_cast<unsigned char>(allowed);
    PutLe32(buffer_ + 4, Lba(pointer_));
    pointer_ = (first + allowed) * IHostStorage::kSectorSize;

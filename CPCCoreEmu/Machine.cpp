@@ -11,6 +11,7 @@
 #include "MediaManager.h"
 #include "DeviceDefinition.h"
 #include "HostStorage.h"
+#include "FatImageStorage.h"
 #include "CRC.h"
 #include <stdio.h>
 
@@ -1370,7 +1371,8 @@ bool EmulatorEngine::SetDeviceSetting(const std::string& id, const std::string& 
             }
             else
             {
-               std::unique_ptr<HostImageStorage> image(new HostImageStorage(resolved.u8string()));
+               // Its FAT read when it has one (FatImageStorage : files and sectors)
+               std::unique_ptr<HostImageStorage> image(new FatImageStorage(resolved.u8string()));
                if (image->IsValid()) storage = std::move(image);
             }
          }

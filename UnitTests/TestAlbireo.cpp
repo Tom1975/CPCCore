@@ -3,6 +3,7 @@
 #include "TestUtils.h"
 #include "Albireo.h"
 #include "Ch376.h"
+#include "FatImageStorage.h"
 #include "CslScript.h"
 #include "Motherboard.h"
 #include "RomBoard.h"
@@ -628,6 +629,102 @@ TEST(Ch376, FileSectorsOnAFolderInUsbHostMode)
    EXPECT_EQ(Ch376::USB_INT_DISK_ERR, sd.drive.Wait());
 }
 
+namespace
+{
+std::string ReadImageFile(const fs::path& image, const std::string& name)
+{
+   FatImageStorage storage(image.u8string());
+   const IHostStorage::Handle handle = storage.Open(name, IHostStorage::OpenMode::Read);
+   if (handle == IHostStorage::kNoHandle) return "<none>";
+   std::string content(static_cast<size_t>(storage.Size(handle)), '\0');
+   storage.Read(handle, reinterpret_cast<unsigned char*>(&content[0]), static_cast<int>(content.size()));
+   storage.Close(handle);
+   return content;
+}
+
+void WriteImageFile(const fs::path& image, const std::string& name, const std::string& content)
+{
+   FatImageStorage storage(image.u8string());
+   const IHostStorage::Handle handle = storage.Open(name, IHostStorage::OpenMode::Create);
+   ASSERT_NE(IHostStorage::kNoHandle, handle);
+   storage.Write(handle, reinterpret_cast<const unsigned char*>(content.data()), static_cast<int>(content.size()));
+   storage.Close(handle);
+}
+
+uint32_t Lba(const std::vector<unsigned char>& info, size_t at)
+{
+   return info[at] | (info[at + 1] << 8) | (info[at + 2] << 16) | (static_cast<uint32_t>(info[at + 3]) << 24);
+}
+}  // namespace
+
+TEST(Ch376, FileCommandsAndSectorsOnAFatImage)
+{
+   // A USB key image with its FAT (FAT16 on a partition) : the file commands read and write the FAT of the image,
+   // the sector commands give the sectors of the image
+   TempFolder folder("sugarbox_ch376_fat");
+   const fs::path image = folder.Path() / "key.img";
+   ASSERT_TRUE(FatImageStorage::Create(image.u8string(), 32u << 20, true, 16));
+   const std::string data = Sectors(2, 'p') + std::string(476, 'r');   // 1500 bytes
+   WriteImageFile(image, "DATA.BIN", data);
+   WriteImageFile(image, "Long name.txt", "long");
+   Ch376 chip;
+   Driver drive(chip);
+   chip.SetMedium(Ch376::kUsb, std::unique_ptr<IHostStorage>(new FatImageStorage(image.u8string())));
+   drive.Cmd(Ch376::CMD_SET_USB_MODE);
+   drive.Data({ 0x06 });
+   EXPECT_EQ(Ch376::CMD_RET_SUCCESS, drive.Read());
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_CONNECT));
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_MOUNT));
+
+   // Files : read, by the short name of the image
+   ASSERT_EQ(Ch376::USB_INT_SUCCESS, drive.Open("/DATA.BIN"));
+   EXPECT_EQ(data, drive.ReadFile(2000));
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Close(false));
+   ASSERT_EQ(Ch376::USB_INT_SUCCESS, drive.Open("/LONGNA~1.TXT"));
+   EXPECT_EQ("long", drive.ReadFile(100));
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Close(false));
+
+   // SEC_READ : the LBA of the image, DISK_READ reads the file there
+   ASSERT_EQ(Ch376::USB_INT_SUCCESS, drive.Open("/DATA.BIN"));
+   drive.Cmd(Ch376::CMD_SEC_READ);
+   drive.Data({ 5 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   std::vector<unsigned char> info = drive.UsbData();
+   ASSERT_EQ(8u, info.size());
+   EXPECT_EQ(3, info[0]);
+   const uint32_t lba = Lba(info, 4);
+   EXPECT_GT(lba, 2048u) << "in the partition";
+   std::string sectors;
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, DiskRead(drive, lba, 3, sectors));
+   EXPECT_EQ(data, sectors.substr(0, data.size()));
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Close(false));
+
+   // BYTE_WRITE : a new file in the FAT of the image
+   drive.Name("/NEW.TXT");
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_FILE_CREATE));
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.WriteFile("written by the CPC"));
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Close(true));
+
+   // SEC_WRITE : clusters allocated, written by DISK_WRITE at their LBA, the length set by SEC_WRITE 0
+   drive.Name("/SECT.BIN");
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_FILE_CREATE));
+   drive.Cmd(Ch376::CMD_SEC_WRITE);
+   drive.Data({ 2 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   info = drive.UsbData();
+   EXPECT_EQ(2, info[0]);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, DiskWrite(chip, drive, Lba(info, 4), Sectors(2, 'w')));
+   drive.Cmd(Ch376::CMD_SEC_WRITE);
+   drive.Data({ 0 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Close(true));
+   chip.SetMedium(Ch376::kUsb, nullptr);
+
+   EXPECT_EQ("written by the CPC", ReadImageFile(image, "NEW.TXT"));
+   EXPECT_EQ(Sectors(2, 'w'), ReadImageFile(image, "SECT.BIN"));
+   EXPECT_EQ(data, ReadImageFile(image, "DATA.BIN"));
+}
+
 TEST(Albireo, UsbPortTakesAFolderOrAnImage)
 {
    TempFolder folder("sugarbox_albireo_usbimage");
@@ -641,7 +738,9 @@ TEST(Albireo, UsbPortTakesAFolderOrAnImage)
    ASSERT_TRUE(card.SetStorageSetting("UsbImage", image, std::unique_ptr<IHostStorage>(new HostImageStorage(image))));
    EXPECT_TRUE(card.Chip().GetMedium(Ch376::kUsb)->HasSectors()) << "the last one set is in the port";
    EXPECT_FALSE(card.SettingNote("UsbKey").empty());
-   EXPECT_EQ("", card.SettingNote("UsbImage"));
+   EXPECT_EQ("no FAT : sectors only", card.SettingNote("UsbImage"));
+   EXPECT_FALSE(card.SetStorageSetting("SdImage", image, std::unique_ptr<IHostStorage>(new FatImageStorage(image))))
+      << "the SD card mode has the file commands only : an image without a FAT is refused";
    // Removing the folder setting leaves the image in the port
    ASSERT_TRUE(card.SetStorageSetting("UsbKey", "", nullptr));
    ASSERT_NE(nullptr, card.Chip().GetMedium(Ch376::kUsb));
@@ -754,6 +853,10 @@ std::vector<unsigned char> ReadRom(const char* name)
 struct UniDosMachine
 {
    UniDosMachine(const TempFolder& sd, const TempFolder& usb)
+      : UniDosMachine("SdCard", sd.Path().u8string(), "UsbKey", usb.Path().u8string())
+   {
+   }
+   UniDosMachine(const char* sd_key, const std::string& sd, const char* usb_key, const std::string& usb)
    {
       display.Init(false);
       display.Show(false);
@@ -771,8 +874,8 @@ struct UniDosMachine
       const std::vector<unsigned char> unidos = ReadRom("UNIDOS.ROM"), node = ReadRom("ALBIREO.ROM");
       EXPECT_TRUE(board->GetRomBoard()->SetFileSetting("Socket_7", "UNIDOS.ROM", unidos.data(), unidos.size()));
       EXPECT_TRUE(board->GetRomBoard()->SetFileSetting("Socket_6", "ALBIREO.ROM", node.data(), node.size()));
-      EXPECT_TRUE(machine->SetDeviceSetting("albireo", "SdCard", sd.Path().u8string()));
-      EXPECT_TRUE(machine->SetDeviceSetting("albireo", "UsbKey", usb.Path().u8string()));
+      EXPECT_TRUE(machine->SetDeviceSetting("albireo", sd_key, sd));
+      EXPECT_TRUE(machine->SetDeviceSetting("albireo", usb_key, usb));
       machine->OnOff();
    }
    bool Type(const std::string& script)
@@ -810,4 +913,25 @@ TEST(Albireo, UniDosRunsAndSavesOnTheHostFolders)
    EXPECT_EQ(std::string("OUT     BAS"), saved.substr(1, 11));
    EXPECT_EQ(0, saved[18]);
    EXPECT_TRUE(fs::exists(sd.Path() / "!UNIDOS!.NVM")) << "UniDOS keeps its settings on the card";
+}
+
+TEST(Albireo, UniDosOnCardAndKeyImages)
+{
+   // The microSD card and the USB key as images with their FAT (FAT32 and FAT16)
+   TempFolder folder("sugarbox_albireo_images");
+   const fs::path sd = folder.Path() / "sd.img", usb = folder.Path() / "usb.img";
+   ASSERT_TRUE(FatImageStorage::Create(sd.u8string(), 40u << 20, true, 32));
+   ASSERT_TRUE(FatImageStorage::Create(usb.u8string(), 16u << 20, false, 16));
+   WriteImageFile(sd, "HELLO.BAS", "10 POKE &4000,42\r\n");
+   WriteImageFile(usb, "prog.bas", "10 POKE &4001,7\r\n");
+   UniDosMachine m("SdImage", sd.u8string(), "UsbImage", usb.u8string());
+   ASSERT_TRUE(m.Type("wait 3000000\n"
+                      "key_output 'RUN\"SD:HELLO\"\\(RET)'\nwait 3000000\n"
+                      "key_output 'RUN\"UMS:PROG\"\\(RET)'\nwait 3000000\n"
+                      "key_output 'SAVE\"SD:OUT\"\\(RET)'\nwait 3000000\n"));
+   EXPECT_EQ(42, m.machine->GetMem()->Get(0x4000)) << "RUN from the card image";
+   EXPECT_EQ(7, m.machine->GetMem()->Get(0x4001)) << "RUN from the key image (a long name in lower case)";
+   const std::string saved = ReadImageFile(sd, "OUT.BAS");
+   ASSERT_GT(saved.size(), 128u) << "SAVE into the FAT of the image";
+   EXPECT_EQ(std::string("OUT     BAS"), saved.substr(1, 11));
 }

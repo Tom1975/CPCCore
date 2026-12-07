@@ -54,6 +54,6 @@ private:
    unsigned short base_ = 0xFE80;
    bool reset_with_cpc_ = true;
    // Paths of the settings SdCard, UsbKey, UsbImage ; the setting whose medium is in each port (-1 : none)
-   std::string paths_[3];
+   std::string paths_[4];
    int in_port_[Ch376::kNbMedia] = { -1, -1 };
 };

@@ -6,10 +6,14 @@ namespace
    const IDevice::Setting kAlbireoSettings[] = {
       { "SdCard", "microSD card", IDevice::Setting::Type::Folder, "",
         "Host folder seen as the microSD card (drive SD: of UniDOS)", 0, 0, nullptr, nullptr },
+      { "SdImage", "microSD card image", IDevice::Setting::Type::Image, "",
+        "Raw image of a microSD card with its FAT (drive SD: of UniDOS) ; replaces the folder of the slot", 0, 0,
+        nullptr, "*.img;*.bin;*.*" },
       { "UsbKey", "USB key", IDevice::Setting::Type::Folder, "",
         "Host folder seen as the USB mass storage (drive UMS: of UniDOS)", 0, 0, nullptr, nullptr },
       { "UsbImage", "USB key image", IDevice::Setting::Type::Image, "",
-        "Raw image of a USB key, read by sectors (SymbOS and its FAT driver) ; replaces the folder of the USB port",
+        "Raw image of a USB key : its sectors (SymbOS and its FAT driver) and the files of its FAT (drive UMS: of "
+        "UniDOS) ; replaces the folder of the USB port",
         0, 0, nullptr, "*.img;*.bin;*.*" },
       { "Address", "I/O address", IDevice::Setting::Type::Choice, "#FE80",
         "Solder jumpers JP2 / JP3 : #FE40 for a second Albireo", 0, 0, "#FE80|#FE40", nullptr },
@@ -21,19 +25,20 @@ namespace
    const IExpansionDevice::IoRange kAlbireoRanges[] = { { 0xFFFE, 0xFE80 }, { 0xFFFE, 0xFE40 } };
 
    // The setting of each medium : paths_ index
-   enum Source { kSdFolder, kUsbFolder, kUsbImage, kNbSources };
+   enum Source { kSdFolder, kUsbFolder, kUsbImage, kSdImage, kNbSources };
 
    int SourceOf(const std::string& key)
    {
       if (key == "SdCard") return kSdFolder;
       if (key == "UsbKey") return kUsbFolder;
       if (key == "UsbImage") return kUsbImage;
+      if (key == "SdImage") return kSdImage;
       return -1;
    }
 
    Ch376::Medium MediumOf(int source)
    {
-      return source == kSdFolder ? Ch376::kSdCard : Ch376::kUsb;
+      return source == kSdFolder || source == kSdImage ? Ch376::kSdCard : Ch376::kUsb;
    }
 }
 
@@ -69,7 +74,8 @@ bool Albireo::SetSetting(const std::string& key, const std::string& value)
 
 bool Albireo::SetStorageSetting(const std::string& key, const std::string& path, std::unique_ptr<IHostStorage> storage)
 {
-   // A folder (file level) or, on the USB port, an image (sector level) : the last one set is in the port
+   // A folder or an image : the last one set is in the slot / the port. The SD card mode of the CH376 has the file
+   // commands only : its image needs a FAT.
    const int source = SourceOf(key);
    if (source < 0 || (storage != nullptr && (source == kUsbImage ? !storage->HasSectors() : !storage->HasFiles())))
       return false;
@@ -88,10 +94,14 @@ std::string Albireo::SettingNote(const std::string& key) const
    if (source < 0) return std::string();
    const Ch376::Medium medium = MediumOf(source);
    if (paths_[source].empty()) return "empty";
-   if (in_port_[medium] != source) return "not used : the other medium is in the USB port";
+   if (in_port_[medium] != source)
+      return medium == Ch376::kUsb ? "not used : the other medium is in the USB port"
+                                   : "not used : the other medium is in the microSD slot";
    const IHostStorage* storage = ch376_.GetMedium(medium);
    if (storage == nullptr) return "empty";
-   return storage->IsReadOnly() ? "write protected" : std::string();
+   std::string note = storage->IsReadOnly() ? "write protected" : std::string();
+   if (storage->HasSectors() && !storage->HasFiles()) note += std::string(note.empty() ? "" : ", ") + "no FAT : sectors only";
+   return note;
 }
 
 int Albireo::IoRanges(const IoRange** ranges) const
