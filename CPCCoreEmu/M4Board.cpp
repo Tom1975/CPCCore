@@ -23,7 +23,60 @@ namespace
       { "NmiRom", "NMI ROM", IDevice::Setting::Type::File, "M4NMI.BIN",
         "Hack menu of the M4 (M4NMI.BIN : nmirom.s of github M4Duke/m4hackmenu, in the firmware M4FIRM.BIN)", 0, 0,
         nullptr, "*.bin;*.rom" },
+      { "Network", "Network", IDevice::Setting::Type::Bool, "0",
+        "WiFi of the M4 : the programs of the CPC reach the network of the host (TCP, HTTP) ; incoming connections on "
+        "127.0.0.1 only", 0, 0, nullptr, nullptr },
    };
+
+   // "[@]host[:port]/path[>file]" (|HTTPGET), "host[:port]/path, offset=n" (|HTTPMEM), "http://" removed
+   bool ParseUrl(std::string url, std::string& host, uint16_t& port, std::string& path)
+   {
+      const size_t start = url.find_first_not_of(' ');
+      url = start == std::string::npos ? std::string() : url.substr(start);
+      if (url.size() > 7 && (url.compare(0, 7, "http://") == 0 || url.compare(0, 7, "HTTP://") == 0)) url = url.substr(7);
+      const size_t slash = url.find('/');
+      const std::string authority = url.substr(0, slash);
+      path = slash == std::string::npos ? "/" : url.substr(slash);
+      const size_t colon = authority.find(':');
+      host = authority.substr(0, colon);
+      port = 80;
+      if (colon != std::string::npos)
+      {
+         const int number = std::atoi(authority.c_str() + colon + 1);
+         if (number <= 0 || number > 65535) return false;
+         port = static_cast<uint16_t>(number);
+      }
+      return !host.empty();
+   }
+
+   uint32_t Read32(const std::vector<unsigned char>& in, size_t at)
+   {
+      uint32_t value = 0;
+      for (size_t i = 0; i < 4 && at + i < in.size(); i++) value |= static_cast<uint32_t>(in[at + i]) << (8 * i);
+      return value;
+   }
+
+   std::string IpText(uint32_t ip)
+   {
+      return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 0xFF) + "." + std::to_string((ip >> 8) & 0xFF)
+             + "." + std::to_string(ip & 0xFF);
+   }
+
+   uint32_t IpValue(const std::string& text)
+   {
+      uint32_t ip = 0;
+      int parts = 0;
+      size_t at = 0;
+      while (parts < 4 && at <= text.size())
+      {
+         ip = (ip << 8) | (static_cast<uint32_t>(std::atoi(text.c_str() + at)) & 0xFF);
+         parts++;
+         const size_t dot = text.find('.', at);
+         if (dot == std::string::npos) break;
+         at = dot + 1;
+      }
+      return parts == 4 ? ip : 0;
+   }
 
    const IDevice::Button kM4Buttons[] = {
       { "Hack", "HACK", "Freezes the running program in the hack menu of the M4 (snapshot, pokes, memory)" },
@@ -135,8 +188,9 @@ namespace
       return name.size() > 4 && Upper(name.substr(name.size() - 4)) == ".DSK";
    }
 
-   // 1 : without the hack menu ; 2 : the NMI ROM and its state at the end
-   constexpr unsigned int kStateVersion = 2;
+   // 1 : without the hack menu ; 2 : the NMI ROM and its state at the end ; 3 : the WiFi (power, configuration,
+   // C_HTTPGETMEM buffer ; the sockets of the host are not kept : closed by a load)
+   constexpr unsigned int kStateVersion = 3;
 
    // Error texts of ERA, REN, MKDIR and COPYF (PROVISIONAL : the texts of the firmware are not published)
    std::string ErrorText(unsigned char result)
@@ -157,6 +211,13 @@ namespace
 
 M4Board::M4Board() : image_(kRomSize, 0), nmi_image_(kRomSize, 0)
 {
+}
+
+M4Board::~M4Board()
+{
+   // The sockets of the host closed, the threads of a lookup or a download ended
+   port_ = nullptr;
+   CloseNetwork();
 }
 
 template <class F> void M4Board::Remap(F change)
@@ -185,11 +246,25 @@ std::string M4Board::GetSetting(const std::string& key) const
    if (key == "Rom") return rom_path_;
    if (key == "RomSlot") return std::to_string(slot_);
    if (key == "NmiRom") return nmi_rom_path_;
+   if (key == "Network") return network_allowed_ ? "1" : "0";
    return std::string();
 }
 
 bool M4Board::SetSetting(const std::string& key, const std::string& value)
 {
+   if (key == "Network")
+   {
+      if (value != "0" && value != "1")
+         return false;
+      network_allowed_ = value == "1";
+      if (network_allowed_ && network_ == nullptr)
+      {
+         network_.reset(new HostNetwork());
+         local_ip_ = HostNetwork::LocalAddress();
+      }
+      if (!network_allowed_) CloseNetwork();
+      return true;
+   }
    if (key != "RomSlot" || value.empty() || value.size() > 3
        || !std::all_of(value.begin(), value.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }))
       return false;
@@ -249,6 +324,7 @@ bool M4Board::SetStorageSetting(const std::string& key, const std::string& path,
    dsk_ = DskImage();
    dsk_name_.clear();
    listing_set_ = false;
+   LoadNetworkConfig();
    // A card inserted : the firmware reads its ROM board again. The ROM page is not loaded again (its M4ROM.BIN is
    // read at power on) : the M4 ROM keeps its variables there while the CPC runs.
    Remap([&] { LoadRomBoard(); });
@@ -264,6 +340,7 @@ std::string M4Board::SettingNote(const std::string& key) const
    }
    if (key == "Rom" && !has_rom_) return "no ROM : the card is not seen";
    if (key == "NmiRom" && !has_nmi_rom_) return "no NMI ROM : the HACK button does nothing";
+   if (key == "Network" && network_allowed_) return "IP " + IpText(local_ip_);
    if (key == "RomSlot" && config_from_card_) return "/M4/romconfig.bin : ROM " + std::to_string(config_.m4_rom_number);
    return std::string();
 }
@@ -466,8 +543,12 @@ void M4Board::LoadRomBoard()
 
 void M4Board::PowerOn()
 {
-   // The microcontroller starts : its ROM page from the flash (or the card), no file open, at the root
+   // The microcontroller starts : its ROM page from the flash (or the card), no file open, at the root ; the WiFi
+   // module on, no socket, its configuration read from the card
    CloseAll();
+   CloseNetwork();
+   wifi_power_ = true;
+   http_buffer_.clear();
    cwd_.clear();
    dsk_ = DskImage();
    dsk_name_.clear();
@@ -484,6 +565,7 @@ void M4Board::PowerOn()
       LoadNmiImage();
    });
    LoadImage();
+   LoadNetworkConfig();
 }
 
 void M4Board::Reset()
@@ -930,13 +1012,36 @@ void M4Board::Execute()
       Append(out, "M4 Board emulated by Sugarbox (commands of firmware v2.0.8), no WiFi\r\n");
       break;
    case C_NETSTAT:
-      // The status string, then the status byte : 0, idle
-      Append(out, "WiFi not emulated\r\n");
-      out.push_back(0);
+   case C_SETNETWORK:
+   case C_GETNETWORK:
+   case C_NETRSSI:
+   case C_WIFIPOW:
+   case C_NETSOCKET:
+   case C_NETCONNECT:
+   case C_NETCLOSE:
+   case C_NETSEND:
+   case C_NETRECV:
+   case C_NETHOSTIP:
+   case C_NETBIND:
+   case C_NETLISTEN:
+   case C_NETACCEPT:
+      ExecuteNetwork(command, in, out);
       break;
    case C_HTTPGET:
+   case C_HTTPGETMEM:
+      // Answered when the host has the file (FinishHttp)
+      StartHttp(command, in);
+      return;
+   case C_COPYBUF:
+   {
+      // data[0-1] : offset in the buffer of C_HTTPGETMEM, data[2-3] : size
+      const size_t from = in.size() >= 2 ? (in[0] | (in[1] << 8)) : 0;
+      const size_t size = in.size() >= 4 ? (in[2] | (in[3] << 8)) : 0;
+      for (size_t i = 0; i < size && from + i < http_buffer_.size() && i < kMaxRead; i++) out.push_back(http_buffer_[from + i]);
+      break;
+   }
    case C_UPGRADE:
-      Append(out, "Network not emulated\r\n");
+      Append(out, "Upgrade not available in the emulator\r\n");
       break;
    case C_CONFIG:
    {
@@ -1699,13 +1804,21 @@ void M4Board::SaveState(std::vector<unsigned char>& out) const
    state.U8(nmi_mapped_);
    state.U8(nmi_ram_dis_);
    state.U8(nmi_off_armed_);
+   state.U8(wifi_power_);
+   state.U32(net_config_.size());
+   for (const auto& item : net_config_)
+   {
+      state.Text(item.first);
+      state.Text(item.second);
+   }
+   state.Bytes(http_buffer_);
 }
 
 bool M4Board::LoadState(const unsigned char* data, size_t size)
 {
    StateReader state(data, size);
    const unsigned int version = state.U8();
-   if (version != 1 && version != kStateVersion)
+   if (version < 1 || version > kStateVersion)
       return false;
    std::vector<unsigned char> image = state.Bytes();
    const bool has_rom = state.U8() != 0;
@@ -1767,10 +1880,30 @@ bool M4Board::LoadState(const unsigned char* data, size_t size)
       nmi_ram_dis = state.U8() != 0;
       nmi_off_armed = state.U8() != 0;
    }
+   bool wifi_power = true;
+   std::map<std::string, std::string> net_config = net_config_;
+   std::vector<unsigned char> http_buffer;
+   if (version >= 3)
+   {
+      wifi_power = state.U8() != 0;
+      net_config.clear();
+      const uint64_t nb = std::min<uint64_t>(state.U32(), 64);
+      for (uint64_t i = 0; i < nb; i++)
+      {
+         const std::string key = state.Text();
+         net_config[key] = state.Text();
+      }
+      http_buffer = state.Bytes();
+      if (http_buffer.size() > kHttpBuffer) http_buffer.resize(kHttpBuffer);
+   }
    if (!state.Ok() || image.size() != kRomSize || nmi_image.size() != kRomSize)
       return false;
 
    CloseAll();
+   CloseNetwork();
+   wifi_power_ = wifi_power;
+   net_config_ = net_config;
+   http_buffer_ = http_buffer;
    Remap([&] {
       image_ = image;
       has_rom_ = has_rom;
@@ -1844,4 +1977,556 @@ bool M4Board::LoadState(const unsigned char* data, size_t size)
       open.path = file.path;
    }
    return true;
+}
+
+///////////////////////////////////////////////////
+// Network (WiFi module and NETAPI)
+
+void M4Board::Plugged(ExpansionPort* port)
+{
+   IExpansionDevice::Plugged(port);
+}
+
+void M4Board::Unplugged()
+{
+   CloseNetwork();
+   IExpansionDevice::Unplugged();
+}
+
+unsigned int M4Board::Tick()
+{
+   if (http_.valid() && http_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+      FinishHttp();
+   if (network_ != nullptr) PollNetwork();
+   return kTickPeriod;
+}
+
+unsigned char* M4Board::SockInfoAt(int socket)
+{
+   const unsigned int at = static_cast<unsigned int>(RomWord(0x3F06)) - 0xC000u + static_cast<unsigned int>(socket) * 16;
+   if (RomWord(0x3F06) < 0xC000 || socket < 0 || socket >= kNbSockets || at + 16 > kRomSize)
+      return nullptr;
+   return &image_[at];
+}
+
+const unsigned char* M4Board::SockInfo(int socket) const
+{
+   return const_cast<M4Board*>(this)->SockInfoAt(socket);
+}
+
+void M4Board::SetSockStatus(int socket, unsigned char status, unsigned char last_command)
+{
+   unsigned char* info = SockInfoAt(socket);
+   if (info == nullptr)
+      return;
+   info[0] = status;
+   info[1] = last_command;
+}
+
+void M4Board::SetSockReceived(int socket)
+{
+   unsigned char* info = SockInfoAt(socket);
+   if (info == nullptr)
+      return;
+   const size_t received = sockets_[socket].received.size();
+   info[2] = static_cast<unsigned char>(received & 0xFF);
+   info[3] = static_cast<unsigned char>(received >> 8);
+}
+
+void M4Board::CloseSocket(int socket)
+{
+   NetSocket& net = sockets_[socket];
+   if (network_ != nullptr && net.host != HostNetwork::kNoSocket) network_->Close(net.host);
+   net = NetSocket();
+   unsigned char* info = SockInfoAt(socket);
+   if (info != nullptr) std::fill(info, info + 16, 0);
+}
+
+void M4Board::CloseNetwork()
+{
+   for (int socket = 0; socket < kNbSockets; socket++) CloseSocket(socket);
+   // A lookup or a download in progress is left to end (the threads have their timeout) ; its result is dropped
+   if (lookup_.valid()) lookup_.wait();
+   lookup_ = std::future<std::pair<bool, uint32_t>>();
+   if (http_.valid())
+   {
+      http_.wait();
+      FinishHttp();
+   }
+}
+
+void M4Board::PollNetwork()
+{
+   // Host name lookup : socket 0
+   if (lookup_.valid() && lookup_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+   {
+      const std::pair<bool, uint32_t> found = lookup_.get();
+      unsigned char* info = SockInfoAt(0);
+      if (info != nullptr && found.first)
+         for (int i = 0; i < 4; i++) info[4 + i] = static_cast<unsigned char>(found.second >> (8 * i));
+      SetSockStatus(0, found.first ? kSockIdle : kSockError, 2);
+   }
+
+   for (int socket = 1; socket < kNbSockets; socket++)
+   {
+      NetSocket& net = sockets_[socket];
+      if (!net.used || net.host == HostNetwork::kNoSocket)
+         continue;
+      if (net.connecting)
+      {
+         const HostNetwork::Progress progress = network_->ConnectProgress(net.host);
+         if (progress == HostNetwork::Progress::Pending)
+            continue;
+         net.connecting = false;
+         net.connected = progress == HostNetwork::Progress::Done;
+         SetSockStatus(socket, net.connected ? kSockIdle : kSockError, net.connected ? 3 : 6);
+         continue;
+      }
+      if (net.accepting)
+      {
+         uint32_t ip = 0;
+         uint16_t port = 0;
+         const HostNetwork::Socket accepted = network_->Accept(net.host, ip, port);
+         if (accepted == HostNetwork::kNoSocket)
+            continue;
+         // The connection takes the place of the listening socket
+         network_->Close(net.host);
+         net.host = accepted;
+         net.accepting = false;
+         net.connected = true;
+         unsigned char* info = SockInfoAt(socket);
+         if (info != nullptr)
+         {
+            for (int i = 0; i < 4; i++) info[4 + i] = static_cast<unsigned char>(ip >> (8 * i));
+            info[8] = static_cast<unsigned char>(port & 0xFF);
+            info[9] = static_cast<unsigned char>(port >> 8);
+         }
+         SetSockStatus(socket, kSockIdle, 4);
+         continue;
+      }
+      if (!net.connected)
+         continue;
+      // Data to send
+      if (!net.to_send.empty())
+      {
+         const int sent = network_->Send(net.host, net.to_send.data(), static_cast<int>(net.to_send.size()));
+         if (sent < 0)
+         {
+            net.to_send.clear();
+            SetSockStatus(socket, kSockError, 6);
+            continue;
+         }
+         net.to_send.erase(net.to_send.begin(), net.to_send.begin() + sent);
+         if (net.to_send.empty()) SetSockStatus(socket, kSockIdle, 1);
+      }
+      // Data received, into the buffer of the card
+      if (!net.remote_closed && net.received.size() < kReceiveBuffer)
+      {
+         unsigned char buffer[kReceiveBuffer];
+         const int received = network_->Receive(net.host, buffer, static_cast<int>(kReceiveBuffer - net.received.size()));
+         if (received > 0)
+         {
+            net.received.insert(net.received.end(), buffer, buffer + received);
+            SetSockReceived(socket);
+         }
+         else if (received == HostNetwork::kClosed)
+         {
+            net.remote_closed = true;
+         }
+         else if (received == HostNetwork::kError)
+         {
+            net.remote_closed = true;
+            SetSockStatus(socket, kSockError, 6);
+            continue;
+         }
+      }
+      if (net.remote_closed && net.received.empty() && net.to_send.empty()) SetSockStatus(socket, kSockRemoteClosed, 5);
+   }
+}
+
+std::string M4Board::NetworkStatusText() const
+{
+   if (!network_allowed_)
+      return "WiFi : no network (Sugarbox setting Network off)\r\n";
+   if (!wifi_power_)
+      return "WiFi : off\r\n";
+   return "Connected, IP : " + IpText(local_ip_) + "\r\n";
+}
+
+void M4Board::ExecuteNetwork(unsigned short command, const std::vector<unsigned char>& in, std::vector<unsigned char>& out)
+{
+   const int socket = in.empty() ? -1 : in[0];
+   const bool user_socket = socket >= 1 && socket < kNbSockets && sockets_[socket].used;
+   switch (command)
+   {
+   case C_NETSTAT:
+      // The status string, then the status byte : 5 connected, 0 idle
+      Append(out, NetworkStatusText());
+      out.push_back(NetworkUp() ? 5 : 0);
+      break;
+   case C_NETRSSI:
+      out.push_back(NetworkUp() ? 20 : 31);
+      break;
+   case C_WIFIPOW:
+      wifi_power_ = !in.empty() && in[0] != 0;
+      if (!wifi_power_)
+         for (int s = 0; s < kNbSockets; s++) CloseSocket(s);
+      out.push_back(FR_OK);
+      break;
+   case C_SETNETWORK:
+   {
+      // "name=CPC6128, ssid=NETGEAR, pw=12345678, dhcp=1, dns1=8.8.8.8" : the keys given are changed
+      const std::string text = String(in, 0);
+      size_t at = 0;
+      while (at < text.size())
+      {
+         size_t comma = text.find(',', at);
+         if (comma == std::string::npos) comma = text.size();
+         const std::string item = text.substr(at, comma - at);
+         const size_t equal = item.find('=');
+         if (equal != std::string::npos)
+         {
+            std::string key = item.substr(0, equal), value = item.substr(equal + 1);
+            key.erase(0, key.find_first_not_of(' '));
+            key.erase(key.find_last_not_of(' ') + 1);
+            value.erase(0, value.find_first_not_of(' '));
+            value.erase(value.find_last_not_of(' ') + 1);
+            for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (!key.empty()) net_config_[key] = value;
+         }
+         at = comma + 1;
+      }
+      SaveNetworkConfig();
+      out.push_back(FR_OK);
+      break;
+   }
+   case C_GETNETWORK:
+   {
+      // char name[16], ssid[32], password[64] ; ip, nm, gw, dns1, dns2, dhcp, timezone (32 bits) ; ntp[48] ; 2
+      // reserved ; mac[6]
+      auto text = [&out, this](const char* key, size_t size) {
+         const auto found = net_config_.find(key);
+         const std::string value = found != net_config_.end() ? found->second : std::string();
+         for (size_t i = 0; i < size; i++) out.push_back(i < value.size() && i + 1 < size ? static_cast<unsigned char>(value[i]) : 0);
+      };
+      auto number = [&out](uint32_t value) {
+         for (int i = 0; i < 4; i++) out.push_back(static_cast<unsigned char>(value >> (8 * i)));
+      };
+      auto config = [this](const char* key) {
+         const auto found = net_config_.find(key);
+         return found != net_config_.end() ? found->second : std::string();
+      };
+      text("name", 16);
+      text("ssid", 32);
+      text("pw", 64);
+      const bool dhcp = config("dhcp") != "0";
+      number(dhcp || config("ip").empty() ? local_ip_ : IpValue(config("ip")));
+      number(IpValue(config("nm").empty() ? "255.255.255.0" : config("nm")));
+      number(IpValue(config("gw")));
+      number(IpValue(config("dns1")));
+      number(IpValue(config("dns2")));
+      number(dhcp ? 1 : 0);
+      number(static_cast<uint32_t>(std::atoi(config("tz").c_str())));
+      text("ntp", 48);
+      out.push_back(0);
+      out.push_back(0);
+      const unsigned char mac[6] = { 0x02, 0x53, 0x42, 0x4F, 0x58, 0x34 };   // locally administered
+      out.insert(out.end(), mac, mac + 6);
+      break;
+   }
+   case C_NETSOCKET:
+   {
+      // data[0] domain, data[1] type, data[2] protocol : TCP only. The socket number, 255 when none.
+      unsigned char result = 0xFF;
+      if (NetworkUp() && network_ != nullptr)
+      {
+         for (int s = 1; s < kNbSockets && result == 0xFF; s++)
+         {
+            if (sockets_[s].used)
+               continue;
+            const HostNetwork::Socket host = network_->OpenTcp();
+            if (host == HostNetwork::kNoSocket)
+               break;
+            CloseSocket(s);
+            sockets_[s].used = true;
+            sockets_[s].host = host;
+            result = static_cast<unsigned char>(s);
+         }
+      }
+      out.push_back(result);
+      break;
+   }
+   case C_NETCONNECT:
+   {
+      // data[1-4] : IP (low byte first : the last number of a.b.c.d), data[5-6] : port
+      unsigned char result = 0xFF;
+      if (user_socket && in.size() >= 7 && NetworkUp())
+      {
+         NetSocket& net = sockets_[socket];
+         const uint32_t ip = Read32(in, 1);
+         const uint16_t port = static_cast<uint16_t>(in[5] | (in[6] << 8));
+         if (network_->Connect(net.host, ip, port))
+         {
+            net.connecting = true;
+            SetSockStatus(socket, kSockConnecting, 3);
+            result = 0;
+         }
+      }
+      out.push_back(result);
+      break;
+   }
+   case C_NETCLOSE:
+      if (socket >= 1 && socket < kNbSockets) CloseSocket(socket);
+      out.push_back(0);
+      break;
+   case C_NETSEND:
+   {
+      // data[1-2] : size, data[3..] : the data
+      unsigned char result = 0xFF;
+      if (user_socket && sockets_[socket].connected && in.size() >= 3)
+      {
+         NetSocket& net = sockets_[socket];
+         const size_t size = std::min<size_t>(in[1] | (in[2] << 8), in.size() - 3);
+         net.to_send.insert(net.to_send.end(), in.begin() + 3, in.begin() + 3 + static_cast<std::ptrdiff_t>(size));
+         if (!net.to_send.empty()) SetSockStatus(socket, kSockSending, 1);
+         result = 0;
+      }
+      out.push_back(result);
+      break;
+   }
+   case C_NETRECV:
+   {
+      // data[1-2] : size wanted (0x800 at most). Return 0, the size, the data.
+      if (!user_socket || in.size() < 3)
+      {
+         out.push_back(0xFF);
+         out.push_back(0);
+         out.push_back(0);
+         break;
+      }
+      NetSocket& net = sockets_[socket];
+      const size_t size = std::min<size_t>({ static_cast<size_t>(in[1] | (in[2] << 8)), net.received.size(), kMaxRead });
+      out.push_back(0);
+      out.push_back(static_cast<unsigned char>(size & 0xFF));
+      out.push_back(static_cast<unsigned char>(size >> 8));
+      out.insert(out.end(), net.received.begin(), net.received.begin() + static_cast<std::ptrdiff_t>(size));
+      net.received.erase(net.received.begin(), net.received.begin() + static_cast<std::ptrdiff_t>(size));
+      SetSockReceived(socket);
+      if (net.remote_closed && net.received.empty()) SetSockStatus(socket, kSockRemoteClosed, 5);
+      break;
+   }
+   case C_NETHOSTIP:
+   {
+      // The lookup runs on the host ; socket 0 : status 5 until the address is at +4. Return 1 : in progress.
+      const std::string host = String(in, 0);
+      if (!NetworkUp() || host.empty() || lookup_.valid())
+      {
+         out.push_back(0xFF);
+         break;
+      }
+      SetSockStatus(0, kSockLookup, 2);
+      lookup_ = std::async(std::launch::async, [host]() {
+         uint32_t ip = 0;
+         const bool found = HostNetwork::Resolve(host, ip);
+         return std::make_pair(found, ip);
+      });
+      out.push_back(1);
+      break;
+   }
+   case C_NETBIND:
+   {
+      // data[1-4] : IP (0 : any), data[5-6] : port. The host listens on 127.0.0.1 only.
+      unsigned char result = 0xFF;
+      if (user_socket && in.size() >= 7 && NetworkUp())
+      {
+         const uint16_t port = static_cast<uint16_t>(in[5] | (in[6] << 8));
+         if (network_->Bind(sockets_[socket].host, 0x7F000001, port)) result = 0;
+      }
+      out.push_back(result);
+      break;
+   }
+   case C_NETLISTEN:
+      out.push_back(user_socket && NetworkUp() && network_->Listen(sockets_[socket].host) ? 0 : 0xFF);
+      break;
+   case C_NETACCEPT:
+   {
+      unsigned char result = 0xFF;
+      if (user_socket && NetworkUp())
+      {
+         sockets_[socket].accepting = true;
+         SetSockStatus(socket, kSockAccepting, 4);
+         result = 0;
+      }
+      out.push_back(result);
+      break;
+   }
+   default:
+      out.push_back(0xFF);
+      break;
+   }
+}
+
+void M4Board::StartHttp(unsigned short command, const std::vector<unsigned char>& in)
+{
+   // C_HTTPGET : "[@]url[>file]". C_HTTPGETMEM : data[0-1] size, then "url, offset=n".
+   HttpRequest request;
+   request.command = command;
+   uint64_t offset = 0, size = 0;
+   std::string text;
+   if (command == C_HTTPGETMEM)
+   {
+      size = in.size() >= 2 ? std::min<size_t>(in[0] | (in[1] << 8), kHttpBuffer) : 0;
+      text = String(in, 2);
+      const size_t comma = text.find(',');
+      if (comma != std::string::npos)
+      {
+         const std::string option = text.substr(comma + 1);
+         const size_t equal = option.find('=');
+         if (equal != std::string::npos) offset = std::strtoull(option.c_str() + equal + 1, nullptr, 0);
+         text = text.substr(0, comma);
+      }
+   }
+   else
+   {
+      text = String(in, 0);
+      if (!text.empty() && text[0] == '@')
+      {
+         request.silent = true;
+         text = text.substr(1);
+      }
+      const size_t arrow = text.find('>');
+      if (arrow != std::string::npos)
+      {
+         request.file_name = text.substr(arrow + 1);
+         text = text.substr(0, arrow);
+      }
+   }
+   request.url = text;
+   http_request_ = request;
+
+   std::string host, path;
+   uint16_t port = 80;
+   const bool valid = NetworkUp() && ParseUrl(text, host, port, path);
+   http_ = std::async(std::launch::async, [valid, host, port, path, offset, size]() {
+      HostNetwork::HttpResult result;
+      if (!valid)
+         result.error = "No network";
+      else
+         HostNetwork::HttpGet(host, port, path, offset, size, result);
+      return result;
+   });
+   // The ROM reads the response after the OUT : held there while the host downloads. Without a port (tests of the
+   // card alone) : answered now.
+   if (port_ != nullptr)
+      port_->SetWait(this, true);
+   else
+      FinishHttp();
+}
+
+void M4Board::FinishHttp()
+{
+   if (!http_.valid())
+      return;
+   const HostNetwork::HttpResult result = http_.get();
+   std::vector<unsigned char> out;
+   const bool ok = result.error.empty();
+   if (http_request_.command == C_HTTPGETMEM)
+   {
+      http_buffer_ = ok ? result.body : std::vector<unsigned char>();
+      if (http_buffer_.size() > kHttpBuffer) http_buffer_.resize(kHttpBuffer);
+      out.push_back(static_cast<unsigned char>(http_buffer_.size() & 0xFF));
+      out.push_back(static_cast<unsigned char>(http_buffer_.size() >> 8));
+   }
+   else
+   {
+      // The file : the name after '>', else the attachment name, else the last part of the URL
+      std::string name = http_request_.file_name;
+      if (name.empty()) name = result.file_name;
+      if (name.empty())
+      {
+         std::string url = http_request_.url;
+         const size_t query = url.find('?');
+         if (query != std::string::npos) url = url.substr(0, query);
+         const size_t slash = url.find_last_of('/');
+         name = slash == std::string::npos ? std::string() : url.substr(slash + 1);
+      }
+      std::string message;
+      if (!ok)
+      {
+         message = "Download failed : " + result.error + "\r\n";
+      }
+      else if (card_ == nullptr || card_->IsReadOnly() || InDsk() || name.empty())
+      {
+         message = "Download failed : cannot write the file\r\n";
+      }
+      else
+      {
+         std::vector<std::string> parts;
+         bool exists = false;
+         const IHostStorage::Handle handle = Resolve(name, true, parts, exists)
+                                                ? card_->Open(Join(parts), IHostStorage::OpenMode::Create)
+                                                : IHostStorage::kNoHandle;
+         if (handle == IHostStorage::kNoHandle)
+         {
+            message = "Download failed : cannot write the file\r\n";
+         }
+         else
+         {
+            const int size = static_cast<int>(result.body.size());
+            const bool written = size == 0 || card_->Write(handle, result.body.data(), size) == size;
+            card_->Close(handle);
+            message = written ? "Downloaded " + name + " (" + std::to_string(size) + " bytes)\r\n"
+                              : "Download failed : cannot write the file\r\n";
+         }
+      }
+      Append(out, http_request_.silent ? std::string() : message);
+   }
+   Respond(http_request_.command, out);
+   if (port_ != nullptr) port_->SetWait(this, false);
+}
+
+void M4Board::LoadNetworkConfig()
+{
+   // /M4/config.txt : "key=value" lines (the file of the firmware 1.0.0)
+   net_config_.clear();
+   if (card_ == nullptr)
+      return;
+   std::vector<std::string> parts;
+   bool exists = false;
+   std::vector<unsigned char> content;
+   if (!Resolve("/M4/config.txt", false, parts, exists) || !exists || !ReadCardFile(card_.get(), Join(parts), content))
+      return;
+   const std::string text(content.begin(), content.end());
+   size_t at = 0;
+   while (at < text.size())
+   {
+      size_t end = text.find('\n', at);
+      if (end == std::string::npos) end = text.size();
+      std::string line = text.substr(at, end - at);
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      const size_t equal = line.find('=');
+      if (equal != std::string::npos && equal > 0) net_config_[line.substr(0, equal)] = line.substr(equal + 1);
+      at = end + 1;
+   }
+}
+
+void M4Board::SaveNetworkConfig()
+{
+   if (card_ == nullptr || card_->IsReadOnly())
+      return;
+   std::vector<std::string> folder, file;
+   bool exists = false;
+   if (!Resolve("/M4", true, folder, exists))
+      return;
+   if (!exists && !card_->MakeDirectory(Join(folder)))
+      return;
+   if (!Resolve("/M4/config.txt", true, file, exists))
+      return;
+   std::string text;
+   for (const auto& item : net_config_) text += item.first + "=" + item.second + "\r\n";
+   const IHostStorage::Handle handle = card_->Open(Join(file), IHostStorage::OpenMode::Create);
+   if (handle == IHostStorage::kNoHandle)
+      return;
+   if (!text.empty()) card_->Write(handle, reinterpret_cast<const unsigned char*>(text.data()), static_cast<int>(text.size()));
+   card_->Close(handle);
 }

@@ -3,7 +3,10 @@
 #include "IExpansionDevice.h"
 #include "HostStorage.h"
 #include "DskImage.h"
+#include "HostNetwork.h"
 
+#include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -73,7 +76,25 @@
 // the user 0 only and the system files hidden in a DSK, the result of C_READSECTOR out of a DSK, the C_DSKEXT
 // protocol (result 0 while a file was copied, its name as message ; 255 at the end), C_ROMSOFF data[0] a ROM number
 // (255 : none) that stays enabled.
-// Not modelled : WiFi and network commands (answered "not available"), C_ROMLOW 2 (maps no ROM), C_NMI,
+// WiFi (setting "Network", off by default : the programs of the CPC then reach the network of the host) : the
+// microcontroller speaks to the ESP WiFi module, the CPC sees the NETAPI of m4info.txt (sample code : github
+// M4Duke/M4examples, tcp.s, tcpserv.s) :
+// - Sockets 1-4 (TCP), non-blocking : their status is the socket structure at the address the ROM holds at #FF06
+//   (16 bytes each : status, last command, bytes received waiting, IP and port of the peer), "socket 0" for
+//   C_NETHOSTIP. The card updates it from its clock (Tick, every millisecond) : connection, data sent, data received
+//   into its buffer (taken by C_NETRECV), peer closed, connection accepted, host name found.
+// - C_HTTPGET (a file into the current directory) and C_HTTPGETMEM (into the 16 KB buffer read by C_COPYBUF) : the
+//   ROM reads their response right after the command, the card holds /WAIT on the OUT to #FC00 while the host
+//   downloads (a thread of the host : the emulation goes on).
+// - C_NETSTAT (connected while the setting and the WiFi power are on), C_NETRSSI, C_SETNETWORK / C_GETNETWORK (the
+//   configuration of |NETSET, kept in /M4/config.txt as the firmware 1.0.0 file), C_WIFIPOW.
+//
+// PROVISIONAL (RealCpc README, P25 ter) : the texts of C_NETSTAT and C_HTTPGET, the RSSI value (20), the error
+// statuses (240 : failure), the status 3 given once the received data is read, the listening socket replaced by the
+// accepted connection, the incoming connections on 127.0.0.1 only (bind), the port of BIND taken as is, /WAIT held
+// during the HTTP commands, the byte order of the addresses (as tcpserv.s reads them), the configuration file.
+//
+// Not modelled : the web interface of the card (cpcxfer), C_UPGRADE, C_ROMLOW 2 (maps no ROM), C_NMI,
 // cartridges (|CTR), the UART of the 1.x cards, DSK formats other than AMSDOS DATA / SYSTEM / IBM.
 class M4Board : public IExpansionDevice
 {
@@ -125,6 +146,17 @@ public:
       C_COPYFILE = 0x432A,
       C_ROMSUPDATE = 0x432B,
       C_DSKEXT = 0x4330,
+      C_NETSOCKET = 0x4331,
+      C_NETCONNECT = 0x4332,
+      C_NETCLOSE = 0x4333,
+      C_NETSEND = 0x4334,
+      C_NETRECV = 0x4335,
+      C_NETHOSTIP = 0x4336,
+      C_NETRSSI = 0x4337,
+      C_NETBIND = 0x4338,
+      C_NETLISTEN = 0x4339,
+      C_NETACCEPT = 0x433A,
+      C_GETNETWORK = 0x433B,
       C_WIFIPOW = 0x433C,
       C_ROMLOW = 0x433D,
       C_ROMCP = 0x43FC,
@@ -181,6 +213,20 @@ public:
    static constexpr unsigned int kSnaPpi = 0x56;
    static constexpr unsigned int kSnaPsgSelect = 0x5A;
    static constexpr unsigned int kSnaPsg = 0x5B;
+   // NETAPI : sockets 1-4, 0 for the host name lookup ; status of the socket structure
+   static constexpr int kNbSockets = 5;
+   static constexpr unsigned char kSockIdle = 0;
+   static constexpr unsigned char kSockConnecting = 1;
+   static constexpr unsigned char kSockSending = 2;
+   static constexpr unsigned char kSockRemoteClosed = 3;
+   static constexpr unsigned char kSockAccepting = 4;
+   static constexpr unsigned char kSockLookup = 5;
+   static constexpr unsigned char kSockError = 240;
+   // Data received kept by the card until C_NETRECV, C_HTTPGETMEM buffer
+   static constexpr size_t kReceiveBuffer = 0x1000;
+   static constexpr size_t kHttpBuffer = 0x4000;
+   // Clock of the card : every millisecond
+   static constexpr unsigned int kTickPeriod = 4000;
 
    // The header of /M4/romconfig.bin
    struct RomConfig
@@ -194,6 +240,7 @@ public:
    };
 
    M4Board();
+   ~M4Board() override;
 
    const char* Id() const override { return "m4"; }
    const char* Name() const override { return "M4 Board"; }
@@ -219,6 +266,9 @@ public:
    void IoWrite(unsigned short address, unsigned char data) override;
    void NmiAcknowledge() override;
    bool GetMemoryWindow(int page, MemoryWindow& window) const override;
+   void Plugged(ExpansionPort* port) override;
+   void Unplugged() override;
+   unsigned int Tick() override;
 
    // State : the ROM page (variables of the M4 ROM, configuration area), the latch, the switches, the directory, the
    // open files (by their path and position), the flash of the slots
@@ -249,6 +299,12 @@ public:
    // Address of the response buffer (the word at #FF02 of the ROM)
    unsigned short ResponseAddress() const { return RomWord(0x3F02); }
    IHostStorage* Card() const { return card_.get(); }
+   // Network : allowed by the setting, WiFi powered
+   bool NetworkUp() const { return network_allowed_ && wifi_power_; }
+   // An HTTP command waits for the host (the card holds /WAIT)
+   bool HttpPending() const { return http_.valid(); }
+   // The socket structure (16 bytes) of a socket, in the ROM page ; nullptr when the ROM has none
+   const unsigned char* SockInfo(int socket) const;
    // A command sent as the ROM does (size byte, command, parameters, then the acknowledge) ; returns the response
    // data (after the size and the command), whole even when the size byte overflows (C_READ, C_FSTAT)
    std::vector<unsigned char> Send(unsigned short command, const std::vector<unsigned char>& parameters);
@@ -280,6 +336,32 @@ private:
    void Snoop(unsigned short address, unsigned char data);
    void SnoopPsg();
    unsigned char& Sna(unsigned int offset) { return nmi_image_[kSnaHeader + offset]; }
+
+   // Network
+   struct NetSocket
+   {
+      bool used = false;
+      HostNetwork::Socket host = HostNetwork::kNoSocket;
+      bool connecting = false;
+      bool accepting = false;
+      bool connected = false;
+      bool remote_closed = false;
+      std::vector<unsigned char> received;
+      std::vector<unsigned char> to_send;
+   };
+   unsigned char* SockInfoAt(int socket);
+   void SetSockStatus(int socket, unsigned char status, unsigned char last_command);
+   void SetSockReceived(int socket);
+   void CloseSocket(int socket);
+   void CloseNetwork();
+   void PollNetwork();
+   void ExecuteNetwork(unsigned short command, const std::vector<unsigned char>& in, std::vector<unsigned char>& out);
+   // HTTP commands : started on the host, finished (response, /WAIT released) by FinishHttp
+   void StartHttp(unsigned short command, const std::vector<unsigned char>& in);
+   void FinishHttp();
+   void LoadNetworkConfig();
+   void SaveNetworkConfig();
+   std::string NetworkStatusText() const;
    void SetLatch(unsigned char latch);
    // What the card drives on #C000-#FFFF and #0000-#3FFF now (nullptr : nothing, no ROMDIS)
    const unsigned char* UpperRom() const;
@@ -376,4 +458,25 @@ private:
    bool nmi_mapped_ = false;
    bool nmi_ram_dis_ = false;
    bool nmi_off_armed_ = false;  // C_NMIOFF : the next RMR write unmaps the NMI ROM
+
+   // Network
+   bool network_allowed_ = false;   // setting "Network"
+   uint32_t local_ip_ = 0x7F000001; // the address of the host, taken when the network is allowed
+   bool wifi_power_ = true;         // C_WIFIPOW
+   std::unique_ptr<HostNetwork> network_;
+   NetSocket sockets_[kNbSockets];
+   std::future<std::pair<bool, uint32_t>> lookup_;
+   // |NETSET : the configuration (name, ssid, pw, ip, nm, gw, dns1, dns2, dhcp, tz, ntp)
+   std::map<std::string, std::string> net_config_;
+   // HTTP command in progress
+   struct HttpRequest
+   {
+      unsigned short command = 0;
+      bool silent = false;
+      std::string url;
+      std::string file_name;   // ">name" of C_HTTPGET
+   };
+   HttpRequest http_request_;
+   std::future<HostNetwork::HttpResult> http_;
+   std::vector<unsigned char> http_buffer_;
 };

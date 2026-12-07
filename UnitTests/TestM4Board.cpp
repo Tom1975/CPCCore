@@ -5,6 +5,12 @@
 #include "ExpansionPort.h"
 #include "M4Board.h"
 #include "Motherboard.h"
+#include "HostNetwork.h"
+
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <thread>
 
 #include <filesystem>
 #include <fstream>
@@ -85,6 +91,7 @@ struct Card
       rom[0] = 1;
       rom[0x3F02] = 0x00; rom[0x3F03] = 0xE8;
       rom[0x3F04] = 0x00; rom[0x3F05] = 0xF4;
+      rom[0x3F06] = 0x00; rom[0x3F07] = 0xF6;   // socket structures
       EXPECT_TRUE(m4.SetFileSetting("Rom", "test.rom", rom.data(), rom.size()));
       EXPECT_TRUE(m4.SetStorageSetting("SdCard", folder.Path().u8string(), folder.Storage()));
       m4.PowerOn();
@@ -878,4 +885,305 @@ TEST(M4Board, HackMenuFreezesSavesASnapshotAndResumes)
    const unsigned char loaded = memory->Get(0x4000);
    ASSERT_TRUE(m.Type("wait 1000\n"));
    EXPECT_NE(loaded, memory->Get(0x4000)) << "the program runs from the snapshot";
+}
+
+namespace
+{
+// A server of the host on 127.0.0.1 : one connection after the other, each given to 'handle' (blocking socket loop of
+// the test thread)
+class LocalServer
+{
+public:
+   explicit LocalServer(std::function<void(HostNetwork&, HostNetwork::Socket)> handle) : handle_(std::move(handle))
+   {
+      listen_ = net_.OpenTcp();
+      EXPECT_TRUE(net_.Bind(listen_, 0x7F000001, 0));
+      EXPECT_TRUE(net_.Listen(listen_));
+      port_ = net_.LocalPort(listen_);
+      thread_ = std::thread([this]() {
+         while (!stop_)
+         {
+            uint32_t ip = 0;
+            uint16_t port = 0;
+            const HostNetwork::Socket client = net_.Accept(listen_, ip, port);
+            if (client == HostNetwork::kNoSocket)
+            {
+               std::this_thread::sleep_for(std::chrono::milliseconds(1));
+               continue;
+            }
+            handle_(net_, client);
+            net_.Close(client);
+         }
+      });
+   }
+   ~LocalServer()
+   {
+      stop_ = true;
+      thread_.join();
+      net_.Close(listen_);
+   }
+   uint16_t Port() const { return port_; }
+   std::atomic<bool> stop_ { false };
+
+private:
+   HostNetwork net_;
+   HostNetwork::Socket listen_ = HostNetwork::kNoSocket;
+   uint16_t port_ = 0;
+   std::function<void(HostNetwork&, HostNetwork::Socket)> handle_;
+   std::thread thread_;
+};
+
+// Bytes from a non-blocking socket until 'done' says so (or 3 s)
+std::string ReceiveUntil(HostNetwork& net, HostNetwork::Socket socket, const std::function<bool(const std::string&)>& done,
+                         bool* closed = nullptr)
+{
+   std::string text;
+   const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+   unsigned char buffer[1024];
+   while (std::chrono::steady_clock::now() < end && !done(text))
+   {
+      const int n = net.Receive(socket, buffer, sizeof buffer);
+      if (n > 0) text.append(reinterpret_cast<char*>(buffer), static_cast<size_t>(n));
+      else if (n < 0)
+      {
+         if (closed != nullptr) *closed = true;
+         break;
+      }
+      else std::this_thread::sleep_for(std::chrono::milliseconds(1));
+   }
+   return text;
+}
+
+void SendAll(HostNetwork& net, HostNetwork::Socket socket, const std::string& text)
+{
+   size_t sent = 0;
+   const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+   while (sent < text.size() && std::chrono::steady_clock::now() < end)
+   {
+      const int n = net.Send(socket, reinterpret_cast<const unsigned char*>(text.data()) + sent, static_cast<int>(text.size() - sent));
+      if (n < 0) return;
+      sent += static_cast<size_t>(n);
+      if (n == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+   }
+}
+
+// The clock of the card until 'done' (3 s at most)
+bool TickUntil(M4Board& m4, const std::function<bool()>& done)
+{
+   const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+   while (std::chrono::steady_clock::now() < end)
+   {
+      m4.Tick();
+      if (done()) return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+   }
+   return false;
+}
+
+// HTTP/1.0 server : the files of 'files', with Range, 404 for the others
+std::function<void(HostNetwork&, HostNetwork::Socket)> HttpFiles(std::map<std::string, std::string> files)
+{
+   return [files](HostNetwork& net, HostNetwork::Socket client) {
+      const std::string request = ReceiveUntil(net, client, [](const std::string& t) { return t.find("\r\n\r\n") != std::string::npos; });
+      const size_t space = request.find(' ');
+      const std::string path = request.substr(space + 1, request.find(' ', space + 1) - space - 1);
+      const auto found = files.find(path);
+      if (found == files.end())
+      {
+         SendAll(net, client, "HTTP/1.0 404 Not Found\r\n\r\n");
+         return;
+      }
+      std::string body = found->second;
+      std::string status = "200 OK";
+      const size_t range = request.find("Range: bytes=");
+      if (range != std::string::npos)
+      {
+         const size_t from = std::stoul(request.substr(range + 13));
+         const size_t dash = request.find('-', range);
+         const size_t eol = request.find("\r\n", range);
+         const size_t to = dash + 1 < eol ? std::stoul(request.substr(dash + 1)) : body.size() - 1;
+         body = from < body.size() ? body.substr(from, to - from + 1) : std::string();
+         status = "206 Partial Content";
+      }
+      SendAll(net, client, "HTTP/1.0 " + status + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+   };
+}
+
+std::vector<unsigned char> Ip(uint32_t ip)
+{
+   return { static_cast<unsigned char>(ip), static_cast<unsigned char>(ip >> 8), static_cast<unsigned char>(ip >> 16),
+            static_cast<unsigned char>(ip >> 24) };
+}
+}  // namespace
+
+TEST(M4Board, NetworkOffByTheSetting)
+{
+   M4Folder sd("sugarbox_m4_net_off");
+   Card c(sd);
+   std::vector<unsigned char> stat = c.m4.Send(M4Board::C_NETSTAT, {});
+   ASSERT_FALSE(stat.empty());
+   EXPECT_EQ(0, stat.back()) << "idle";
+   EXPECT_EQ(std::vector<unsigned char>({ 0xFF }), c.m4.Send(M4Board::C_NETSOCKET, { 0, 1, 6 }));
+   EXPECT_EQ(std::vector<unsigned char>({ 31 }), c.m4.Send(M4Board::C_NETRSSI, {}));
+   const std::vector<unsigned char> get = c.m4.Send(M4Board::C_HTTPGET, Bytes("127.0.0.1:1/x"));
+   EXPECT_NE(std::string::npos, Text(get).find("failed"));
+
+   ASSERT_TRUE(c.m4.SetSetting("Network", "1"));
+   stat = c.m4.Send(M4Board::C_NETSTAT, {});
+   EXPECT_EQ(5, stat.back()) << "connected";
+   EXPECT_NE(std::string::npos, Text(stat).find("Connected"));
+   // WiFi power off : idle again
+   c.m4.Send(M4Board::C_WIFIPOW, { 0 });
+   EXPECT_EQ(0, c.m4.Send(M4Board::C_NETSTAT, {}).back());
+   c.m4.Send(M4Board::C_WIFIPOW, { 1 });
+   EXPECT_EQ(5, c.m4.Send(M4Board::C_NETSTAT, {}).back());
+}
+
+TEST(M4Board, NetworkTcpClient)
+{
+   // Echo server : what it receives, back in upper case, then it closes
+   LocalServer server([](HostNetwork& net, HostNetwork::Socket client) {
+      std::string text = ReceiveUntil(net, client, [](const std::string& t) { return t.size() >= 5; });
+      for (char& ch : text) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+      SendAll(net, client, text);
+   });
+   M4Folder sd("sugarbox_m4_net_client");
+   Card c(sd);
+   ASSERT_TRUE(c.m4.SetSetting("Network", "1"));
+   const std::vector<unsigned char> socket = c.m4.Send(M4Board::C_NETSOCKET, { 0, 1, 6 });
+   ASSERT_EQ(1u, socket.size());
+   ASSERT_EQ(1, socket[0]);
+   const unsigned char* info = c.m4.SockInfo(1);
+   ASSERT_NE(nullptr, info);
+
+   std::vector<unsigned char> connect = { 1 };
+   const std::vector<unsigned char> ip = Ip(0x7F000001);
+   connect.insert(connect.end(), ip.begin(), ip.end());
+   connect.push_back(static_cast<unsigned char>(server.Port()));
+   connect.push_back(static_cast<unsigned char>(server.Port() >> 8));
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }), c.m4.Send(M4Board::C_NETCONNECT, connect));
+   ASSERT_TRUE(TickUntil(c.m4, [&] { return info[0] != M4Board::kSockConnecting; }));
+   EXPECT_EQ(M4Board::kSockIdle, info[0]) << "connected";
+
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }), c.m4.Send(M4Board::C_NETSEND, { 1, 5, 0, 'h', 'e', 'l', 'l', 'o' }));
+   ASSERT_TRUE(TickUntil(c.m4, [&] { return (info[2] | (info[3] << 8)) == 5; })) << "received waiting in the card";
+   EXPECT_EQ(M4Board::kSockIdle, info[0]) << "sent";
+   const std::vector<unsigned char> received = c.m4.Send(M4Board::C_NETRECV, { 1, 0, 8 });
+   ASSERT_EQ(8u, received.size());
+   EXPECT_EQ(0, received[0]);
+   EXPECT_EQ(5, received[1] | (received[2] << 8));
+   EXPECT_EQ("HELLO", std::string(received.begin() + 3, received.end()));
+   ASSERT_TRUE(TickUntil(c.m4, [&] { return info[0] == M4Board::kSockRemoteClosed; })) << "the server closed";
+   c.m4.Send(M4Board::C_NETCLOSE, { 1 });
+   EXPECT_EQ(0, info[0]);
+}
+
+TEST(M4Board, NetworkTcpServerAndLookup)
+{
+   M4Folder sd("sugarbox_m4_net_server");
+   Card c(sd);
+   ASSERT_TRUE(c.m4.SetSetting("Network", "1"));
+   // A free port of the host
+   HostNetwork net;
+   HostNetwork::Socket probe = net.OpenTcp();
+   ASSERT_TRUE(net.Bind(probe, 0x7F000001, 0));
+   const uint16_t port = net.LocalPort(probe);
+   net.Close(probe);
+
+   ASSERT_EQ(std::vector<unsigned char>({ 1 }), c.m4.Send(M4Board::C_NETSOCKET, { 0, 1, 6 }));
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }),
+             c.m4.Send(M4Board::C_NETBIND, { 1, 0, 0, 0, 0, static_cast<unsigned char>(port), static_cast<unsigned char>(port >> 8) }));
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }), c.m4.Send(M4Board::C_NETLISTEN, { 1 }));
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }), c.m4.Send(M4Board::C_NETACCEPT, { 1 }));
+   const unsigned char* info = c.m4.SockInfo(1);
+   EXPECT_EQ(M4Board::kSockAccepting, info[0]);
+
+   // A client of the host
+   HostNetwork::Socket client = net.OpenTcp();
+   ASSERT_TRUE(net.Connect(client, 0x7F000001, port));
+   ASSERT_TRUE(TickUntil(c.m4, [&] { return info[0] != M4Board::kSockAccepting; }));
+   EXPECT_EQ(M4Board::kSockIdle, info[0]);
+   EXPECT_EQ(127, info[7]) << "the address of the client, its first number at +7 (tcpserv.s)";
+   EXPECT_EQ(1, info[4]);
+   SendAll(net, client, "ping");
+   ASSERT_TRUE(TickUntil(c.m4, [&] { return info[2] == 4; }));
+   const std::vector<unsigned char> received = c.m4.Send(M4Board::C_NETRECV, { 1, 0x00, 0x08 });
+   EXPECT_EQ("ping", std::string(received.begin() + 3, received.end()));
+   c.m4.Send(M4Board::C_NETSEND, { 1, 4, 0, 'p', 'o', 'n', 'g' });
+   EXPECT_EQ(M4Board::kSockSending, info[0]) << "sent from the clock of the card";
+   ASSERT_TRUE(TickUntil(c.m4, [&] { return info[0] == M4Board::kSockIdle; }));
+   EXPECT_EQ("pong", ReceiveUntil(net, client, [](const std::string& t) { return t.size() >= 4; }));
+   net.Close(client);
+   c.m4.Send(M4Board::C_NETCLOSE, { 1 });
+
+   // Host name lookup : socket 0
+   EXPECT_EQ(std::vector<unsigned char>({ 1 }), c.m4.Send(M4Board::C_NETHOSTIP, Bytes("localhost")));
+   const unsigned char* lookup = c.m4.SockInfo(0);
+   EXPECT_EQ(M4Board::kSockLookup, lookup[0]);
+   ASSERT_TRUE(TickUntil(c.m4, [&] { return lookup[0] != M4Board::kSockLookup; }));
+   EXPECT_EQ(0, lookup[0]);
+   EXPECT_EQ(Ip(0x7F000001), std::vector<unsigned char>(lookup + 4, lookup + 8));
+}
+
+TEST(M4Board, NetworkHttpGetAndHttpMem)
+{
+   LocalServer server(HttpFiles({ { "/hello.txt", "hello world" }, { "/dir/prog.bas", "10 PRINT 1\r\n" } }));
+   M4Folder sd("sugarbox_m4_net_http");
+   Card c(sd);
+   ASSERT_TRUE(c.m4.SetSetting("Network", "1"));
+   const std::string host = "127.0.0.1:" + std::to_string(server.Port());
+
+   std::string message = Text(c.m4.Send(M4Board::C_HTTPGET, Bytes(host + "/hello.txt")));
+   EXPECT_NE(std::string::npos, message.find("Downloaded hello.txt")) << message;
+   EXPECT_EQ("hello world", sd.Content("hello.txt"));
+   // http://, '>' name, '@' silent
+   message = Text(c.m4.Send(M4Board::C_HTTPGET, Bytes("@http://" + host + "/dir/prog.bas>other.bas")));
+   EXPECT_EQ("", message);
+   EXPECT_EQ("10 PRINT 1\r\n", sd.Content("other.bas"));
+   message = Text(c.m4.Send(M4Board::C_HTTPGET, Bytes(host + "/missing.txt")));
+   EXPECT_NE(std::string::npos, message.find("failed")) << message;
+   EXPECT_FALSE(fs::exists(sd.Path() / "missing.txt"));
+
+   // |HTTPMEM : 5 bytes from offset 2, then read from the buffer
+   std::vector<unsigned char> mem = { 5, 0 };
+   const std::vector<unsigned char> url = Bytes(host + "/hello.txt, offset=0x2");
+   mem.insert(mem.end(), url.begin(), url.end());
+   const std::vector<unsigned char> size = c.m4.Send(M4Board::C_HTTPGETMEM, mem);
+   ASSERT_EQ(2u, size.size());
+   EXPECT_EQ(5, size[0] | (size[1] << 8));
+   const std::vector<unsigned char> copy = c.m4.Send(M4Board::C_COPYBUF, { 0, 0, 5, 0 });
+   EXPECT_EQ("llo w", std::string(copy.begin(), copy.end()));
+}
+
+TEST(M4Board, NetworkConfigurationOfNetset)
+{
+   M4Folder sd("sugarbox_m4_net_config");
+   Card c(sd);
+   c.m4.Send(M4Board::C_SETNETWORK, Bytes("name=CPC6128, ssid=NETGEAR, pw=12345678, dhcp=0, ip=10.0.0.37, tz=1"));
+   const std::string file = sd.Content("M4/config.txt");
+   EXPECT_NE(std::string::npos, file.find("ssid=NETGEAR")) << file;
+   std::vector<unsigned char> config = c.m4.Send(M4Board::C_GETNETWORK, {});
+   ASSERT_EQ(196u, config.size());
+   EXPECT_EQ("CPC6128", Text(config, 0));
+   EXPECT_EQ("NETGEAR", Text(config, 16));
+   EXPECT_EQ("12345678", Text(config, 48));
+   EXPECT_EQ(Ip(0x0A000025), std::vector<unsigned char>(config.begin() + 112, config.begin() + 116));
+   EXPECT_EQ(1, config[136]);
+   // Read again at power on
+   Card again(sd);
+   config = again.m4.Send(M4Board::C_GETNETWORK, {});
+   EXPECT_EQ("NETGEAR", Text(config, 16));
+}
+
+TEST(M4Board, HttpGetFromBasicAndRun)
+{
+   LocalServer server(HttpFiles({ { "/prog.bas", "10 POKE &4003,77\r\n" } }));
+   M4Folder sd("sugarbox_m4_net_basic");
+   M4Machine m(sd);
+   ASSERT_TRUE(m.machine->SetDeviceSetting("m4", "Network", "1"));
+   const std::string url = "127.0.0.1:" + std::to_string(server.Port()) + "/prog.bas";
+   ASSERT_TRUE(m.Type("wait 3000000\nkey_output '|HTTPGET,\"" + url + "\"\\(RET)'\nwait 3000000\n"
+                      "key_output 'RUN\"PROG\"\\(RET)'\nwait 3000000\n"));
+   EXPECT_EQ("10 POKE &4003,77\r\n", sd.Content("prog.bas"));
+   EXPECT_EQ(77, m.machine->GetMem()->Get(0x4003)) << "the program downloaded and run";
 }
