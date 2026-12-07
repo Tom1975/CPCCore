@@ -176,6 +176,7 @@ void ExpansionPort::UpdateMemory()
          if (window.ram_dis && !merged.ram_dis)
          {
             merged.ram_dis = true;
+            merged.ram_dis_on_writes = window.ram_dis_on_writes;
             merged.read = window.read;
             merged.write = window.write;
             merged.write_from = window.write_from;

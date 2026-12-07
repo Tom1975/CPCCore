@@ -20,11 +20,20 @@ namespace
         0, 0, nullptr, "*.bin;*.rom" },
       { "RomSlot", "ROM number", IDevice::Setting::Type::Integer, "6",
         "Upper ROM number of the M4 ROM (romconfig.bin) : 6 by default, 7 replaces AMSDOS", 0, 255, nullptr, nullptr },
+      { "NmiRom", "NMI ROM", IDevice::Setting::Type::File, "M4NMI.BIN",
+        "Hack menu of the M4 (M4NMI.BIN : nmirom.s of github M4Duke/m4hackmenu, in the firmware M4FIRM.BIN)", 0, 0,
+        nullptr, "*.bin;*.rom" },
    };
 
-   // DATAPORT, ACKPORT (A15-A8), and every OUT with A13 = 0 : the ROM select latch
+   const IDevice::Button kM4Buttons[] = {
+      { "Hack", "HACK", "Freezes the running program in the hack menu of the M4 (snapshot, pokes, memory)" },
+   };
+
+   // DATAPORT, ACKPORT (A15-A8), every OUT with A13 = 0 (the ROM select latch), and the snooped chips : A15 = 0 (Gate
+   // Array, RAM configuration), A14 = 0 (CRTC), A11 = 0 (PPI)
    const IExpansionDevice::IoRange kM4Ranges[] = { { 0xFF00, M4Board::kDataPort }, { 0xFF00, M4Board::kAckPort },
-                                                   { 0x2000, 0x0000 } };
+                                                   { 0x2000, 0x0000 }, { 0x8000, 0x0000 }, { 0x4000, 0x0000 },
+                                                   { 0x0800, 0x0000 } };
 
    std::string Upper(std::string text)
    {
@@ -126,7 +135,8 @@ namespace
       return name.size() > 4 && Upper(name.substr(name.size() - 4)) == ".DSK";
    }
 
-   constexpr unsigned int kStateVersion = 1;
+   // 1 : without the hack menu ; 2 : the NMI ROM and its state at the end
+   constexpr unsigned int kStateVersion = 2;
 
    // Error texts of ERA, REN, MKDIR and COPYF (PROVISIONAL : the texts of the firmware are not published)
    std::string ErrorText(unsigned char result)
@@ -145,7 +155,7 @@ namespace
    }
 }
 
-M4Board::M4Board() : image_(kRomSize, 0)
+M4Board::M4Board() : image_(kRomSize, 0), nmi_image_(kRomSize, 0)
 {
 }
 
@@ -153,8 +163,11 @@ template <class F> void M4Board::Remap(F change)
 {
    const unsigned char* upper = UpperRom();
    const unsigned char* lower = LowerRom();
+   const bool nmi_mapped = nmi_mapped_, nmi_ram_dis = nmi_ram_dis_;
    change();
-   if (port_ != nullptr && (upper != UpperRom() || lower != LowerRom())) port_->UpdateMemory();
+   if (port_ != nullptr
+       && (upper != UpperRom() || lower != LowerRom() || nmi_mapped != nmi_mapped_ || nmi_ram_dis != nmi_ram_dis_))
+      port_->UpdateMemory();
 }
 
 ///////////////////////////////////////////////////
@@ -171,6 +184,7 @@ std::string M4Board::GetSetting(const std::string& key) const
    if (key == "SdCard") return card_path_;
    if (key == "Rom") return rom_path_;
    if (key == "RomSlot") return std::to_string(slot_);
+   if (key == "NmiRom") return nmi_rom_path_;
    return std::string();
 }
 
@@ -191,6 +205,15 @@ bool M4Board::SetSetting(const std::string& key, const std::string& value)
 
 bool M4Board::SetFileSetting(const std::string& key, const std::string& path, const unsigned char* data, size_t size)
 {
+   if (key == "NmiRom")
+   {
+      nmi_rom_path_ = (data != nullptr && size != 0) ? path : std::string();
+      nmi_rom_file_.clear();
+      if (data != nullptr && size != 0) nmi_rom_file_.assign(data, data + std::min<size_t>(size, kRomSize));
+      // As the firmware flashed with a new NMI ROM : loaded again, its snooped registers lost
+      Remap([&] { LoadNmiImage(); });
+      return path.empty() || !nmi_rom_file_.empty();
+   }
    if (key != "Rom")
       return false;
    rom_path_ = (data != nullptr && size != 0) ? path : std::string();
@@ -240,6 +263,7 @@ std::string M4Board::SettingNote(const std::string& key) const
       return card_->IsReadOnly() ? "write protected" : std::string();
    }
    if (key == "Rom" && !has_rom_) return "no ROM : the card is not seen";
+   if (key == "NmiRom" && !has_nmi_rom_) return "no NMI ROM : the HACK button does nothing";
    if (key == "RomSlot" && config_from_card_) return "/M4/romconfig.bin : ROM " + std::to_string(config_.m4_rom_number);
    return std::string();
 }
@@ -247,10 +271,49 @@ std::string M4Board::SettingNote(const std::string& key) const
 ///////////////////////////////////////////////////
 // The card on the connector
 
+int M4Board::Buttons(const Button** buttons) const
+{
+   *buttons = kM4Buttons;
+   return static_cast<int>(sizeof kM4Buttons / sizeof kM4Buttons[0]);
+}
+
+bool M4Board::PressButton(const std::string& key)
+{
+   // The microcontroller pulls /NMI ; it maps the NMI ROM on the NMI response (NmiAcknowledge)
+   if (key != "Hack" || port_ == nullptr || !has_nmi_rom_ || nmi_mapped_ || hack_pending_ || card_ == nullptr
+       || card_->IsReadOnly())
+      return false;
+   // The menu keeps the RAM in /m4/tmp1.bin : the folder of the firmware (made at its first start), made here when
+   // the card has none. Without it the menu would restore the RAM from a file it could not write.
+   IHostStorage::Entry entry;
+   std::vector<std::string> folder;
+   bool exists = false;
+   if (!Resolve("/M4", true, folder, exists))
+      return false;
+   if (!exists && !card_->MakeDirectory(Join(folder)))
+      return false;
+   if (exists && (!card_->Stat(Join(folder), entry) || !entry.directory))
+      return false;
+   hack_pending_ = true;
+   port_->PulseNmi();
+   return true;
+}
+
 int M4Board::IoRanges(const IoRange** ranges) const
 {
    *ranges = kM4Ranges;
-   return 3;
+   return static_cast<int>(sizeof kM4Ranges / sizeof kM4Ranges[0]);
+}
+
+void M4Board::LoadNmiImage()
+{
+   std::fill(nmi_image_.begin(), nmi_image_.end(), 0);
+   std::copy(nmi_rom_file_.begin(), nmi_rom_file_.end(), nmi_image_.begin());
+   has_nmi_rom_ = !nmi_rom_file_.empty();
+   hack_pending_ = false;
+   nmi_mapped_ = false;
+   nmi_ram_dis_ = false;
+   nmi_off_armed_ = false;
 }
 
 void M4Board::LoadImage()
@@ -418,6 +481,7 @@ void M4Board::PowerOn()
       roms_off_ = false;
       roms_off_except_ = -1;
       LoadRomBoard();
+      LoadNmiImage();
    });
    LoadImage();
 }
@@ -425,8 +489,14 @@ void M4Board::PowerOn()
 void M4Board::Reset()
 {
    // The microcontroller is not reset with the CPC : the page, its configuration area and the files are kept. A
-   // command cut by the reset is dropped.
+   // command cut by the reset is dropped. The NMI ROM is unmapped : the CPC starts from its own lower ROM.
    command_.clear();
+   Remap([&] {
+      hack_pending_ = false;
+      nmi_mapped_ = false;
+      nmi_ram_dis_ = false;
+      nmi_off_armed_ = false;
+   });
 }
 
 void M4Board::SetLatch(unsigned char latch)
@@ -436,6 +506,19 @@ void M4Board::SetLatch(unsigned char latch)
 
 void M4Board::IoWrite(unsigned short address, unsigned char data)
 {
+   // Each decoder of the card sees the OUT on its own, as the chips of the CPC do (an OUT may reach several)
+   if (!nmi_mapped_) Snoop(address, data);
+
+   // RMR (Gate Array, data bits 7-6 = 10) after C_NMIOFF : the NMI ROM leaves #0000-#3FFF
+   if ((address & 0xC000) == 0x4000 && (data & 0xC0) == 0x80 && nmi_mapped_ && nmi_off_armed_)
+   {
+      Remap([&] {
+         nmi_mapped_ = false;
+         nmi_ram_dis_ = false;
+         nmi_off_armed_ = false;
+      });
+   }
+
    if ((address & 0x2000) == 0)
    {
       SetLatch(data);
@@ -456,8 +539,106 @@ void M4Board::IoWrite(unsigned short address, unsigned char data)
    }
 }
 
+void M4Board::Snoop(unsigned short address, unsigned char data)
+{
+   // Gate Array (A15 = 0, A14 = 1) : pen select, ink of the pen, RMR
+   if ((address & 0xC000) == 0x4000)
+   {
+      switch (data & 0xC0)
+      {
+      case 0x00:
+         // Bit 4 : the border (pen 16), else bits 0-3
+         Sna(kSnaGaPen) = (data & 0x10) ? 0x10 : (data & 0x0F);
+         break;
+      case 0x40:
+         Sna(kSnaPalette + std::min<unsigned int>(Sna(kSnaGaPen), 16)) = data & 0x1F;
+         break;
+      case 0x80:
+         Sna(kSnaRmr) = data;
+         break;
+      default:
+         break;
+      }
+   }
+   // RAM configuration (the PAL of the 6128 : A15 = 0, data bits 7-6 = 11)
+   if ((address & 0x8000) == 0 && (data & 0xC0) == 0xC0)
+      Sna(kSnaRamConfig) = data & 0x3F;
+   // CRTC (A14 = 0, A9 = 0) : A8 = 0 the register select, A8 = 1 its data
+   if ((address & 0x4200) == 0)
+   {
+      if ((address & 0x0100) == 0)
+         Sna(kSnaCrtcSelect) = data & 0x1F;
+      else if (Sna(kSnaCrtcSelect) < 18)
+         Sna(kSnaCrtc + Sna(kSnaCrtcSelect)) = data;
+   }
+   // ROM select (A13 = 0)
+   if ((address & 0x2000) == 0)
+      Sna(kSnaRomSelect) = data;
+   // PPI (A11 = 0) : A9-A8 the port A, B, C or the control word
+   if ((address & 0x0800) == 0)
+   {
+      const unsigned int port = (address >> 8) & 3;
+      if (port < 3)
+      {
+         Sna(kSnaPpi + port) = data;
+      }
+      else if (data & 0x80)
+      {
+         Sna(kSnaPpi + 3) = data;
+      }
+      else
+      {
+         // Bit set / reset of the port C
+         const unsigned char bit = static_cast<unsigned char>(1 << ((data >> 1) & 7));
+         Sna(kSnaPpi + 2) = (data & 1) ? (Sna(kSnaPpi + 2) | bit) : (Sna(kSnaPpi + 2) & ~bit);
+      }
+      if (port == 0 || port >= 2) SnoopPsg();
+   }
+}
+
+void M4Board::SnoopPsg()
+{
+   // The AY latches the port A while BDIR / BC1 (port C bits 7-6) are 11 (register address) or 10 (data)
+   const unsigned char port_a = Sna(kSnaPpi);
+   switch (Sna(kSnaPpi + 2) & 0xC0)
+   {
+   case 0xC0:
+      Sna(kSnaPsgSelect) = port_a;
+      break;
+   case 0x80:
+      if (Sna(kSnaPsgSelect) < 16) Sna(kSnaPsg + Sna(kSnaPsgSelect)) = port_a;
+      break;
+   default:
+      break;
+   }
+}
+
+void M4Board::NmiAcknowledge()
+{
+   if (!hack_pending_)
+      return;
+   // The NMI response : the NMI ROM on #0000-#3FFF, with RAMDIS on the reads until C_RAMDISOFF. The microcontroller
+   // gives the menu the number of the M4 ROM (byte 0).
+   nmi_image_[0] = static_cast<unsigned char>(config_.m4_rom_number);
+   Remap([&] {
+      hack_pending_ = false;
+      nmi_mapped_ = true;
+      nmi_ram_dis_ = true;
+      nmi_off_armed_ = false;
+   });
+}
+
 bool M4Board::GetMemoryWindow(int page, MemoryWindow& window) const
 {
+   if (page == 0 && nmi_mapped_)
+   {
+      // ROMDIS over the lower ROM ; RAMDIS gated by /RD : the reads only
+      window.rom_dis = true;
+      window.ram_dis = nmi_ram_dis_;
+      window.ram_dis_on_writes = false;
+      window.read = const_cast<unsigned char*>(nmi_image_.data());
+      return true;
+   }
    // ROMDIS on the pages of the upper and the lower ROM : the memory map applies it only while that ROM is enabled
    const unsigned char* rom = page == 3 ? UpperRom() : page == 0 ? LowerRom() : nullptr;
    if (rom == nullptr)
@@ -570,12 +751,16 @@ void M4Board::Execute()
    case C_WRITE:
    case C_WRITE2:
    {
+      // C_WRITE : fd, the data. C_WRITE2 : fd, the size (2 bytes), the data (more than the 255 bytes of a size byte)
       OpenFile* file = File(fd);
+      const size_t from = command == C_WRITE2 ? 3 : 1;
+      size_t size = in.size() > from ? in.size() - from : 0;
+      if (command == C_WRITE2 && in.size() >= 3) size = std::min<size_t>(size, in[1] | (in[2] << 8));
       unsigned char result = FR_OK;
       if (file == nullptr) result = FR_INVALID_OBJECT;
       else if (file->in_image) result = FR_WRITE_PROTECTED;
       else if (!file->writable) result = FR_DENIED;
-      else if (in.size() > 1 && card_->Write(file->handle, in.data() + 1, static_cast<int>(in.size() - 1)) != static_cast<int>(in.size() - 1))
+      else if (size != 0 && card_->Write(file->handle, in.data() + from, static_cast<int>(size)) != static_cast<int>(size))
          result = FR_DISK_ERR;
       out.push_back(result);
       break;
@@ -684,12 +869,16 @@ void M4Board::Execute()
    }
    case C_RENAME:
    case C_COPYFILE:
+   case C_COPYFILE2:
    {
-      // "new\0old" for C_RENAME, "source\0destination\0" for C_COPYFILE
+      // "new\0old" for C_RENAME, "source\0destination\0" for C_COPYFILE, "destination\0source\0" for C_COPYFILE2
+      // (the hack menu)
       const std::string first = String(in, 0);
       const std::string second = String(in, first.size() + 1);
       std::string message;
-      const unsigned char result = command == C_RENAME ? Rename(first, second, message) : CopyFile(first, second, message);
+      const unsigned char result = command == C_RENAME     ? Rename(first, second, message)
+                                   : command == C_COPYFILE ? CopyFile(first, second, message)
+                                                           : CopyFile(second, first, message);
       out.push_back(result);
       Append(out, message);
       break;
@@ -763,22 +952,34 @@ void M4Board::Execute()
    }
    case C_ROMWRITE:
    {
-      // data[0-1] : offset, data[2-3] : size, data[4] : ROM (0 : the M4 ROM, 255 : the NMI ROM, not modelled)
-      if (in.size() >= 5 && in[4] == 0)
+      // data[0-1] : address (A0-A13 : the offset in the page, the ROM writes #C000-#FFFF, the hack menu #0000-#3FFF),
+      // data[2-3] : size, data[4] : ROM (0 : the M4 ROM, 255 : the NMI ROM)
+      if (in.size() >= 5 && (in[4] == 0 || in[4] == 0xFF))
       {
-         const unsigned int to = in[0] | (in[1] << 8);
+         std::vector<unsigned char>& rom = in[4] == 0 ? image_ : nmi_image_;
+         const unsigned int to = (in[0] | (in[1] << 8)) & (kRomSize - 1);
          const unsigned int size = std::min<unsigned int>(in[2] | (in[3] << 8), static_cast<unsigned int>(in.size() - 5));
-         for (unsigned int i = 0; i < size && to + i < kRomSize; i++) image_[to + i] = in[5 + i];
+         for (unsigned int i = 0; i < size && to + i < kRomSize; i++) rom[to + i] = in[5 + i];
       }
       out.push_back(FR_OK);
       break;
    }
+   case C_NMIOFF:
+      // The next RMR write unmaps the NMI ROM
+      nmi_off_armed_ = true;
+      out.push_back(FR_OK);
+      break;
+   case C_RAMDISOFF:
+      Remap([&] { nmi_ram_dis_ = false; });
+      out.push_back(FR_OK);
+      break;
    case C_ROMCP:
    {
       // data[0-1] : destination, data[2] : source bank, data[3-4] : source, data[5] : destination bank, data[6-7] : size
       if (in.size() >= 8 && in[2] == 0 && in[5] == 0)
       {
-         const unsigned int to = in[0] | (in[1] << 8), from = in[3] | (in[4] << 8), size = in[6] | (in[7] << 8);
+         const unsigned int to = (in[0] | (in[1] << 8)) & (kRomSize - 1), from = (in[3] | (in[4] << 8)) & (kRomSize - 1),
+                            size = in[6] | (in[7] << 8);
          if (to + size <= kRomSize && from + size <= kRomSize)
             std::memmove(image_.data() + to, image_.data() + from, size);
       }
@@ -1491,12 +1692,20 @@ void M4Board::SaveState(std::vector<unsigned char>& out) const
    state.U32(static_cast<uint32_t>(roms_off_except_));
    // The flash of the slots : what the card read, the files may have changed since
    for (int slot = 0; slot < kNbSlots; slot++) state.Bytes(slots_[slot]);
+   // Hack menu : the NMI ROM with its snooped registers, the mapping
+   state.Bytes(nmi_image_);
+   state.U8(has_nmi_rom_);
+   state.U8(hack_pending_);
+   state.U8(nmi_mapped_);
+   state.U8(nmi_ram_dis_);
+   state.U8(nmi_off_armed_);
 }
 
 bool M4Board::LoadState(const unsigned char* data, size_t size)
 {
    StateReader state(data, size);
-   if (state.U8() != kStateVersion)
+   const unsigned int version = state.U8();
+   if (version != 1 && version != kStateVersion)
       return false;
    std::vector<unsigned char> image = state.Bytes();
    const bool has_rom = state.U8() != 0;
@@ -1546,7 +1755,19 @@ bool M4Board::LoadState(const unsigned char* data, size_t size)
       slot = state.Bytes();
       if (!slot.empty() && slot.size() != kRomSize) slot.clear();
    }
-   if (!state.Ok() || image.size() != kRomSize)
+   // Version 1 : no hack menu state, the NMI ROM as loaded now
+   std::vector<unsigned char> nmi_image = nmi_image_;
+   bool has_nmi_rom = has_nmi_rom_, hack_pending = false, nmi_mapped = false, nmi_ram_dis = false, nmi_off_armed = false;
+   if (version >= 2)
+   {
+      nmi_image = state.Bytes();
+      has_nmi_rom = state.U8() != 0;
+      hack_pending = state.U8() != 0;
+      nmi_mapped = state.U8() != 0;
+      nmi_ram_dis = state.U8() != 0;
+      nmi_off_armed = state.U8() != 0;
+   }
+   if (!state.Ok() || image.size() != kRomSize || nmi_image.size() != kRomSize)
       return false;
 
    CloseAll();
@@ -1561,6 +1782,12 @@ bool M4Board::LoadState(const unsigned char* data, size_t size)
       roms_off_ = roms_off;
       roms_off_except_ = roms_off_except;
       for (int slot = 0; slot < kNbSlots; slot++) slots_[slot] = slots[slot];
+      nmi_image_ = nmi_image;
+      has_nmi_rom_ = has_nmi_rom;
+      hack_pending_ = hack_pending;
+      nmi_mapped_ = nmi_mapped;
+      nmi_ram_dis_ = nmi_ram_dis;
+      nmi_off_armed_ = nmi_off_armed;
    });
    // The page may have changed while the same ROM stays selected
    if (port_ != nullptr) port_->UpdateMemory();

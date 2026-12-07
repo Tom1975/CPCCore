@@ -147,6 +147,31 @@ public:
    // A note shown with the value of a setting (the name of the ROM read from a file...), "" for none.
    virtual std::string SettingNote(const std::string& /*key*/) const { return std::string(); }
 
+   // A button of the device (the HACK button of the M4 Board...) : the frontends and the debug server show the buttons
+   // a device declares, and press them through EmulatorEngine::PressDeviceButton, which calls PressButton from the
+   // emulation thread, between two instructions.
+   struct Button
+   {
+      const char* key;
+      const char* label;
+      const char* help;
+   };
+   virtual int Buttons(const Button** buttons) const
+   {
+      *buttons = nullptr;
+      return 0;
+   }
+   const Button* FindButton(const std::string& key) const
+   {
+      const Button* buttons = nullptr;
+      const int count = Buttons(&buttons);
+      for (int i = 0; i < count; i++)
+         if (key == buttons[i].key) return &buttons[i];
+      return nullptr;
+   }
+   // The button pressed (and released). False when the device ignores it now (nothing changed).
+   virtual bool PressButton(const std::string& /*key*/) { return false; }
+
    // Saved states (MachineState, chunk DEVC) : what the device holds that its settings do not give back (latches,
    // RAM), for the devices without a chunk of their own. HasState false : nothing saved. LoadState gets what
    // SaveState wrote, false when it is not a valid state (the device keeps its state).

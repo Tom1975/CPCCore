@@ -45,13 +45,35 @@
 // /RESET : the card resets the CPC after C_M4OFF (|M4ROMOFF) and C_ROMSOFF with its reset flag (|ROMSOFF) :
 // ExpansionPort::PulseReset.
 //
+// Hack menu (button "Hack" : the HACK button of the card, or its web page ; source of the NMI ROM : github
+// M4Duke/m4hackmenu, nmirom.s, embedded in M4FIRM.BIN v2.0.8 at #F9A0 : setting "NmiRom", M4NMI.BIN) :
+// - Snooping : while the NMI ROM is not mapped, the card decodes the OUTs to the write-only registers of the CPC as
+//   their chips do (Gate Array A15 = 0 A14 = 1 : pen, inks, RMR ; RAM configuration A15 = 0 with data bits 7-6 = 11 ;
+//   CRTC A14 = 0 A9 = 0, A8 the select / data ; ROM select A13 = 0 ; PPI A11 = 0, A9-A8 the port) and keeps them in
+//   the SNA header of the NMI ROM (#0100, the offsets of a SNA file : #2E pen, #2F palette, #40 RMR, #41 RAM
+//   configuration, #42-#54 CRTC, #55 ROM, #56-#59 PPI, #5A-#6A PSG). The PSG registers are the port A latch taken
+//   while the port C bits 7-6 (BDIR, BC1) are 11 (address) or 10 (data), as the AY latches them. Byte 0 of the ROM :
+//   the M4 ROM number.
+// - The button pulls /NMI. On the /M1 of the NMI response the card maps its NMI ROM on #0000-#3FFF : ROMDIS (it
+//   replaces the lower ROM while the lower ROM is enabled) and RAMDIS on the reads only (gated by /RD : the pushes of
+//   the Z80A go to the RAM), so the fetch at #0066 reads the NMI ROM whatever the RMR. C_RAMDISOFF releases RAMDIS :
+//   the NMI ROM is then seen only while the lower ROM is enabled (the menu reads the stack with both ROMs off).
+//   C_NMIOFF arms the end : the next RMR write unmaps the NMI ROM (the menu returns through a jumper at #FFF0 in the
+//   M4 ROM, that writes the RMR of the program first).
+// - C_ROMWRITE bank 255 writes the NMI ROM (the CPU registers of the SNA header, the keyboard layout at #0001).
+//
+// PROVISIONAL (RealCpc README, P25 bis) : the NMI ROM mapped on the /M1 of the NMI response (not when /NMI is
+// pulled), RAMDIS on the reads only, the decode of the snooped OUTs (the partial decode of the chips), the PPI control
+// mode word not clearing the snooped ports, the NMI ROM unmapped by /RESET, the HACK button ignored while the NMI ROM is
+// mapped.
+//
 // PROVISIONAL (RealCpc README, P25) : the decoding of #FE00 / #FC00 (A15-A8 only), the response in place before the
 // next instruction (no /WAIT), the numbers of the "real mode" file descriptors, the bytes 6-7 of the C_READ2 response,
 // the size string of the directory entries and the error texts ; the slots answering at "first ROM number" + slot,
 // the user 0 only and the system files hidden in a DSK, the result of C_READSECTOR out of a DSK, the C_DSKEXT
 // protocol (result 0 while a file was copied, its name as message ; 255 at the end), C_ROMSOFF data[0] a ROM number
 // (255 : none) that stays enabled.
-// Not modelled : WiFi and network commands (answered "not available"), NMI / hack menu (C_ROMLOW 2 maps no ROM),
+// Not modelled : WiFi and network commands (answered "not available"), C_ROMLOW 2 (maps no ROM), C_NMI,
 // cartridges (|CTR), the UART of the 1.x cards, DSK formats other than AMSDOS DATA / SYSTEM / IBM.
 class M4Board : public IExpansionDevice
 {
@@ -85,7 +107,10 @@ public:
       C_SDWRITE = 0x4315,
       C_FSTAT = 0x4316,
       C_ROMSOFF = 0x4318,
+      C_NMIOFF = 0x4319,
+      C_RAMDISOFF = 0x431A,
       C_WRITE2 = 0x431B,
+      C_COPYFILE2 = 0x431C,
       C_NMI = 0x431D,
       C_HTTPGET = 0x4320,
       C_SETNETWORK = 0x4321,
@@ -144,6 +169,18 @@ public:
    static constexpr int kNbSlots = 32;
    static constexpr int kRomConfigHeader = 32;
    static constexpr int kRomConfigEntry = 33;
+   // NMI ROM : its SNA header (offsets of a SNA file from here)
+   static constexpr unsigned int kSnaHeader = 0x100;
+   static constexpr unsigned int kSnaGaPen = 0x2E;
+   static constexpr unsigned int kSnaPalette = 0x2F;
+   static constexpr unsigned int kSnaRmr = 0x40;
+   static constexpr unsigned int kSnaRamConfig = 0x41;
+   static constexpr unsigned int kSnaCrtcSelect = 0x42;
+   static constexpr unsigned int kSnaCrtc = 0x43;
+   static constexpr unsigned int kSnaRomSelect = 0x55;
+   static constexpr unsigned int kSnaPpi = 0x56;
+   static constexpr unsigned int kSnaPsgSelect = 0x5A;
+   static constexpr unsigned int kSnaPsg = 0x5B;
 
    // The header of /M4/romconfig.bin
    struct RomConfig
@@ -173,10 +210,14 @@ public:
    bool SetStorageSetting(const std::string& key, const std::string& path, std::unique_ptr<IHostStorage> storage) override;
    std::string SettingNote(const std::string& key) const override;
 
+   int Buttons(const Button** buttons) const override;
+   bool PressButton(const std::string& key) override;
+
    int IoRanges(const IoRange** ranges) const override;
    void PowerOn() override;
    void Reset() override;
    void IoWrite(unsigned short address, unsigned char data) override;
+   void NmiAcknowledge() override;
    bool GetMemoryWindow(int page, MemoryWindow& window) const override;
 
    // State : the ROM page (variables of the M4 ROM, configuration area), the latch, the switches, the directory, the
@@ -188,6 +229,11 @@ public:
    // For tests and the debugger
    const unsigned char* Rom() const { return image_.data(); }
    bool HasRom() const { return has_rom_; }
+   const unsigned char* NmiRom() const { return nmi_image_.data(); }
+   bool HasNmiRom() const { return has_nmi_rom_; }
+   // The NMI ROM is on #0000-#3FFF (from the NMI response to the RMR write after C_NMIOFF)
+   bool NmiMapped() const { return nmi_mapped_; }
+   bool NmiRamDis() const { return nmi_ram_dis_; }
    bool RomEnabled() const { return rom_enabled_; }
    // ROM number of the M4 ROM : /M4/romconfig.bin when the card has one, else the setting
    int RomSlot() const { return config_.m4_rom_number; }
@@ -229,6 +275,11 @@ private:
 
    unsigned short RomWord(unsigned int offset) const { return image_[offset] | (image_[offset + 1] << 8); }
    void LoadImage();
+   void LoadNmiImage();
+   // The OUTs to the write-only registers of the CPC, kept in the SNA header of the NMI ROM
+   void Snoop(unsigned short address, unsigned char data);
+   void SnoopPsg();
+   unsigned char& Sna(unsigned int offset) { return nmi_image_[kSnaHeader + offset]; }
    void SetLatch(unsigned char latch);
    // What the card drives on #C000-#FFFF and #0000-#3FFF now (nullptr : nothing, no ROMDIS)
    const unsigned char* UpperRom() const;
@@ -285,6 +336,8 @@ private:
    std::string card_path_;
    std::string rom_path_;
    std::vector<unsigned char> rom_file_;
+   std::string nmi_rom_path_;
+   std::vector<unsigned char> nmi_rom_file_;
    int slot_ = 6;
 
    // The card
@@ -315,4 +368,12 @@ private:
    unsigned char lower_map_ = 1;   // C_ROMLOW : 0 the lower ROM of the CPC, 1 the slot (when enabled), 2 hack menu
    bool roms_off_ = false;         // C_ROMSOFF : until the power is cut
    int roms_off_except_ = -1;
+
+   // Hack menu
+   std::vector<unsigned char> nmi_image_;   // the NMI ROM, in the RAM of the microcontroller
+   bool has_nmi_rom_ = false;
+   bool hack_pending_ = false;   // /NMI pulled, the card waits for the NMI response
+   bool nmi_mapped_ = false;
+   bool nmi_ram_dis_ = false;
+   bool nmi_off_armed_ = false;  // C_NMIOFF : the next RMR write unmaps the NMI ROM
 };

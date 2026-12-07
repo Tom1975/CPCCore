@@ -565,6 +565,155 @@ TEST(M4Board, SavedStateKeepsFilesDirectoryAndSlots)
    EXPECT_FALSE(m4.LoadState(state.data(), 10)) << "a cut state is refused";
 }
 
+std::vector<unsigned char> NmiRomFile()
+{
+   std::ifstream stream(TestWorkspace::Fixture("ROM/M4NMI.BIN"), std::ios::binary);
+   return std::vector<unsigned char>((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+}
+
+TEST(M4Board, HackMenuSnoopsTheRegistersAndMapsItsRomOnTheNmi)
+{
+   M4Folder sd("sugarbox_m4_hack");
+   Card c(sd);
+   const std::vector<unsigned char> nmi = NmiRomFile();
+   ASSERT_GT(nmi.size(), 0x200u);
+   EXPECT_TRUE(c.m4.SetFileSetting("NmiRom", "M4NMI.BIN", nmi.data(), nmi.size()));
+   ExpansionPort port;
+   ASSERT_TRUE(port.Plug(&c.m4));
+   ASSERT_TRUE(c.m4.HasNmiRom());
+   auto sna = [&](unsigned int offset) { return c.m4.NmiRom()[M4Board::kSnaHeader + offset]; };
+
+   // Gate Array : border, pen 2 and its ink, RMR ; RAM configuration
+   c.m4.IoWrite(0x7F00, 0x10);
+   c.m4.IoWrite(0x7F00, 0x54);
+   c.m4.IoWrite(0x7F00, 0x02);
+   c.m4.IoWrite(0x7F00, 0x4B);
+   c.m4.IoWrite(0x7F00, 0x8D);
+   c.m4.IoWrite(0x7F00, 0xC4);
+   EXPECT_EQ(0x14, sna(M4Board::kSnaPalette + 16));
+   EXPECT_EQ(0x0B, sna(M4Board::kSnaPalette + 2));
+   EXPECT_EQ(2, sna(M4Board::kSnaGaPen));
+   EXPECT_EQ(0x8D, sna(M4Board::kSnaRmr));
+   EXPECT_EQ(4, sna(M4Board::kSnaRamConfig));
+   // CRTC, ROM select
+   c.m4.IoWrite(0xBC00, 1);
+   c.m4.IoWrite(0xBD00, 40);
+   c.m4.IoWrite(0xBC00, 12);
+   c.m4.IoWrite(0xBD00, 0x30);
+   c.m4.IoWrite(0xDF00, 7);
+   EXPECT_EQ(40, sna(M4Board::kSnaCrtc + 1));
+   EXPECT_EQ(0x30, sna(M4Board::kSnaCrtc + 12));
+   EXPECT_EQ(12, sna(M4Board::kSnaCrtcSelect));
+   EXPECT_EQ(7, sna(M4Board::kSnaRomSelect));
+   // PSG through the PPI : port C written, then bit set / reset of the control port
+   c.m4.IoWrite(0xF400, 7);
+   c.m4.IoWrite(0xF600, 0xC0);
+   c.m4.IoWrite(0xF600, 0x00);
+   c.m4.IoWrite(0xF400, 0x3F);
+   c.m4.IoWrite(0xF600, 0x80);
+   c.m4.IoWrite(0xF600, 0x00);
+   EXPECT_EQ(0x3F, sna(M4Board::kSnaPsg + 7));
+   c.m4.IoWrite(0xF400, 8);
+   c.m4.IoWrite(0xF700, 0x0D);   // bit 6 set
+   c.m4.IoWrite(0xF700, 0x0F);   // bit 7 set : address
+   c.m4.IoWrite(0xF700, 0x0E);   // bit 7 reset
+   c.m4.IoWrite(0xF700, 0x0C);   // bit 6 reset : inactive
+   EXPECT_EQ(8, sna(M4Board::kSnaPsgSelect));
+   c.m4.IoWrite(0xF400, 0x0A);
+   c.m4.IoWrite(0xF700, 0x0F);   // bit 7 set : data
+   c.m4.IoWrite(0xF700, 0x0E);
+   EXPECT_EQ(0x0A, sna(M4Board::kSnaPsg + 8));
+   EXPECT_EQ(0x00, sna(M4Board::kSnaPpi + 2));
+   // The AY latch follows the port A while BDIR / BC1 select it : a port A written during the strobe is taken
+   c.m4.IoWrite(0xF600, 0x80);
+   c.m4.IoWrite(0xF400, 0x0B);
+   c.m4.IoWrite(0xF600, 0x00);
+   EXPECT_EQ(0x0B, sna(M4Board::kSnaPsg + 8));
+
+   // HACK : /NMI pulled, the ROM mapped on the NMI response only
+   IExpansionDevice::MemoryWindow window;
+   EXPECT_TRUE(c.m4.PressButton("Hack"));
+   EXPECT_FALSE(c.m4.NmiMapped());
+   EXPECT_FALSE(c.m4.GetMemoryWindow(0, window));
+   c.m4.NmiAcknowledge();
+   ASSERT_TRUE(c.m4.NmiMapped());
+   EXPECT_FALSE(c.m4.PressButton("Hack")) << "ignored while the menu runs";
+   EXPECT_TRUE(fs::is_directory(sd.Path() / "M4")) << "the folder of the firmware, for /m4/tmp1.bin";
+   EXPECT_EQ(c.m4.RomSlot(), c.m4.NmiRom()[0]);
+   ASSERT_TRUE(c.m4.GetMemoryWindow(0, window));
+   EXPECT_TRUE(window.rom_dis);
+   EXPECT_TRUE(window.ram_dis);
+   EXPECT_FALSE(window.ram_dis_on_writes) << "the pushes of the NMI response go to the RAM";
+   EXPECT_EQ(0xC3, window.read[0x66]) << "JP main";
+
+   // Frozen while the menu runs : its own OUTs are not kept
+   c.m4.IoWrite(0xBC00, 1);
+   c.m4.IoWrite(0xBD00, 80);
+   c.m4.IoWrite(0x7F00, 0x82);
+   EXPECT_EQ(40, sna(M4Board::kSnaCrtc + 1));
+   EXPECT_EQ(0x8D, sna(M4Board::kSnaRmr));
+   EXPECT_TRUE(c.m4.NmiMapped()) << "a RMR write before C_NMIOFF keeps the ROM";
+
+   // C_ROMWRITE : the NMI ROM (bank 255) and the M4 ROM at #FFF0 (A0-A13)
+   c.m4.Send(M4Board::C_ROMWRITE, { 0x11, 0x01, 0x02, 0x00, 0xFF, 0x12, 0x34 });
+   EXPECT_EQ(0x12, c.m4.NmiRom()[0x111]);
+   EXPECT_EQ(0x34, c.m4.NmiRom()[0x112]);
+   c.m4.Send(M4Board::C_ROMWRITE, { 0xF0, 0xFF, 0x01, 0x00, 0x00, 0xED });
+   EXPECT_EQ(0xED, c.m4.Rom()[0x3FF0]);
+
+   // C_RAMDISOFF : the ROM stays over the lower ROM only ; C_NMIOFF : unmapped by the next RMR write
+   c.m4.Send(M4Board::C_RAMDISOFF, {});
+   window = IExpansionDevice::MemoryWindow();
+   ASSERT_TRUE(c.m4.GetMemoryWindow(0, window));
+   EXPECT_TRUE(window.rom_dis);
+   EXPECT_FALSE(window.ram_dis);
+   c.m4.Send(M4Board::C_NMIOFF, {});
+   EXPECT_TRUE(c.m4.NmiMapped());
+   c.m4.IoWrite(0xBC00, 2);   // not a RMR write
+   EXPECT_TRUE(c.m4.NmiMapped());
+   c.m4.IoWrite(0x7F00, 0x89);
+   EXPECT_FALSE(c.m4.NmiMapped());
+   window = IExpansionDevice::MemoryWindow();
+   EXPECT_FALSE(c.m4.GetMemoryWindow(0, window));
+   // Snooping again
+   c.m4.IoWrite(0x7F00, 0x8E);
+   EXPECT_EQ(0x8E, sna(M4Board::kSnaRmr));
+
+   // /RESET unmaps the ROM
+   EXPECT_TRUE(c.m4.PressButton("Hack"));
+   c.m4.NmiAcknowledge();
+   EXPECT_TRUE(c.m4.NmiMapped());
+   c.m4.Reset();
+   EXPECT_FALSE(c.m4.NmiMapped());
+
+   // Without NMI ROM : the button does nothing
+   EXPECT_TRUE(c.m4.SetFileSetting("NmiRom", "", nullptr, 0));
+   EXPECT_FALSE(c.m4.PressButton("Hack"));
+   port.Unplug(&c.m4);
+}
+
+TEST(M4Board, Write2AndCopyFile2OfTheHackMenu)
+{
+   M4Folder sd("sugarbox_m4_write2");
+   sd.Write("M4/src.bin", "0123456789");
+   Card c(sd);
+   // C_WRITE2 : fd, size (2 bytes), data
+   const std::pair<int, int> fd = c.Open(M4Board::FA_CREATE_ALWAYS | M4Board::FA_WRITE | M4Board::FA_REALMODE, "/M4/w2.bin");
+   ASSERT_EQ(0, fd.second);
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }),
+             c.m4.Send(M4Board::C_WRITE2, { static_cast<unsigned char>(fd.first), 3, 0, 'a', 'b', 'c' }));
+   c.m4.Send(M4Board::C_CLOSE, { static_cast<unsigned char>(fd.first) });
+   EXPECT_EQ("abc", sd.Content("M4/w2.bin"));
+   // C_COPYFILE2 : destination first
+   std::vector<unsigned char> names = Bytes("copy.bin");
+   const std::vector<unsigned char> source = Bytes("/m4/src.bin");
+   names.insert(names.end(), source.begin(), source.end());
+   const std::vector<unsigned char> out = c.m4.Send(M4Board::C_COPYFILE2, names);
+   ASSERT_FALSE(out.empty());
+   EXPECT_EQ(0, out[0]);
+   EXPECT_EQ("0123456789", sd.Content("copy.bin"));
+}
+
 namespace
 {
 class M4CslHost : public ICslHost
@@ -599,6 +748,8 @@ struct M4Machine
       const std::vector<unsigned char> rom = M4Rom();
       EXPECT_EQ(M4Board::kRomSize, rom.size());
       EXPECT_TRUE(board->GetM4Board()->SetFileSetting("Rom", "M4ROM.BIN", rom.data(), rom.size()));
+      const std::vector<unsigned char> nmi = NmiRomFile();
+      EXPECT_TRUE(board->GetM4Board()->SetFileSetting("NmiRom", "M4NMI.BIN", nmi.data(), nmi.size()));
       EXPECT_TRUE(machine->SetDeviceSetting("m4", "SdCard", sd.Path().u8string()));
       machine->OnOff();
    }
@@ -661,4 +812,70 @@ TEST(M4Board, M4RomRunsFromADskImageAndResetsTheCpcOnM4RomOff)
    ASSERT_TRUE(m.Type("key_output '|M4ROMOFF\\(RET)'\nwait 3000000\n"));
    EXPECT_FALSE(m4->RomEnabled());
    EXPECT_EQ(0xCF, m.machine->GetMem()->Get(0xBB00)) << "KM INITIALISE (RST 1) : the firmware started again";
+}
+
+TEST(M4Board, HackMenuFreezesSavesASnapshotAndResumes)
+{
+   M4Folder sd("sugarbox_m4_hack_machine");
+   M4Machine m(sd);
+   M4Board* m4 = m.machine->GetMotherboard()->GetM4Board();
+   Memory* memory = m.machine->GetMem();
+   // A program that runs as a game does : DI, both ROMs off (RMR #8D), a counter at &4000. The menu returns through a
+   // jumper at #FFF0 that selects the ROM of the program : with the upper ROM enabled (a BASIC program), the rest of
+   // the jumper would be read from that ROM.
+   // F3 DI ; 01 8D 7F LD BC,#7F8D ; ED 49 OUT (C),C ; 21 00 40 LD HL,#4000 ; 34 INC (HL) ; 18 FD JR -3
+   ASSERT_TRUE(m.Type("wait 3000000\n"
+                      "key_output '10 MODE 1:BORDER 3:INK 1,6:FOR I=0 TO 11:READ A:POKE &8000+I,A:NEXT:CALL &8000\\(RET)'\n"
+                      "key_output '20 DATA &F3,1,&8D,&7F,&ED,&49,&21,0,&40,&34,&18,&FD\\(RET)'\n"
+                      "key_output 'RUN\\(RET)'\nwait 2000000\n"));
+   const unsigned char running = memory->Get(0x4000);
+   ASSERT_TRUE(m.Type("wait 1000\n"));
+   ASSERT_NE(running, memory->Get(0x4000)) << "the program runs";
+
+   // HACK : the menu runs, the program is frozen, its RAM kept in /m4/tmp1.bin
+   ASSERT_TRUE(m.machine->PressDeviceButton("m4", "Hack"));
+   ASSERT_TRUE(m.Type("wait 3000000\n"));
+   ASSERT_TRUE(m4->NmiMapped());
+   const unsigned char frozen = memory->Get(0x4000);
+   ASSERT_TRUE(m.Type("wait 1000000\n"));
+   EXPECT_EQ(frozen, memory->Get(0x4000)) << "frozen while the menu runs";
+   const std::string temp = sd.Content("M4/tmp1.bin");
+   ASSERT_GE(temp.size(), 0x100u + 0x10000u);
+   EXPECT_EQ("MV - SNA", temp.substr(0, 8));
+   EXPECT_EQ(frozen, static_cast<unsigned char>(temp[0x100 + 0x4000])) << "the RAM of the program";
+   EXPECT_EQ(40, temp[0x43 + 1]) << "CRTC R1 of MODE 1";
+   EXPECT_EQ(0x8D, static_cast<unsigned char>(temp[0x40])) << "RMR of the program";
+
+   // (S)ave snapshot : a name, RETURN ; the menu takes a key held through its check (every 15 frames)
+   ASSERT_TRUE(m.Type("key_delay 400000 400000\nkey_output 'S'\nwait 1000000\n"
+                      "key_delay 80000 160000 400000\nkey_output 'HACK.SNA\\(RET)'\nwait 8000000\n"));
+   std::string snapshot;
+   for (const auto& entry : fs::directory_iterator(sd.Path()))
+      if (entry.path().extension() == ".SNA" || entry.path().extension() == ".sna") snapshot = entry.path().filename().u8string();
+   ASSERT_FALSE(snapshot.empty()) << "the snapshot written on the card";
+   const std::string sna = sd.Content(snapshot);
+   ASSERT_GE(sna.size(), 0x100u + 0x10000u);
+   EXPECT_EQ("MV - SNA", sna.substr(0, 8));
+   EXPECT_EQ(40, sna[0x43 + 1]);
+   EXPECT_EQ(frozen, static_cast<unsigned char>(sna[0x100 + 0x4000]));
+   const unsigned short pc = static_cast<unsigned char>(sna[0x23]) | (static_cast<unsigned char>(sna[0x24]) << 8);
+   EXPECT_TRUE(pc >= 0x8009 && pc <= 0x800A) << "the PC in the loop of the program : " << pc;
+   EXPECT_EQ(0, sna[0x1B]) << "IFF : DI";
+   EXPECT_EQ(1, sna[0x25]) << "IM 1, found by the menu (EI, HALT : #0038 of the NMI ROM returns 1)";
+
+   // RETURN after "Success!", then (R)esume : the program runs again, the NMI ROM gone, its registers back
+   ASSERT_TRUE(m.Type("key_output '\\(RET)'\nwait 1000000\nkey_delay 400000 400000\nkey_output 'R'\nwait 3000000\n"));
+   EXPECT_FALSE(m4->NmiMapped());
+   const unsigned char resumed = memory->Get(0x4000);
+
+   ASSERT_TRUE(m.Type("wait 200000\n"));
+   EXPECT_NE(resumed, memory->Get(0x4000)) << "the program runs again";
+   EXPECT_EQ(40, m.machine->GetCRTC()->registers_list_[1]);
+
+   // The snapshot of the menu loads and runs
+   const std::string path = (sd.Path() / snapshot).u8string();
+   ASSERT_TRUE(m.machine->LoadSnapshotNow(path.c_str()));
+   const unsigned char loaded = memory->Get(0x4000);
+   ASSERT_TRUE(m.Type("wait 1000\n"));
+   EXPECT_NE(loaded, memory->Get(0x4000)) << "the program runs from the snapshot";
 }

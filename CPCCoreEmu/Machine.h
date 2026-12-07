@@ -2,6 +2,7 @@
 #include "EmuRandom.h"
 
 #include <list>
+#include <mutex>
 #include <thread>
 
 #include "SugarboxInitialisation.h"
@@ -127,6 +128,9 @@ public:
    // Device definition files (DeviceDefinition.h) : every *.json of the folder, in name order, added to the expansion
    // catalogue. Init reads the folder DEVICES of the base directory. Returns one message per file not taken.
    std::vector<std::string> LoadDeviceDefinitions(const std::string& folder);
+   // A button a device declares (IDevice::Button) : pressed on every device with this identifier, by the emulation
+   // thread before its next instructions (HandleActions). False for an unknown device or button.
+   bool PressDeviceButton(const std::string& id, const std::string& key);
    // A ROM file in a socket of the ROM board : SetDeviceSetting("rom_board", "Socket_<n>", path)
    bool LoadRomBoardSocket(int socket, const std::string& path);
 
@@ -311,6 +315,9 @@ public:
    KeyboardHandler keyboardhandler_;
 
    bool multiface_stop_;
+   // Device buttons pressed, not yet handled (identifier, key) : written by the frontends, read by HandleActions
+   std::mutex device_buttons_lock_;
+   std::vector<std::pair<std::string, std::string>> device_buttons_;
 
    bool LoadBinInt(unsigned char* buffer, unsigned int size);
    bool LoadBinInt(const char* path_file);

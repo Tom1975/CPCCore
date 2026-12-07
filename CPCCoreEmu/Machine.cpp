@@ -918,6 +918,25 @@ void EmulatorEngine::HandleActions()
       // Multiface 2 action
       motherboard_.GetMultiface()->Stop();
    }
+
+   // Device buttons
+   std::vector<std::pair<std::string, std::string>> buttons;
+   {
+      std::lock_guard<std::mutex> lock(device_buttons_lock_);
+      buttons.swap(device_buttons_);
+   }
+   for (const auto& button : buttons)
+      for (IDevice* device : motherboard_.FindDevices(button.first)) device->PressButton(button.second);
+}
+
+bool EmulatorEngine::PressDeviceButton(const std::string& id, const std::string& key)
+{
+   const std::vector<IDevice*> devices = motherboard_.FindDevices(id);
+   if (devices.empty() || devices.front()->FindButton(key) == nullptr)
+      return false;
+   std::lock_guard<std::mutex> lock(device_buttons_lock_);
+   device_buttons_.emplace_back(id, key);
+   return true;
 }
 
 void EmulatorEngine::HandlePaste(bool before)

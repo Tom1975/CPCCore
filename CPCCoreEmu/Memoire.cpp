@@ -876,7 +876,7 @@ void Memory::SetMemoryMap ()
       unsigned char* read = rom_page[i] ? (window.rom_dis ? window.rom_read : nullptr) : (window.ram_dis ? window.read : nullptr);
       if (read != nullptr)
          ram_read_[i] = reinterpret_cast<RamBank*>(read);
-      if (window.ram_dis)
+      if (window.ram_dis && window.ram_dis_on_writes)
       {
          if (window.write != nullptr)
          {

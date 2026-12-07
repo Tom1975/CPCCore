@@ -31,10 +31,13 @@ public:
    // - RAMDIS : the internal RAM of this page is not selected, neither on reads nor on writes ;
    // the card drives the reads it takes over from 'read' and receives the writes on 'write' (nullptr : the writes are
    // lost), from the offset 'write_from' in the page (below it, the card has ROM that ignores /WR).
+   // A card that gates RAMDIS with /RD (the M4 Board in its NMI mode) asserts it on the reads only : 'ram_dis_on_writes'
+   // false, the writes go to the internal RAM.
    struct MemoryWindow
    {
       bool rom_dis = false;
       bool ram_dis = false;
+      bool ram_dis_on_writes = true;
       unsigned char* read = nullptr;
       unsigned char* write = nullptr;
       unsigned short write_from = 0;
