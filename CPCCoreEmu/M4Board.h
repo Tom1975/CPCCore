@@ -90,15 +90,18 @@
 // - C_NETSTAT (connected while the setting and the WiFi power are on), C_NETRSSI, C_SETNETWORK / C_GETNETWORK (the
 //   configuration of |NETSET, kept in /M4/config.txt), C_WIFIPOW.
 // From the firmware v2.0.8 (texts of M4FIRM.BIN, request of ESPFIRM.BIN, |NETSTAT of M4ROM.s) : the texts of
-// C_NETSTAT by status and the success text of C_HTTPGET ("Downloaded in n s"), the lines of /M4/config.txt and its
-// defaults, the addresses of C_GETNETWORK first number first, the HTTP request (HTTP/1.0, no Range, no redirection :
-// the offset of |HTTPMEM skipped by the card).
+// C_NETSTAT by status and the texts of C_HTTPGET ("Downloaded in n s", 1 s at least ; "Error occurred." ; '@' : 0
+// and an error code), the lines of /M4/config.txt and its defaults, the addresses of C_GETNETWORK first number first,
+// the HTTP request (HTTP/1.0, no Range, no redirection : the offset of |HTTPMEM skipped by the card), the 4 KB
+// receive buffer of a socket, status 3 as soon as the peer closed (data may still wait), last command 5 on data.
+// The firmware holds the CPC during a command by /BUSRQ (its bus loop : PA15 low on the OUT to #FC00, /BUSAK awaited,
+// the bus held inactive, the command run, PA15 released) ; the emulator holds /WAIT instead (no /BUSRQ in the port) :
+// the Z80A stops in the OUT instead of after it.
 //
-// PROVISIONAL (RealCpc README, P25 ter) : C_NETSTAT "Idle." with the network off, the failure texts of C_HTTPGET, an
-// HTTP status other than 200 taken as a failure, the RSSI value (20), the error statuses (240 : failure), the status 3
-// given once the received data is read, the listening socket replaced by the accepted connection, the incoming
-// connections on 127.0.0.1 only (bind), the port of BIND taken as is, /WAIT held during the HTTP commands, the byte
-// order of the addresses of the sockets (as tcpserv.s reads them).
+// PROVISIONAL (RealCpc README, P25 ter) : C_NETSTAT "Idle." with the network off, an HTTP status other than 200
+// taken as a failure, the error code of '@' (1), the RSSI value (20), the error statuses (240 : the values are those
+// of the ESP), the listening socket replaced by the accepted connection, the incoming connections on 127.0.0.1 only
+// (bind), the port of BIND taken as is, the byte order of the addresses of the sockets (as tcpserv.s reads them).
 //
 // Not modelled : the web interface of the card (cpcxfer), C_UPGRADE, C_ROMLOW 2 (maps no ROM), C_NMI,
 // cartridges (|CTR), the UART of the 1.x cards, DSK formats other than AMSDOS DATA / SYSTEM / IBM.

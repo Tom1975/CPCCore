@@ -1017,7 +1017,7 @@ TEST(M4Board, NetworkOffByTheSetting)
    EXPECT_EQ(std::vector<unsigned char>({ 0xFF }), c.m4.Send(M4Board::C_NETSOCKET, { 0, 1, 6 }));
    EXPECT_EQ(std::vector<unsigned char>({ 31 }), c.m4.Send(M4Board::C_NETRSSI, {}));
    const std::vector<unsigned char> get = c.m4.Send(M4Board::C_HTTPGET, Bytes("127.0.0.1:1/x"));
-   EXPECT_NE(std::string::npos, Text(get).find("failed"));
+   EXPECT_EQ("Error occurred.\r\n", Text(get));
 
    ASSERT_TRUE(c.m4.SetSetting("Network", "1"));
    stat = c.m4.Send(M4Board::C_NETSTAT, {});
@@ -1057,14 +1057,16 @@ TEST(M4Board, NetworkTcpClient)
    EXPECT_EQ(M4Board::kSockIdle, info[0]) << "connected";
 
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), c.m4.Send(M4Board::C_NETSEND, { 1, 5, 0, 'h', 'e', 'l', 'l', 'o' }));
-   ASSERT_TRUE(TickUntil(c.m4, [&] { return (info[2] | (info[3] << 8)) == 5; })) << "received waiting in the card";
-   EXPECT_EQ(M4Board::kSockIdle, info[0]) << "sent";
+   // The server answers then closes : status 3 at once, the 5 bytes still waiting in the card (firmware 0x0800C332)
+   ASSERT_TRUE(TickUntil(c.m4, [&] { return info[0] == M4Board::kSockRemoteClosed; })) << "the server closed";
+   EXPECT_EQ(5, info[2] | (info[3] << 8)) << "received waiting in the card";
+   EXPECT_EQ(5, info[1]) << "last command : receive";
    const std::vector<unsigned char> received = c.m4.Send(M4Board::C_NETRECV, { 1, 0, 8 });
    ASSERT_EQ(8u, received.size());
    EXPECT_EQ(0, received[0]);
    EXPECT_EQ(5, received[1] | (received[2] << 8));
    EXPECT_EQ("HELLO", std::string(received.begin() + 3, received.end()));
-   ASSERT_TRUE(TickUntil(c.m4, [&] { return info[0] == M4Board::kSockRemoteClosed; })) << "the server closed";
+   EXPECT_EQ(0, info[2] | (info[3] << 8));
    c.m4.Send(M4Board::C_NETCLOSE, { 1 });
    EXPECT_EQ(0, info[0]);
 }
@@ -1125,14 +1127,15 @@ TEST(M4Board, NetworkHttpGetAndHttpMem)
    const std::string host = "127.0.0.1:" + std::to_string(server.Port());
 
    std::string message = Text(c.m4.Send(M4Board::C_HTTPGET, Bytes(host + "/hello.txt")));
-   EXPECT_EQ(0u, message.find("Downloaded in ")) << message;
+   EXPECT_EQ("Downloaded in 1 s\r\n", message) << "1 s at least";
    EXPECT_EQ("hello world", sd.Content("hello.txt"));
    // http://, '>' name, '@' silent
    message = Text(c.m4.Send(M4Board::C_HTTPGET, Bytes("@http://" + host + "/dir/prog.bas>other.bas")));
-   EXPECT_EQ("", message);
+   EXPECT_EQ(std::vector<unsigned char>({ 0, 0 }), c.m4.Send(M4Board::C_HTTPGET, Bytes("@" + host + "/hello.txt")))
+      << "silent : 0, then the error code";
    EXPECT_EQ("10 PRINT 1\r\n", sd.Content("other.bas"));
    message = Text(c.m4.Send(M4Board::C_HTTPGET, Bytes(host + "/missing.txt")));
-   EXPECT_NE(std::string::npos, message.find("failed")) << message;
+   EXPECT_EQ("Error occurred.\r\n", message);
    EXPECT_FALSE(fs::exists(sd.Path() / "missing.txt"));
 
    // |HTTPMEM : 5 bytes from offset 2, then read from the buffer

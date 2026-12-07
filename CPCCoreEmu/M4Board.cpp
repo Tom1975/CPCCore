@@ -2124,14 +2124,19 @@ void M4Board::PollNetwork()
       {
          unsigned char buffer[kReceiveBuffer];
          const int received = network_->Receive(net.host, buffer, static_cast<int>(kReceiveBuffer - net.received.size()));
+         // M4FIRM.BIN v2.0.8 (0x0800C332) : each data message of the ESP sets the last command to 5 ; one of 0
+         // bytes (the peer closed) sets the status to 3 at once, the data still waiting in the buffer
          if (received > 0)
          {
             net.received.insert(net.received.end(), buffer, buffer + received);
             SetSockReceived(socket);
+            unsigned char* info = SockInfoAt(socket);
+            if (info != nullptr) info[1] = 5;
          }
          else if (received == HostNetwork::kClosed)
          {
             net.remote_closed = true;
+            SetSockStatus(socket, kSockRemoteClosed, 5);
          }
          else if (received == HostNetwork::kError)
          {
@@ -2140,7 +2145,6 @@ void M4Board::PollNetwork()
             continue;
          }
       }
-      if (net.remote_closed && net.received.empty() && net.to_send.empty()) SetSockStatus(socket, kSockRemoteClosed, 5);
    }
 }
 
@@ -2316,7 +2320,6 @@ void M4Board::ExecuteNetwork(unsigned short command, const std::vector<unsigned 
       out.insert(out.end(), net.received.begin(), net.received.begin() + static_cast<std::ptrdiff_t>(size));
       net.received.erase(net.received.begin(), net.received.begin() + static_cast<std::ptrdiff_t>(size));
       SetSockReceived(socket);
-      if (net.remote_closed && net.received.empty()) SetSockStatus(socket, kSockRemoteClosed, 5);
       break;
    }
    case C_NETHOSTIP:
@@ -2455,37 +2458,37 @@ void M4Board::FinishHttp()
          const size_t slash = url.find_last_of('/');
          name = slash == std::string::npos ? std::string() : url.substr(slash + 1);
       }
-      std::string message;
-      if (!ok)
-      {
-         message = "Download failed : " + result.error + "\r\n";
-      }
-      else if (card_ == nullptr || card_->IsReadOnly() || InDsk() || name.empty())
-      {
-         message = "Download failed : cannot write the file\r\n";
-      }
-      else
+      bool done = false;
+      if (ok && card_ != nullptr && !card_->IsReadOnly() && !InDsk() && !name.empty())
       {
          std::vector<std::string> parts;
          bool exists = false;
          const IHostStorage::Handle handle = Resolve(name, true, parts, exists)
                                                 ? card_->Open(Join(parts), IHostStorage::OpenMode::Create)
                                                 : IHostStorage::kNoHandle;
-         if (handle == IHostStorage::kNoHandle)
-         {
-            message = "Download failed : cannot write the file\r\n";
-         }
-         else
+         if (handle != IHostStorage::kNoHandle)
          {
             const int size = static_cast<int>(result.body.size());
-            const bool written = size == 0 || card_->Write(handle, result.body.data(), size) == size;
+            done = size == 0 || card_->Write(handle, result.body.data(), size) == size;
             card_->Close(handle);
-            // The text of the firmware (M4FIRM.BIN v2.0.8)
-            const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - http_start_).count();
-            message = written ? "Downloaded in " + std::to_string(seconds) + " s\r\n" : "Could not create file\r\n";
          }
       }
-      Append(out, http_request_.silent ? std::string() : message);
+      // M4FIRM.BIN v2.0.8 (handler of C_HTTPGET, 0x0800A57C) : '@' gives 0 and the error code of the download ;
+      // else "Downloaded in n s" (the seconds, 1 at least) or, for any failure, "Error occurred."
+      if (http_request_.silent)
+      {
+         out.push_back(0);
+         out.push_back(done ? 0 : 1);   // the error code : its values are of the ESP (PROVISIONAL)
+      }
+      else if (done)
+      {
+         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - http_start_).count();
+         Append(out, "Downloaded in " + std::to_string(seconds == 0 ? 1 : seconds) + " s\r\n");
+      }
+      else
+      {
+         Append(out, "Error occurred.\r\n");
+      }
    }
    Respond(http_request_.command, out);
    if (port_ != nullptr) port_->SetWait(this, false);
