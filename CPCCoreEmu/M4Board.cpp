@@ -15,6 +15,9 @@ namespace
    const IDevice::Setting kM4Settings[] = {
       { "SdCard", "microSD card", IDevice::Setting::Type::Folder, "",
         "Host folder seen as the microSD card of the M4", 0, 0, nullptr, nullptr },
+      { "SdImage", "microSD card image", IDevice::Setting::Type::Image, "",
+        "Raw image of a microSD card with its FAT (FAT12, FAT16, FAT32) ; replaces the folder", 0, 0, nullptr,
+        "*.img;*.bin;*.*" },
       { "Rom", "M4 ROM", IDevice::Setting::Type::File, "M4ROM.BIN",
         "Z80 ROM of the M4 (M4ROM.BIN, in the firmware M4FIRM.BIN) ; a M4ROM.BIN at the root of the card replaces it",
         0, 0, nullptr, "*.bin;*.rom" },
@@ -243,6 +246,7 @@ int M4Board::Settings(const Setting** settings) const
 std::string M4Board::GetSetting(const std::string& key) const
 {
    if (key == "SdCard") return card_path_;
+   if (key == "SdImage") return card_image_path_;
    if (key == "Rom") return rom_path_;
    if (key == "RomSlot") return std::to_string(slot_);
    if (key == "NmiRom") return nmi_rom_path_;
@@ -315,11 +319,16 @@ bool M4Board::SetFileSetting(const std::string& key, const std::string& path, co
 
 bool M4Board::SetStorageSetting(const std::string& key, const std::string& path, std::unique_ptr<IHostStorage> storage)
 {
-   if (key != "SdCard" || (storage != nullptr && !storage->HasFiles()))
+   // A folder or an image : the last one set is in the slot. The firmware works on the FAT (FatFs) : an image needs one.
+   if ((key != "SdCard" && key != "SdImage") || (storage != nullptr && !storage->HasFiles()))
       return false;
+   const bool image = key == "SdImage";
+   (image ? card_image_path_ : card_path_) = storage != nullptr ? path : std::string();
+   if (storage == nullptr && (card_ == nullptr || card_is_image_ != image))
+      return true;   // not the one in the slot : nothing removed
    CloseAll();
    card_ = std::move(storage);
-   card_path_ = card_ != nullptr ? path : std::string();
+   card_is_image_ = image && card_ != nullptr;
    cwd_.clear();
    dsk_ = DskImage();
    dsk_name_.clear();
@@ -333,9 +342,12 @@ bool M4Board::SetStorageSetting(const std::string& key, const std::string& path,
 
 std::string M4Board::SettingNote(const std::string& key) const
 {
-   if (key == "SdCard")
+   if (key == "SdCard" || key == "SdImage")
    {
+      const bool image = key == "SdImage";
+      if ((image ? card_image_path_ : card_path_).empty()) return "empty";
       if (card_ == nullptr) return "empty";
+      if (card_is_image_ != image) return "not used : the other medium is in the microSD slot";
       return card_->IsReadOnly() ? "write protected" : std::string();
    }
    if (key == "Rom" && !has_rom_) return "no ROM : the card is not seen";

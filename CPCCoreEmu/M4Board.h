@@ -27,8 +27,9 @@
 // - The microcontroller also writes the configuration area (#FF04 -> #F400) with C_CONFIG and the ROM itself with
 //   C_ROMWRITE / C_ROMCP : the ROM keeps its variables there, kept across a reset of the CPC (power cycle only).
 //
-// The microSD card is a host folder (setting "SdCard"), at the file level of FatFs : the commands take names relative
-// to the current directory, long names or their 8.3 aliases. The ROM is a file (setting "Rom") ; a M4ROM.BIN at the
+// The microSD card is a host folder (setting "SdCard") or an image with its FAT (setting "SdImage", FatImageStorage :
+// the last one set is in the slot), at the file level of FatFs : the commands take names relative to the current
+// directory, long names or their 8.3 aliases. The ROM is a file (setting "Rom") ; a M4ROM.BIN at the
 // root of the card replaces it at power on, as on the card.
 //
 // The ROM board of the card (firmware 1.0.3 and later, Extended User Manual "Structure for romslots.bin &
@@ -255,7 +256,7 @@ public:
    const char* Name() const override { return "M4 Board"; }
    const char* Description() const override
    {
-      return "microSD card (a host folder) and ROM of the M4 Board (#FE00 / #FC00) ; needs M4ROM.BIN";
+      return "microSD card (a host folder or an image) and ROM of the M4 Board (#FE00 / #FC00) ; needs M4ROM.BIN";
    }
    Category GetCategory() const override { return Category::Storage; }
 
@@ -424,7 +425,9 @@ private:
    OpenFile* File(int fd);
 
    // Settings
-   std::string card_path_;
+   std::string card_path_;          // setting SdCard
+   std::string card_image_path_;    // setting SdImage
+   bool card_is_image_ = false;     // the medium in the slot is the image
    std::string rom_path_;
    std::vector<unsigned char> rom_file_;
    std::string nmi_rom_path_;

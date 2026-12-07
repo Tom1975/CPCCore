@@ -4,6 +4,7 @@
 #include "CslScript.h"
 #include "ExpansionPort.h"
 #include "M4Board.h"
+#include "FatImageStorage.h"
 #include "Motherboard.h"
 #include "HostNetwork.h"
 
@@ -221,6 +222,57 @@ TEST(M4Board, OpenReadWriteSeekAndClose)
    // A write protected card
    m4.Card()->SetReadOnly(true);
    EXPECT_EQ(10, card.Open(M4Board::FA_WRITE | M4Board::FA_CREATE_ALWAYS, "NEW.BIN").second) << "FR_WRITE_PROTECTED";
+}
+
+TEST(M4Board, MicroSdCardImage)
+{
+   // An image with its FAT : the same commands as on a folder ; the last medium set is in the slot
+   M4Folder sd("sugarbox_m4_image");
+   sd.Write("folder.txt", "on the folder");
+   const std::string image = (sd.Path() / "card.img").u8string();
+   ASSERT_TRUE(FatImageStorage::Create(image, 8ull << 20));
+   {
+      FatImageStorage fat(image);
+      IHostStorage::Handle h = fat.Open("Games/Long name.bin", IHostStorage::OpenMode::Create);
+      EXPECT_EQ(IHostStorage::kNoHandle, h) << "no directory yet";
+      ASSERT_TRUE(fat.MakeDirectory("Games"));
+      h = fat.Open("Games/Long name.bin", IHostStorage::OpenMode::Create);
+      ASSERT_NE(IHostStorage::kNoHandle, h);
+      fat.Write(h, reinterpret_cast<const unsigned char*>("ABC"), 3);
+      fat.Close(h);
+   }
+   Card card(sd);
+   M4Board& m4 = card.m4;
+   EXPECT_FALSE(m4.SetStorageSetting("SdImage", image, std::unique_ptr<IHostStorage>(new HostImageStorage(image))))
+      << "an image is read through its FAT";
+   ASSERT_TRUE(m4.SetStorageSetting("SdImage", image, std::unique_ptr<IHostStorage>(new FatImageStorage(image))));
+   EXPECT_EQ(image, m4.GetSetting("SdImage"));
+   EXPECT_EQ("", m4.SettingNote("SdImage"));
+   EXPECT_EQ("not used : the other medium is in the microSD slot", m4.SettingNote("SdCard"));
+
+   EXPECT_EQ(4, card.Open(M4Board::FA_READ, "FOLDER.TXT").second) << "the folder is out";
+   EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::FA_READ | M4Board::FA_REALMODE, "/games/LONGNA~1.BIN"));
+   std::vector<unsigned char> out = m4.Send(M4Board::C_READ, { 3, 3, 0 });
+   ASSERT_EQ(4u, out.size());
+   EXPECT_EQ("ABC", std::string(out.begin() + 1, out.end()));
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_CLOSE, { 3 }));
+   EXPECT_EQ(std::make_pair(2, 0), card.Open(M4Board::FA_WRITE | M4Board::FA_CREATE_ALWAYS, "Saved by the CPC.bin"));
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_WRITE, With(2, Bytes("xyz", false))));
+   EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_CLOSE, { 2 }));
+   // Its long name when it fits, else the short name of the FAT
+   EXPECT_EQ(std::vector<std::string>({ ">Games           ", "SAVEDB~1.BIN   1K" }), card.Dir());
+
+   // Removing the folder setting leaves the image ; removing the image empties the slot
+   ASSERT_TRUE(m4.SetStorageSetting("SdCard", "", nullptr));
+   ASSERT_NE(nullptr, m4.Card());
+   ASSERT_TRUE(m4.SetStorageSetting("SdImage", "", nullptr));
+   EXPECT_EQ(nullptr, m4.Card());
+   {
+      FatImageStorage fat(image);
+      IHostStorage::Entry entry;
+      ASSERT_TRUE(fat.Stat("Saved by the CPC.bin", entry));
+      EXPECT_EQ(3u, entry.size);
+   }
 }
 
 TEST(M4Board, DirectoryEntriesAndPaths)
@@ -795,6 +847,33 @@ TEST(M4Board, M4RomRunsSavesAndChangesDirectory)
    ASSERT_GT(saved.size(), 128u);
    EXPECT_EQ(std::string("OUT        "), saved.substr(1, 11));
    EXPECT_EQ(0, saved[18]);
+}
+
+TEST(M4Board, M4RomRunsAndSavesOnACardImage)
+{
+   M4Folder sd("sugarbox_m4_rom_image");
+   const std::string image = (sd.Path() / "card.img").u8string();
+   ASSERT_TRUE(FatImageStorage::Create(image, 32ull << 20));
+   {
+      FatImageStorage fat(image);
+      const std::string program = "10 POKE &4000,42\r\n";
+      IHostStorage::Handle h = fat.Open("HELLO.BAS", IHostStorage::OpenMode::Create);
+      ASSERT_NE(IHostStorage::kNoHandle, h);
+      fat.Write(h, reinterpret_cast<const unsigned char*>(program.data()), static_cast<int>(program.size()));
+      fat.Close(h);
+   }
+   M4Machine m(sd);
+   ASSERT_TRUE(m.machine->SetDeviceSetting("m4", "SdImage", image));
+   m.machine->OnOff();   // the M4 ROM of the card read at power on
+   ASSERT_TRUE(m.Type("wait 3000000\n"
+                      "key_output 'RUN\"HELLO\"\\(RET)'\nwait 3000000\n"
+                      "key_output 'SAVE\"OUT\"\\(RET)'\nwait 3000000\n"));
+   EXPECT_EQ(42, m.machine->GetMem()->Get(0x4000)) << "RUN from the image";
+   ASSERT_TRUE(m.machine->SetDeviceSetting("m4", "SdImage", ""));
+   FatImageStorage fat(image);
+   IHostStorage::Entry entry;
+   ASSERT_TRUE(fat.Stat("OUT", entry)) << "SAVE into the FAT of the image";
+   EXPECT_GT(entry.size, 128u);
 }
 
 TEST(M4Board, M4RomRunsFromADskImageAndResetsTheCpcOnM4RomOff)
