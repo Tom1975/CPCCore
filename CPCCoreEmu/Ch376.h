@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "HostStorage.h"
+#include "UsbDevice.h"
 
 // WCH CH376 : USB flash disk and SD card file management controller (the chip of the Albireo).
 //
@@ -32,6 +33,20 @@
 // FAT seen by the CPC is made from the host folder. Each entry gets an 8.3 short name : its own
 // name in upper case when it is a valid one, else a "NAME~N.EXT" alias as a FAT driver makes it (docs/PERIPHERALS.md
 // in SugarboxV2, "Albireo"). A subdirectory starts with its "." and ".." entries, as on a FAT disk.
+//
+// USB transactions (DS2 §1.4, §1.11, §1.15-1.20, §2 ; DS1 §5.10 for the failure statuses) : a device of the USB port
+// that is not a mass storage (UsbDevice : the mouse of the Albireo) is driven by ISSUE_TKN_X, one transaction to the
+// address set by SET_USB_ADDR, and by the control transfers the firmware runs itself (SET_ADDRESS, GET_DESCR,
+// SET_CONFIG, CLR_STALL, AUTO_SETUP). WR_HOST_DATA fills the transmit buffer, RD_USB_DATA0 reads what an IN brought.
+// The status : USB_INT_SUCCESS, else 2xH with in its low bits the answer of the device (NAK 1010, STALL 1110, timeout
+// xx00) or the PID of an IN packet whose toggle is not the one expected (bit 4 low). A NAK is retried as SET_RETRY
+// says (default 8FH : for ever, until the device answers or ABORT_NAK).
+// PROVISIONAL (RealCpc README, 1 bis, P26) : the datasheets give no time for a transaction nor say how the firmware
+// paces its NAK retries : one try at each frame (1 ms), a transaction 100 us. A command written during the retries ends
+// them as ABORT_NAK does. Mode 07H resets the device when it is set and the bus then works (DS1 §5.9 says the reset
+// lasts until the next mode, but the BASIC driver of the Albireo manual stays in mode 07H) ; AUTO_SETUP resets the bus
+// first and gives address 1. A key (IHostStorage) answers the file and sector commands only : a transaction to it
+// times out.
 class Ch376
 {
 public:
@@ -50,6 +65,8 @@ public:
       CMD_WRITE_VAR32 = 0x0D,       // also SET_FILE_SIZE (input 68H)
       CMD_DELAY_100US = 0x0F,
       CMD_SET_USB_ADDR = 0x13,
+      CMD_SET_ENDP6 = 0x1C,
+      CMD_SET_ENDP7 = 0x1D,
       CMD_SET_USB_MODE = 0x15,
       CMD_TEST_CONNECT = 0x16,
       CMD_ABORT_NAK = 0x17,
@@ -77,9 +94,15 @@ public:
       CMD_DISK_CAPACITY = 0x3E,
       CMD_DISK_QUERY = 0x3F,
       CMD_DIR_CREATE = 0x40,
+      CMD_CLR_STALL = 0x41,
+      CMD_SET_ADDRESS = 0x45,
+      CMD_GET_DESCR = 0x46,
+      CMD_SET_CONFIG = 0x49,
       CMD_SEC_LOCATE = 0x4A,
       CMD_SEC_READ = 0x4B,
       CMD_SEC_WRITE = 0x4C,
+      CMD_AUTO_SETUP = 0x4D,
+      CMD_ISSUE_TKN_X = 0x4E,
       CMD_DISK_READ = 0x54,
       CMD_DISK_RD_GO = 0x55,
       CMD_DISK_WRITE = 0x56,
@@ -97,6 +120,10 @@ public:
    static constexpr unsigned char USB_INT_DISK_READ = 0x1D;
    static constexpr unsigned char USB_INT_DISK_WRITE = 0x1E;
    static constexpr unsigned char USB_INT_DISK_ERR = 0x1F;
+   // Failure of a USB transaction (DS1 §5.10) : 2xH and the answer of the device
+   static constexpr unsigned char USB_INT_FAIL_TIMEOUT = 0x20;
+   static constexpr unsigned char USB_INT_FAIL_NAK = 0x2A;
+   static constexpr unsigned char USB_INT_FAIL_STALL = 0x2E;
    static constexpr unsigned char ERR_OPEN_DIR = 0x41;
    static constexpr unsigned char ERR_MISS_FILE = 0x42;
    static constexpr unsigned char ERR_FOUND_NAME = 0x43;
@@ -129,6 +156,10 @@ public:
    // USB_INT_DISCONNECT (DS1 §5.9).
    void SetMedium(Medium medium, std::unique_ptr<IHostStorage> storage);
    IHostStorage* GetMedium(Medium medium) const { return media_[medium].get(); }
+   // A device in the USB port in place of the key (nullptr : the key, if any) : not owned. Raises USB_INT_CONNECT /
+   // USB_INT_DISCONNECT as SetMedium.
+   void SetUsbDevice(UsbDevice* device);
+   UsbDevice* GetUsbDevice() const { return usb_device_; }
 
    // Parallel port
    void WriteCommand(unsigned char command);
@@ -149,6 +180,8 @@ public:
    // For tests and the debugger
    unsigned char Mode() const { return mode_; }
    unsigned char InterruptStatus() const { return int_status_; }
+   bool RetryingNak() const { return nak_retry_; }
+   unsigned char UsbAddress() const { return usb_address_; }
 
    // The 8.3 short name ("NAME    EXT", 11 characters) a FAT driver gives to 'host_name' in a directory where 'taken'
    // already holds the short names of the entries before it
@@ -183,6 +216,8 @@ private:
    IHostStorage* Active() const;
    bool HasFiles() const;
    bool UsbMode() const { return mode_ >= 4 && mode_ <= 7; }
+   // Something in the USB port (a key or a device)
+   bool UsbPresent() const { return usb_device_ != nullptr || media_[kUsb] != nullptr; }
    void CloseFile(bool update_length);
    void ResetFileSystem();
 
@@ -214,6 +249,16 @@ private:
    bool OnImage() const;
    unsigned int Contiguous(uint64_t position) const;
 
+   // USB transactions
+   static unsigned char FailStatus(UsbDevice::Handshake handshake);
+   // One transaction of ISSUE_TKN_X : its status in 'status'
+   UsbDevice::Handshake Transaction(unsigned char sync, unsigned char attribute, unsigned char& status);
+   void IssueToken(unsigned char sync, unsigned char attribute);
+   // A control transfer of the firmware : its status ; the data of its IN stage in 'in', the time it took added to 'us'
+   unsigned char Control(const unsigned char setup[8], std::vector<unsigned char>& in, unsigned int& us);
+   unsigned char GetDescriptor(unsigned char type, unsigned int& us);
+   unsigned char AutoSetup(unsigned int& us);
+
    // Sectors
    unsigned char SecLocate(uint32_t offset);
    unsigned char SecRead(unsigned int count);
@@ -225,6 +270,7 @@ private:
    bool WritePhysical(uint32_t lba, const unsigned char* data);
 
    std::unique_ptr<IHostStorage> media_[kNbMedia];
+   UsbDevice* usb_device_ = nullptr;
 
    // Interface
    unsigned char command_ = 0;
@@ -270,6 +316,16 @@ private:
    uint32_t remaining_ = 0;
    size_t write_chunk_ = 0;
    uint64_t write_position_ = 0;
+
+   // USB host
+   unsigned char usb_address_ = 0;               // SET_USB_ADDR
+   unsigned char retry_ = 0x8F;                  // SET_RETRY
+   std::vector<unsigned char> host_data_;        // WR_HOST_DATA : the transmit buffer
+   bool nak_retry_ = false;                      // an ISSUE_TKN_X retried after a NAK
+   unsigned char token_sync_ = 0;
+   unsigned char token_attribute_ = 0;
+   unsigned int nak_ms_ = 0;                     // time of the retries
+   unsigned int frame_us_ = 0;                   // position in the frame of 1 ms
 
    // Physical sector read / write in progress
    static constexpr unsigned int kBlockSize = 64;

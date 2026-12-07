@@ -35,6 +35,19 @@ namespace
    constexpr unsigned char kFatType = 3;
    constexpr size_t kNameMax = 13;                 // DS1 §5.15 : 14 characters with the ending 0
    constexpr unsigned char kVarFileSize = 0x68;    // DS1 §5.7
+   constexpr unsigned char kVarDevRate = 0x07;     // GET_DEV_RATE (DS2 §1.2)
+   constexpr unsigned char kVarRetry = 0x25;       // SET_RETRY (DS2 §1.4)
+   constexpr unsigned char kDevRateLowSpeed = 0x10;
+   // USB (P26, see Ch376.h)
+   constexpr unsigned int kTransactionUs = 100;
+   constexpr unsigned int kFrameUs = 1000;
+   constexpr unsigned int kNakLimitMs = 3000;      // SET_RETRY 11xxxxxxb : "for 3 seconds around"
+   constexpr size_t kHostBuffer = 64;              // DS2 §1.17 : the control transfer buffer
+   constexpr unsigned char kUsbPidSetup = 0x0D;
+   constexpr unsigned char kUsbPidOut = 0x01;
+   constexpr unsigned char kUsbPidIn = 0x09;
+   constexpr unsigned char kUsbPidData0 = 0x03;
+   constexpr unsigned char kUsbPidData1 = 0x0B;
 
    constexpr unsigned char ATTR_READ_ONLY = 0x01;
    constexpr unsigned char ATTR_DIRECTORY = 0x10;
@@ -125,6 +138,12 @@ void Ch376::HardReset()
    file_name_.clear();
    buffer_length_ = 0;
    disk_active_ = false;
+   usb_address_ = 0;
+   retry_ = 0x8F;
+   host_data_.clear();
+   nak_retry_ = false;
+   nak_ms_ = 0;
+   frame_us_ = 0;
 }
 
 void Ch376::ResetFileSystem()
@@ -145,9 +164,27 @@ void Ch376::SetMedium(Medium medium, std::unique_ptr<IHostStorage> storage)
       ResetFileSystem();
    media_[medium] = std::move(storage);
    // Enabled USB host modes detect a key plugged or unplugged (DS1 §5.9)
-   if (medium == kUsb && mode_ >= 5 && mode_ <= 7)
+   if (medium == kUsb && usb_device_ == nullptr && mode_ >= 5 && mode_ <= 7)
    {
       int_status_ = media_[kUsb] != nullptr ? USB_INT_CONNECT : USB_INT_DISCONNECT;
+      int_active_ = true;
+   }
+}
+
+void Ch376::SetUsbDevice(UsbDevice* device)
+{
+   if (device == usb_device_)
+      return;
+   if (UsbMode() && Active() != nullptr)
+      ResetFileSystem();
+   usb_device_ = device;
+   nak_retry_ = false;
+   // A device plugged is powered : its default state, as after a reset
+   if (device != nullptr)
+      device->BusReset();
+   if (mode_ >= 5 && mode_ <= 7)
+   {
+      int_status_ = UsbPresent() ? USB_INT_CONNECT : USB_INT_DISCONNECT;
       int_active_ = true;
    }
 }
@@ -162,6 +199,8 @@ unsigned char Ch376::ReadStatus() const
 
 void Ch376::WriteCommand(unsigned char command)
 {
+   // The firmware leaves the NAK retries of an ISSUE_TKN_X for the new command (ABORT_NAK, DS2 §1.11)
+   nak_retry_ = false;
    command_ = command;
    command_valid_ = true;
    input_.clear();
@@ -182,7 +221,10 @@ int Ch376::InputLength() const
 {
    switch (command_)
    {
-   case CMD_SET_BAUDRATE: case CMD_WRITE_VAR8: return 2;
+   case CMD_SET_BAUDRATE: case CMD_WRITE_VAR8: case CMD_ISSUE_TKN_X: return 2;
+   case CMD_SET_ENDP6: case CMD_SET_ENDP7: case CMD_CLR_STALL: case CMD_SET_ADDRESS: case CMD_GET_DESCR:
+   case CMD_SET_CONFIG:
+      return 1;
    case CMD_SET_USB_SPEED: case CMD_CHECK_EXIST: case CMD_READ_VAR8: case CMD_READ_VAR32: case CMD_SET_USB_ADDR:
    case CMD_SET_USB_MODE: case CMD_FILE_CLOSE: case CMD_DIR_INFO_READ:
       return 1;
@@ -255,6 +297,28 @@ void Ch376::Tick1us()
 {
    if (delay_us_ > 0)
       --delay_us_;
+   // Frames of the USB bus : the device counts them, a transaction retried after a NAK is tried again
+   if (++frame_us_ >= kFrameUs)
+   {
+      frame_us_ = 0;
+      if (usb_device_ != nullptr && UsbMode())
+         usb_device_->Frame();
+      if (nak_retry_)
+      {
+         ++nak_ms_;
+         unsigned char status;
+         if (Transaction(token_sync_, token_attribute_, status) != UsbDevice::Handshake::Nak)
+         {
+            nak_retry_ = false;
+            StartOperation(status, kTransactionUs);
+         }
+         else if ((retry_ & 0x40) != 0 && nak_ms_ >= kNakLimitMs)
+         {
+            nak_retry_ = false;
+            StartOperation(USB_INT_FAIL_NAK, 0);
+         }
+      }
+   }
    if (busy_us_ > 0)
       --busy_us_;
    if (busy_us_ == 0 && pending_int_)
@@ -288,8 +352,59 @@ void Ch376::Execute()
       OutputByte(static_cast<unsigned char>(~input_[0]));
       break;
    case CMD_READ_VAR8:
-      OutputByte(0);
+      if (input_[0] == kVarDevRate)
+         OutputByte(usb_device_ != nullptr && usb_device_->LowSpeed() ? kDevRateLowSpeed : 0);
+      else if (input_[0] == kVarRetry)
+         OutputByte(retry_);
+      else
+         OutputByte(0);
       break;
+   case CMD_WRITE_VAR8:
+      if (input_[0] == kVarRetry)
+         retry_ = input_[1];
+      break;
+   case CMD_SET_USB_ADDR:
+      usb_address_ = input_[0] & 0x7F;
+      break;
+   case CMD_ABORT_NAK:
+      break;   // WriteCommand ended the retries
+   case CMD_ISSUE_TKN_X:
+      IssueToken(input_[0], input_[1]);
+      break;
+   case CMD_SET_ADDRESS:
+   case CMD_SET_CONFIG:
+   case CMD_CLR_STALL:
+   {
+      // The standard requests SET_ADDRESS, SET_CONFIGURATION, CLEAR_FEATURE (ENDPOINT_HALT) (USB §9.4)
+      unsigned char setup[8] = { 0x00, 0x05, input_[0], 0, 0, 0, 0, 0 };
+      if (command_ == CMD_SET_CONFIG) setup[1] = 0x09;
+      if (command_ == CMD_CLR_STALL)
+      {
+         setup[0] = 0x02;
+         setup[1] = 0x01;
+         setup[2] = 0;
+         setup[4] = input_[0];
+      }
+      std::vector<unsigned char> in;
+      unsigned int us = 0;
+      const unsigned char status = Control(setup, in, us);
+      StartOperation(status, us);
+      break;
+   }
+   case CMD_GET_DESCR:
+   {
+      unsigned int us = 0;
+      const unsigned char status = GetDescriptor(input_[0], us);
+      StartOperation(status, us);
+      break;
+   }
+   case CMD_AUTO_SETUP:
+   {
+      unsigned int us = 0;
+      const unsigned char status = AutoSetup(us);
+      StartOperation(status, us);
+      break;
+   }
    case CMD_READ_VAR32:
    {
       unsigned char value[4] = {};
@@ -308,6 +423,9 @@ void Ch376::Execute()
       {
          ResetFileSystem();
          mode_ = input_[0];
+         // 07H : a reset on the USB bus (DS1 §5.9)
+         if (mode_ == 7 && usb_device_ != nullptr)
+            usb_device_->BusReset();
          OutputByte(CMD_RET_SUCCESS);
       }
       else
@@ -316,7 +434,9 @@ void Ch376::Execute()
       }
       break;
    case CMD_TEST_CONNECT:
-      if (mode_ >= 4 && mode_ <= 7 && media_[kUsb] != nullptr)
+      if (usb_device_ != nullptr && UsbMode())
+         OutputByte(usb_device_->Address() != 0 ? USB_INT_USB_READY : USB_INT_CONNECT);
+      else if (UsbMode() && media_[kUsb] != nullptr)
          OutputByte(mounted_ ? USB_INT_USB_READY : USB_INT_CONNECT);
       else
          OutputByte(USB_INT_DISCONNECT);
@@ -333,18 +453,22 @@ void Ch376::Execute()
       ByteWriteData();
       break;
    case CMD_WR_HOST_DATA:
-      // A block of a physical sector write ; else a USB transaction, not modelled : the block is dropped
+      // A block of a physical sector write ; else the transmit buffer of the next SETUP / OUT transaction
       if (disk_active_ && disk_write_)
       {
          const size_t size = std::min<size_t>(input_[0], kBlockSize);
          memcpy(sector_ + disk_block_ * kBlockSize, input_.data() + 1, std::min(size, input_.size() - 1));
+      }
+      else
+      {
+         host_data_.assign(input_.begin() + 1, input_.begin() + 1 + std::min<size_t>(input_[0], kHostBuffer));
       }
       break;
    case CMD_WR_OFS_DATA:
       break;
    case CMD_DISK_CONNECT:
       if (mode_ >= 4 && mode_ <= 7)
-         StartOperation(media_[kUsb] != nullptr ? USB_INT_SUCCESS : USB_INT_DISCONNECT, kOperationUs);
+         StartOperation(UsbPresent() ? USB_INT_SUCCESS : USB_INT_DISCONNECT, kOperationUs);
       else
          StartOperation(USB_INT_DISK_ERR, kOperationUs);
       break;
@@ -364,7 +488,9 @@ void Ch376::Execute()
       else
       {
          buffer_length_ = 0;
-         StartOperation(mode_ == 3 ? USB_INT_DISK_ERR : USB_INT_DISCONNECT, kOperationUs);
+         // A device that is not a mass storage is not mounted
+         StartOperation(mode_ == 3 || (UsbMode() && usb_device_ != nullptr) ? USB_INT_DISK_ERR : USB_INT_DISCONNECT,
+                        kOperationUs);
       }
       break;
    case CMD_FILE_OPEN:
@@ -479,10 +605,170 @@ void Ch376::Execute()
       StartOperation(disk_active_ && disk_write_ ? DiskWriteStep() : USB_INT_DISK_ERR, kOperationUs);
       break;
    default:
-      // ENTER_SLEEP, SET_USB_SPEED, SET_USB_ADDR, ABORT_NAK, DIRTY_BUFFER, WRITE_VAR8 and the USB / sector commands
-      // that are not modelled : no answer
+      // ENTER_SLEEP, SET_USB_SPEED, SET_ENDP6 / SET_ENDP7 (the toggles ISSUE_TKN_X gives itself), DIRTY_BUFFER
+      // and the commands that are not modelled : no answer
       break;
    }
+}
+
+///////////////////////////////////////////////////
+// USB transactions
+
+unsigned char Ch376::FailStatus(UsbDevice::Handshake handshake)
+{
+   switch (handshake)
+   {
+   case UsbDevice::Handshake::Ack: return USB_INT_SUCCESS;
+   case UsbDevice::Handshake::Nak: return USB_INT_FAIL_NAK;
+   case UsbDevice::Handshake::Stall: return USB_INT_FAIL_STALL;
+   default: return USB_INT_FAIL_TIMEOUT;
+   }
+}
+
+UsbDevice::Handshake Ch376::Transaction(unsigned char sync, unsigned char attribute, unsigned char& status)
+{
+   if (!UsbMode() || usb_device_ == nullptr)
+   {
+      // Nothing answers : no device, or a key whose bus protocol is not modelled
+      status = UsbPresent() && UsbMode() ? USB_INT_FAIL_TIMEOUT : USB_INT_DISCONNECT;
+      return UsbDevice::Handshake::Timeout;
+   }
+   // Transaction attribute : the PID in the low 4 bits, the endpoint in the high ones ; synchronisation flag : bit 7
+   // the toggle expected from an IN, bit 6 the toggle of the packet sent (DS2 §1.20)
+   const unsigned char pid = attribute & 0x0F;
+   const int endpoint = attribute >> 4;
+   UsbDevice::Handshake handshake;
+   switch (pid)
+   {
+   case kUsbPidSetup:
+      handshake = usb_device_->Setup(usb_address_, host_data_.data(), host_data_.size());
+      break;
+   case kUsbPidOut:
+      handshake = usb_device_->Out(usb_address_, endpoint, host_data_.data(), host_data_.size(), (sync & 0x40) != 0);
+      break;
+   case kUsbPidIn:
+   {
+      std::vector<unsigned char> data;
+      bool data1 = false;
+      handshake = usb_device_->In(usb_address_, endpoint, data, data1);
+      if (handshake == UsbDevice::Handshake::Ack)
+      {
+         buffer_length_ = std::min(data.size(), kHostBuffer);
+         if (buffer_length_ > 0) memcpy(buffer_, data.data(), buffer_length_);
+         // A packet with the other toggle is a repeat the host acknowledges : bit 4 low and its PID (DS1 §5.10)
+         const bool expected = (sync & 0x80) != 0;
+         status = data1 == expected ? USB_INT_SUCCESS
+                                    : static_cast<unsigned char>(0x20 | (data1 ? kUsbPidData1 : kUsbPidData0));
+         return handshake;
+      }
+      break;
+   }
+   default:
+      handshake = UsbDevice::Handshake::Timeout;
+      break;
+   }
+   status = FailStatus(handshake);
+   return handshake;
+}
+
+void Ch376::IssueToken(unsigned char sync, unsigned char attribute)
+{
+   unsigned char status;
+   const UsbDevice::Handshake handshake = Transaction(sync, attribute, status);
+   if (handshake == UsbDevice::Handshake::Nak && (retry_ & 0x80) != 0)
+   {
+      // Retried at each frame (SET_RETRY bit 7) : no interrupt until the device answers
+      token_sync_ = sync;
+      token_attribute_ = attribute;
+      nak_ms_ = 0;
+      int_active_ = false;
+      nak_retry_ = true;
+      return;
+   }
+   // A timeout is tried again as many times as SET_RETRY bits 5-0 say
+   unsigned int us = kTransactionUs;
+   if (handshake == UsbDevice::Handshake::Timeout && usb_device_ != nullptr)
+      us += kTransactionUs * (retry_ & 0x3F);
+   StartOperation(status, us);
+}
+
+unsigned char Ch376::Control(const unsigned char setup[8], std::vector<unsigned char>& in, unsigned int& us)
+{
+   in.clear();
+   if (!UsbMode() || usb_device_ == nullptr)
+   {
+      us += kTransactionUs;
+      return UsbPresent() && UsbMode() ? USB_INT_FAIL_TIMEOUT : USB_INT_DISCONNECT;
+   }
+   // Setup stage, then the IN data stage, then the status stage (DS2 §2.2)
+   us += kTransactionUs;
+   UsbDevice::Handshake handshake = usb_device_->Setup(usb_address_, setup, 8);
+   if (handshake != UsbDevice::Handshake::Ack)
+      return FailStatus(handshake);
+   const unsigned int length = setup[6] | (setup[7] << 8);
+   std::vector<unsigned char> packet;
+   bool data1 = false;
+   if ((setup[0] & 0x80) != 0 && length > 0)
+   {
+      while (true)
+      {
+         us += kTransactionUs;
+         handshake = usb_device_->In(usb_address_, 0, packet, data1);
+         if (handshake != UsbDevice::Handshake::Ack)
+            return FailStatus(handshake);
+         in.insert(in.end(), packet.begin(), packet.end());
+         // A short packet or all that was asked ends the data stage (USB §5.5.3)
+         if (packet.size() < 8 || in.size() >= length)
+            break;
+      }
+      us += kTransactionUs;
+      handshake = usb_device_->Out(usb_address_, 0, nullptr, 0, true);
+   }
+   else
+   {
+      us += kTransactionUs;
+      handshake = usb_device_->In(usb_address_, 0, packet, data1);
+   }
+   return FailStatus(handshake);
+}
+
+unsigned char Ch376::GetDescriptor(unsigned char type, unsigned int& us)
+{
+   // DEVICE (1) or CONFIGURATION (2) with its interfaces and endpoints (DS2 §1.17) ; more than the 64 bytes of the
+   // buffer : USB_INT_BUF_OVER
+   if (type != 1 && type != 2)
+      return USB_INT_FAIL_STALL;
+   const unsigned char setup[8] = { 0x80, 0x06, 0x00, type, 0x00, 0x00, 0xFF, 0x00 };
+   std::vector<unsigned char> in;
+   const unsigned char status = Control(setup, in, us);
+   buffer_length_ = std::min(in.size(), kHostBuffer);
+   if (buffer_length_ > 0) memcpy(buffer_, in.data(), buffer_length_);
+   if (status == USB_INT_SUCCESS && in.size() > kHostBuffer)
+      return USB_INT_BUF_OVER;
+   return status;
+}
+
+unsigned char Ch376::AutoSetup(unsigned int& us)
+{
+   // GET_DESCR, SET_ADDRESS, SET_CONFIGURATION (DS2 §1.19), after a bus reset (P26)
+   if (usb_device_ != nullptr && UsbMode())
+      usb_device_->BusReset();
+   usb_address_ = 0;
+   unsigned char status = GetDescriptor(1, us);
+   if (status != USB_INT_SUCCESS)
+      return status;
+   std::vector<unsigned char> in;
+   const unsigned char set_address[8] = { 0x00, 0x05, 0x01, 0, 0, 0, 0, 0 };
+   status = Control(set_address, in, us);
+   if (status != USB_INT_SUCCESS)
+      return status;
+   usb_address_ = 1;
+   status = GetDescriptor(2, us);
+   if (status != USB_INT_SUCCESS)
+      return status;
+   const unsigned char set_config[8] = { 0x00, 0x09, buffer_length_ > 5 ? buffer_[5] : static_cast<unsigned char>(1),
+                                         0, 0, 0, 0, 0 };
+   return Control(set_config, in, us);
 }
 
 ///////////////////////////////////////////////////
@@ -491,7 +777,7 @@ void Ch376::Execute()
 IHostStorage* Ch376::Active() const
 {
    if (mode_ == 3) return media_[kSdCard].get();
-   if (mode_ >= 4 && mode_ <= 7) return media_[kUsb].get();
+   if (mode_ >= 4 && mode_ <= 7) return usb_device_ != nullptr ? nullptr : media_[kUsb].get();
    return nullptr;
 }
 
@@ -1246,7 +1532,8 @@ bool Ch376::WritePhysical(uint32_t lba, const unsigned char* data)
 
 namespace
 {
-   constexpr unsigned int kCh376StateVersion = 1;
+   // 2 : the USB host and the state of the device in the USB port
+   constexpr unsigned int kCh376StateVersion = 2;
 }
 
 void Ch376::SaveState(std::vector<unsigned char>& out) const
@@ -1306,12 +1593,29 @@ void Ch376::SaveState(std::vector<unsigned char>& out) const
    state.U32(disk_count_);
    state.U32(disk_block_);
    state.Bytes(sector_, sizeof sector_);
+   // USB host
+   state.U8(usb_address_);
+   state.U8(retry_);
+   state.Bytes(host_data_);
+   state.Bool(nak_retry_);
+   state.U8(token_sync_);
+   state.U8(token_attribute_);
+   state.U32(nak_ms_);
+   state.U32(frame_us_);
+   std::vector<unsigned char> device;
+   if (usb_device_ != nullptr)
+   {
+      StateWriter device_state(device);
+      usb_device_->SaveState(device_state);
+   }
+   state.Bytes(device);
 }
 
 bool Ch376::LoadState(const unsigned char* data, size_t size)
 {
    StateReader state(data, size);
-   if (state.U8() != kCh376StateVersion)
+   const unsigned int version = state.U8();
+   if (version != 1 && version != kCh376StateVersion)
       return false;
    Ch376 loaded;
    loaded.command_ = static_cast<unsigned char>(state.U8());
@@ -1365,7 +1669,20 @@ bool Ch376::LoadState(const unsigned char* data, size_t size)
    loaded.disk_count_ = static_cast<unsigned int>(state.U32());
    loaded.disk_block_ = static_cast<unsigned int>(state.U32());
    const std::vector<unsigned char> sector = state.Bytes();
-   if (!state.Ok() || buffer.size() != sizeof buffer_ || sector.size() != sizeof sector_ || open > 2
+   std::vector<unsigned char> device;
+   if (version >= 2)
+   {
+      loaded.usb_address_ = static_cast<unsigned char>(state.U8() & 0x7F);
+      loaded.retry_ = static_cast<unsigned char>(state.U8());
+      loaded.host_data_ = state.Bytes();
+      loaded.nak_retry_ = state.Bool();
+      loaded.token_sync_ = static_cast<unsigned char>(state.U8());
+      loaded.token_attribute_ = static_cast<unsigned char>(state.U8());
+      loaded.nak_ms_ = static_cast<unsigned int>(state.U32());
+      loaded.frame_us_ = static_cast<unsigned int>(state.U32() % kFrameUs);
+      device = state.Bytes();
+   }
+   if (!state.Ok() || loaded.host_data_.size() > kHostBuffer || buffer.size() != sizeof buffer_ || sector.size() != sizeof sector_ || open > 2
        || loaded.buffer_length_ > sizeof buffer_ || loaded.disk_block_ >= IHostStorage::kSectorSize / kBlockSize)
       return false;
 
@@ -1406,6 +1723,24 @@ bool Ch376::LoadState(const unsigned char* data, size_t size)
    disk_count_ = loaded.disk_count_;
    disk_block_ = loaded.disk_block_;
    memcpy(sector_, sector.data(), sizeof sector_);
+   usb_address_ = loaded.usb_address_;
+   retry_ = loaded.retry_;
+   host_data_ = loaded.host_data_;
+   token_sync_ = loaded.token_sync_;
+   token_attribute_ = loaded.token_attribute_;
+   nak_ms_ = loaded.nak_ms_;
+   frame_us_ = loaded.frame_us_;
+   // The device in the port now takes the state saved for it ; another one (or none saved) starts from its reset
+   nak_retry_ = loaded.nak_retry_ && usb_device_ != nullptr;
+   if (usb_device_ != nullptr)
+   {
+      StateReader device_state(device.data(), device.size());
+      if (device.empty() || !usb_device_->LoadState(device_state))
+      {
+         usb_device_->BusReset();
+         nak_retry_ = false;
+      }
+   }
 
    // The file open : opened again by its path (gone : closed)
    open_ = static_cast<Open>(open);

@@ -2,6 +2,7 @@
 
 #include <atomic>
 
+#include "IHostMouse.h"
 #include "IJoystickDevice.h"
 
 // AMX Mouse, on the joystick connector (COM1, keyboard row 9).
@@ -15,16 +16,14 @@
 // PROVISIONAL (RealCpc README, 1 bis, P18) : no documentation of the interface, timing and bits as MAME uses them
 // (sampling at the 300 Hz of the CPC interrupt, buttons on bits 4-6). One step per period at most : a fast movement
 // takes longer to come out.
-class AmxMouse : public IJoystickDevice
+class AmxMouse : public IJoystickDevice, public IHostMouse
 {
 public:
    static constexpr unsigned int kPeriod = 4000000 / 300;   // 4 MHz ticks
-   static constexpr unsigned char kLeftButton = 0x01;
-   static constexpr unsigned char kRightButton = 0x02;
-   static constexpr unsigned char kMiddleButton = 0x04;
 
    const char* Id() const override { return "amx_mouse"; }
    const char* Name() const override { return "AMX Mouse"; }
+   const char* MouseName() const override { return "AMX Mouse"; }
    const char* Description() const override { return "Mouse : click on the CPC screen to hand the mouse over, Ctrl+Alt to take it back"; }
 
    unsigned char Switches() const override { return directions_ | static_cast<unsigned char>(buttons_.load() << 4); }
@@ -51,12 +50,12 @@ public:
    }
 
    // Host : movement in mouse steps (x to the right, y downwards) and the buttons held (kLeftButton...). Any thread.
-   void HostMove(int dx, int dy)
+   void HostMove(int dx, int dy) override
    {
       Add(pending_x_, dx);
       Add(pending_y_, dy);
    }
-   void HostButtons(unsigned char buttons) { buttons_ = buttons & 0x07; }
+   void HostButtons(unsigned char buttons) override { buttons_ = buttons & 0x07; }
 
    int PendingX() const { return pending_x_; }
    int PendingY() const { return pending_y_; }

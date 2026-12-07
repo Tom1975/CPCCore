@@ -935,3 +935,368 @@ TEST(Albireo, UniDosOnCardAndKeyImages)
    ASSERT_GT(saved.size(), 128u) << "SAVE into the FAT of the image";
    EXPECT_EQ(std::string("OUT     BAS"), saved.substr(1, 11));
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// USB mouse in the USB port : the transactions of the CH376 (DS2 §1, §2) and the HID mouse (UsbMouse.h)
+
+namespace
+{
+constexpr unsigned char kIn1 = 0x19;    // IN, endpoint 1
+constexpr unsigned char kIn0 = 0x09;    // IN, endpoint 0
+constexpr unsigned char kOut0 = 0x01;
+constexpr unsigned char kSetup = 0x0D;
+
+using Bytes = std::vector<unsigned char>;
+
+void HostData(Driver& drive, const Bytes& data)
+{
+   drive.Cmd(Ch376::CMD_WR_HOST_DATA);
+   drive.Data({ static_cast<unsigned char>(data.size()) });
+   for (unsigned char b : data) drive.Data({ b });
+}
+
+unsigned char UsbToken(Driver& drive, unsigned char sync, unsigned char attribute)
+{
+   drive.Cmd(Ch376::CMD_ISSUE_TKN_X);
+   drive.Data({ sync, attribute });
+   return drive.Wait();
+}
+
+void SetMode(Driver& drive, unsigned char mode)
+{
+   drive.Cmd(Ch376::CMD_SET_USB_MODE);
+   drive.Data({ mode });
+   EXPECT_EQ(Ch376::CMD_RET_SUCCESS, drive.Read());
+}
+
+// A control read through ISSUE_TKN_X (DS2 §2.2) : SETUP, IN DATA1 / DATA0... until a short packet, empty OUT DATA1
+Bytes ControlRead(Driver& drive, const Bytes& setup)
+{
+   HostData(drive, setup);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, UsbToken(drive, 0x00, kSetup));
+   Bytes data;
+   unsigned char sync = 0x80;
+   while (true)
+   {
+      EXPECT_EQ(Ch376::USB_INT_SUCCESS, UsbToken(drive, sync, kIn0));
+      const Bytes packet = drive.UsbData();
+      data.insert(data.end(), packet.begin(), packet.end());
+      sync ^= 0x80;
+      if (packet.size() < 8) break;
+   }
+   HostData(drive, {});
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, UsbToken(drive, 0x40, kOut0));
+   return data;
+}
+
+// A control request without data : SETUP, empty IN DATA1
+unsigned char ControlNoData(Driver& drive, const Bytes& setup)
+{
+   HostData(drive, setup);
+   const unsigned char status = UsbToken(drive, 0x00, kSetup);
+   if (status != Ch376::USB_INT_SUCCESS) return status;
+   return UsbToken(drive, 0x80, kIn0);
+}
+}  // namespace
+
+TEST(Albireo, UsbMouseWithTheBasicDriverOfTheManual)
+{
+   // The driver of the Albireo programmer's manual (PulkoMandy), port by port
+   Albireo card;
+   card.PowerOn();
+   ASSERT_TRUE(card.SetSetting("UsbPort", "Mouse"));
+   EXPECT_EQ("Mouse", card.GetSetting("UsbPort"));
+   UsbMouse& mouse = card.Mouse();
+   auto out = [&](unsigned short port, unsigned char value) { card.IoWrite(port, value); };
+   auto in = [&](unsigned short port) { unsigned char v = 0; card.IoRead(port, v); return v; };
+   auto wait = [&]() {
+      for (int us = 0; us < 200000 && (in(0xFE81) & Ch376::kStatusIntHigh); us++) card.Chip().Tick1us();
+      out(0xFE81, Ch376::CMD_GET_STATUS);
+      return in(0xFE80);
+   };
+   out(0xFE81, Ch376::CMD_RESET_ALL);
+   for (int us = 0; us < 2000; us++) card.Chip().Tick1us();
+   out(0xFE81, Ch376::CMD_CHECK_EXIST);
+   out(0xFE80, 0x55);
+   EXPECT_EQ(0xAA, in(0xFE80));
+   for (int i = 0; i < 2; i++)
+   {
+      out(0xFE81, Ch376::CMD_SET_USB_MODE);
+      out(0xFE80, 0x07);
+      EXPECT_EQ(Ch376::CMD_RET_SUCCESS, in(0xFE80));
+   }
+   out(0xFE81, Ch376::CMD_WRITE_VAR8);   // the "low speed" poke of the manual
+   out(0xFE80, 0x17);
+   out(0xFE80, 0xD8);
+   out(0xFE81, Ch376::CMD_SET_ADDRESS);
+   out(0xFE80, 0x01);
+   in(0xFE80);
+   out(0xFE81, Ch376::CMD_SET_USB_ADDR);
+   out(0xFE80, 0x01);
+   out(0xFE81, Ch376::CMD_SET_CONFIG);
+   out(0xFE80, 0x01);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, wait());
+   EXPECT_EQ(1, mouse.Address());
+   EXPECT_EQ(1, mouse.Configuration());
+
+   // SET_PROTOCOL boot, its SETUP only
+   out(0xFE81, Ch376::CMD_WR_HOST_DATA);
+   for (unsigned char b : { 0x08, 0x21, 0x0B, 0, 0, 0, 0, 0, 0 }) out(0xFE80, b);
+   out(0xFE81, Ch376::CMD_ISSUE_TKN_X);
+   out(0xFE80, 0x80);
+   out(0xFE80, kSetup);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, wait());
+   EXPECT_TRUE(mouse.BootProtocol());
+
+   unsigned char token = 0;
+   auto read_mouse = [&]() {
+      out(0xFE81, Ch376::CMD_ISSUE_TKN_X);
+      out(0xFE80, token);
+      out(0xFE80, kIn1);
+      token ^= 0x80;
+   };
+   auto report = [&]() {
+      out(0xFE81, Ch376::CMD_RD_USB_DATA0);
+      Bytes data(in(0xFE80));
+      for (auto& b : data) b = in(0xFE80);
+      return data;
+   };
+   // Nothing moved : the mouse answers NAK, the CH376 tries again (SET_RETRY 8FH) without an interrupt
+   read_mouse();
+   for (int us = 0; us < 50000; us++) card.Chip().Tick1us();
+   EXPECT_TRUE(card.Chip().RetryingNak());
+   EXPECT_NE(0, in(0xFE81) & Ch376::kStatusIntHigh);
+   mouse.HostMove(5, -3);
+   mouse.HostButtons(IHostMouse::kLeftButton);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, wait()) << "the next frame";
+   EXPECT_EQ((Bytes{ 0x01, 0x05, 0xFD }), report()) << "boot report : buttons, X, Y";
+
+   // More than a report carries : the rest in the next one
+   mouse.HostMove(200, 0);
+   read_mouse();
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, wait());
+   EXPECT_EQ((Bytes{ 0x01, 127, 0 }), report());
+   read_mouse();
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, wait());
+   EXPECT_EQ((Bytes{ 0x01, 73, 0 }), report());
+   // A toggle the driver did not follow : the packet is DATA1, DATA0 was expected
+   mouse.HostButtons(0);
+   token = 0x00;
+   read_mouse();
+   EXPECT_EQ(0x2B, wait()) << "bit 4 low and the PID DATA1";
+   EXPECT_EQ((Bytes{ 0x00, 0, 0 }), report());
+}
+
+TEST(Ch376, NakRetriesAsSetRetrySays)
+{
+   UsbMouse mouse;
+   Ch376 chip;
+   chip.SetUsbDevice(&mouse);
+   Driver drive(chip);
+   SetMode(drive, 0x07);
+   SetMode(drive, 0x06);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_AUTO_SETUP));
+   EXPECT_EQ(1, mouse.Address());
+   EXPECT_EQ(1, chip.UsbAddress()) << "AUTO_SETUP addresses the device";
+   EXPECT_EQ(1, mouse.Configuration());
+
+   // Bit 7 low : the NAK is the status
+   drive.Cmd(Ch376::CMD_WRITE_VAR8);
+   drive.Data({ 0x25, 0x0F });
+   drive.Cmd(Ch376::CMD_READ_VAR8);
+   drive.Data({ 0x25 });
+   EXPECT_EQ(0x0F, drive.Read());
+   EXPECT_EQ(Ch376::USB_INT_FAIL_NAK, UsbToken(drive, 0x00, kIn1));
+
+   // 11b : about 3 seconds of retries, then the NAK
+   drive.Cmd(Ch376::CMD_WRITE_VAR8);
+   drive.Data({ 0x25, 0xCF });
+   drive.Cmd(Ch376::CMD_ISSUE_TKN_X);
+   drive.Data({ 0x00, kIn1 });
+   int us = 0;
+   while (us < 4000000 && (chip.ReadStatus() & Ch376::kStatusIntHigh))
+   {
+      chip.Tick1us();
+      us++;
+   }
+   EXPECT_GE(us, 2990000);
+   EXPECT_LE(us, 3010000);
+   drive.Cmd(Ch376::CMD_GET_STATUS);
+   EXPECT_EQ(Ch376::USB_INT_FAIL_NAK, drive.Read());
+
+   // 10b (8FH, the default) : for ever ; ABORT_NAK ends it without an interrupt
+   drive.Cmd(Ch376::CMD_WRITE_VAR8);
+   drive.Data({ 0x25, 0x8F });
+   drive.Cmd(Ch376::CMD_ISSUE_TKN_X);
+   drive.Data({ 0x00, kIn1 });
+   for (int i = 0; i < 5000000; i++) chip.Tick1us();
+   EXPECT_TRUE(chip.RetryingNak());
+   drive.Cmd(Ch376::CMD_ABORT_NAK);
+   EXPECT_FALSE(chip.RetryingNak());
+   mouse.HostMove(1, 0);
+   for (int i = 0; i < 5000; i++) chip.Tick1us();
+   EXPECT_NE(0, chip.ReadStatus() & Ch376::kStatusIntHigh);
+
+   // To another address : nobody answers ; endpoint 2 does not exist : STALL
+   drive.Cmd(Ch376::CMD_SET_USB_ADDR);
+   drive.Data({ 0x05 });
+   EXPECT_EQ(Ch376::USB_INT_FAIL_TIMEOUT, UsbToken(drive, 0x00, kIn1));
+   drive.Cmd(Ch376::CMD_SET_USB_ADDR);
+   drive.Data({ 0x01 });
+   EXPECT_EQ(Ch376::USB_INT_FAIL_STALL, UsbToken(drive, 0x00, 0x29));
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, UsbToken(drive, 0x00, kIn1)) << "the movement waiting";
+
+   // Unplugged : USB_INT_DISCONNECT, raised at once in an enabled host mode
+   chip.SetUsbDevice(nullptr);
+   EXPECT_TRUE(chip.IntActive());
+   EXPECT_EQ(Ch376::USB_INT_DISCONNECT, drive.Wait());
+   EXPECT_EQ(Ch376::USB_INT_DISCONNECT, UsbToken(drive, 0x00, kIn1));
+}
+
+TEST(Ch376, ControlTransfersOfTheFirmwareAndOfTheDriver)
+{
+   UsbMouse mouse;
+   Ch376 chip;
+   TempFolder folder("sugarbox_albireo_usb_key");
+   chip.SetMedium(Ch376::kUsb, folder.Storage());
+   Driver drive(chip);
+   SetMode(drive, 0x05);
+   // A key : its files ; its bus protocol is not modelled
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_MOUNT));
+   EXPECT_EQ(Ch376::USB_INT_FAIL_TIMEOUT, UsbToken(drive, 0x00, kIn0));
+
+   chip.SetUsbDevice(&mouse);
+   EXPECT_EQ(Ch376::USB_INT_CONNECT, drive.Wait());
+   drive.Cmd(Ch376::CMD_TEST_CONNECT);
+   EXPECT_EQ(Ch376::USB_INT_CONNECT, drive.Read());
+   drive.Cmd(Ch376::CMD_READ_VAR8);
+   drive.Data({ 0x07 });
+   EXPECT_EQ(0x10, drive.Read()) << "GET_DEV_RATE : low speed";
+   EXPECT_EQ(Ch376::USB_INT_DISK_ERR, drive.Run(Ch376::CMD_DISK_MOUNT)) << "not a mass storage";
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_CONNECT));
+
+   // GET_DESCR : device, configuration
+   drive.Cmd(Ch376::CMD_GET_DESCR);
+   drive.Data({ 0x01 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   const Bytes device = drive.UsbData();
+   ASSERT_EQ(18u, device.size());
+   EXPECT_EQ(0x01, device[1]);
+   EXPECT_EQ(8, device[7]) << "bMaxPacketSize0";
+   drive.Cmd(Ch376::CMD_GET_DESCR);
+   drive.Data({ 0x02 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   const Bytes config = drive.UsbData();
+   ASSERT_EQ(34u, config.size());
+   EXPECT_EQ((Bytes{ 0x09, 0x04, 0x00, 0x00, 0x01, 0x03, 0x01, 0x02, 0x00 }), Bytes(config.begin() + 9, config.begin() + 18))
+      << "HID, boot, mouse";
+   EXPECT_EQ((Bytes{ 0x07, 0x05, 0x81, 0x03, 0x04, 0x00, 0x0A }), Bytes(config.begin() + 27, config.end()));
+
+   // SET_ADDRESS waits for its status stage ; SET_CONFIG of a configuration that does not exist : STALL
+   drive.Cmd(Ch376::CMD_SET_ADDRESS);
+   drive.Data({ 0x22 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   EXPECT_EQ(0x22, mouse.Address());
+   drive.Cmd(Ch376::CMD_TEST_CONNECT);
+   EXPECT_EQ(Ch376::USB_INT_USB_READY, drive.Read());
+   drive.Cmd(Ch376::CMD_SET_USB_ADDR);
+   drive.Data({ 0x22 });
+   drive.Cmd(Ch376::CMD_SET_CONFIG);
+   drive.Data({ 0x02 });
+   EXPECT_EQ(Ch376::USB_INT_FAIL_STALL, drive.Wait());
+   EXPECT_EQ(Ch376::USB_INT_FAIL_STALL, UsbToken(drive, 0x00, kIn1)) << "not configured";
+   drive.Cmd(Ch376::CMD_SET_CONFIG);
+   drive.Data({ 0x01 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+
+   // The report descriptor by hand : 52 bytes, in 7 packets
+   const Bytes report = ControlRead(drive, { 0x81, 0x06, 0x00, 0x22, 0x00, 0x00, 0x34, 0x00 });
+   ASSERT_EQ(52u, report.size());
+   EXPECT_EQ((Bytes{ 0x05, 0x01, 0x09, 0x02 }), Bytes(report.begin(), report.begin() + 4)) << "a mouse";
+   EXPECT_EQ((Bytes{ 0x01 }), ControlRead(drive, { 0xA1, 0x03, 0, 0, 0, 0, 1, 0 })) << "report protocol after reset";
+   EXPECT_EQ(Ch376::USB_INT_FAIL_STALL, ControlNoData(drive, { 0x21, 0x09, 0x00, 0x02, 0, 0, 0, 0 }))
+      << "no output report";
+   EXPECT_EQ(Ch376::USB_INT_FAIL_STALL, UsbToken(drive, 0x80, kIn0)) << "stalled until the next SETUP";
+
+   // Report protocol : buttons, X, Y, wheel ; SET_IDLE 100 ms : the report comes again without a change
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, ControlNoData(drive, { 0x21, 0x0A, 0x00, 25, 0, 0, 0, 0 }));
+   EXPECT_EQ(25, mouse.IdleRate());
+   mouse.HostMove(-2, 7);
+   mouse.HostWheel(1);
+   mouse.HostButtons(IHostMouse::kRightButton | IHostMouse::kMiddleButton);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, UsbToken(drive, 0x00, kIn1));
+   EXPECT_EQ((Bytes{ 0x06, 0xFE, 7, 1 }), drive.UsbData());
+   drive.Cmd(Ch376::CMD_ISSUE_TKN_X);
+   drive.Data({ 0x80, kIn1 });
+   int us = 0;
+   while (us < 200000 && (chip.ReadStatus() & Ch376::kStatusIntHigh))
+   {
+      chip.Tick1us();
+      us++;
+   }
+   EXPECT_GE(us, 98000);
+   EXPECT_LE(us, 102000);
+   drive.Cmd(Ch376::CMD_GET_STATUS);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Read());
+   EXPECT_EQ((Bytes{ 0x06, 0, 0, 0 }), drive.UsbData());
+
+   // CLR_STALL : the endpoint starts again at DATA0
+   drive.Cmd(Ch376::CMD_CLR_STALL);
+   drive.Data({ 0x81 });
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Wait());
+   mouse.HostButtons(0);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, UsbToken(drive, 0x00, kIn1));
+
+   // The mouse out of the port : the key is back
+   chip.SetUsbDevice(nullptr);
+   EXPECT_EQ(Ch376::USB_INT_CONNECT, drive.Wait());
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_DISK_MOUNT));
+}
+
+TEST(Albireo, UsbMouseSettingAndSavedState)
+{
+   TempFolder folder("sugarbox_albireo_mouse_state");
+   Albireo card;
+   card.PowerOn();
+   ASSERT_TRUE(card.SetStorageSetting("UsbKey", folder.Path().u8string(), folder.Storage()));
+   EXPECT_EQ(nullptr, card.PluggedMouse());
+   ASSERT_TRUE(card.SetSetting("UsbPort", "Mouse"));
+   EXPECT_EQ(&card.Mouse(), card.PluggedMouse());
+   EXPECT_EQ("not used : the mouse is in the USB port", card.SettingNote("UsbKey"));
+   EXPECT_FALSE(card.SetSetting("UsbPort", "Keyboard"));
+
+   // Saved while the CH376 retries an IN after a NAK, the second report due (DATA1)
+   Driver drive(card.Chip());
+   SetMode(drive, 0x06);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive.Run(Ch376::CMD_AUTO_SETUP));
+   card.Mouse().HostMove(1, 1);
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, UsbToken(drive, 0x00, kIn1));
+   drive.Cmd(Ch376::CMD_ISSUE_TKN_X);
+   drive.Data({ 0x80, kIn1 });
+   for (int i = 0; i < 3000; i++) card.Chip().Tick1us();
+   ASSERT_TRUE(card.Chip().RetryingNak());
+   std::vector<unsigned char> state;
+   card.SaveState(state);
+
+   Albireo other;
+   other.PowerOn();
+   ASSERT_TRUE(other.SetSetting("UsbPort", "Mouse"));
+   ASSERT_TRUE(other.LoadState(state.data(), state.size()));
+   EXPECT_TRUE(other.Chip().RetryingNak());
+   EXPECT_EQ(1, other.Mouse().Address());
+   EXPECT_EQ(1, other.Mouse().Configuration());
+   other.Mouse().HostMove(0, -4);
+   Driver drive2(other.Chip());
+   EXPECT_EQ(Ch376::USB_INT_SUCCESS, drive2.Wait()) << "DATA1 as expected";
+   EXPECT_EQ((Bytes{ 0x00, 0, 0xFC, 0 }), drive2.UsbData());
+
+   // In a card with its key in the port, the mouse state is left : the retries stop
+   Albireo keyed;
+   keyed.PowerOn();
+   ASSERT_TRUE(keyed.LoadState(state.data(), state.size()));
+   EXPECT_FALSE(keyed.Chip().RetryingNak());
+
+   ASSERT_TRUE(card.SetSetting("UsbPort", "Storage"));
+   EXPECT_EQ(nullptr, card.PluggedMouse());
+   EXPECT_EQ("", card.SettingNote("UsbKey"));
+}

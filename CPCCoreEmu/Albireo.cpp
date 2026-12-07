@@ -15,6 +15,10 @@ namespace
         "Raw image of a USB key : its sectors (SymbOS and its FAT driver) and the files of its FAT (drive UMS: of "
         "UniDOS) ; replaces the folder of the USB port",
         0, 0, nullptr, "*.img;*.bin;*.*" },
+      { "UsbPort", "USB port", IDevice::Setting::Type::Choice, "Storage",
+        "What is in the USB port : the USB key (folder or image) or a USB mouse moved by the mouse of the host (SymbOS, "
+        "FutureOS)",
+        0, 0, "Storage|Mouse", nullptr },
       { "Address", "I/O address", IDevice::Setting::Type::Choice, "#FE80",
         "Solder jumpers JP2 / JP3 : #FE40 for a second Albireo", 0, 0, "#FE80|#FE40", nullptr },
       { "ResetWithCpc", "Reset with the CPC", IDevice::Setting::Type::Bool, "1",
@@ -54,6 +58,7 @@ std::string Albireo::GetSetting(const std::string& key) const
    if (source >= 0) return paths_[source];
    if (key == "Address") return base_ == 0xFE80 ? "#FE80" : "#FE40";
    if (key == "ResetWithCpc") return reset_with_cpc_ ? "1" : "0";
+   if (key == "UsbPort") return mouse_in_port_ ? "Mouse" : "Storage";
    return std::string();
 }
 
@@ -62,6 +67,12 @@ bool Albireo::SetSetting(const std::string& key, const std::string& value)
    if (key == "Address" && (value == "#FE80" || value == "#FE40"))
    {
       base_ = (value == "#FE80") ? 0xFE80 : 0xFE40;
+      return true;
+   }
+   if (key == "UsbPort" && (value == "Storage" || value == "Mouse"))
+   {
+      mouse_in_port_ = value == "Mouse";
+      ch376_.SetUsbDevice(mouse_in_port_ ? &mouse_ : nullptr);
       return true;
    }
    if (key == "ResetWithCpc" && (value == "0" || value == "1"))
@@ -94,6 +105,7 @@ std::string Albireo::SettingNote(const std::string& key) const
    if (source < 0) return std::string();
    const Ch376::Medium medium = MediumOf(source);
    if (paths_[source].empty()) return "empty";
+   if (medium == Ch376::kUsb && mouse_in_port_) return "not used : the mouse is in the USB port";
    if (in_port_[medium] != source)
       return medium == Ch376::kUsb ? "not used : the other medium is in the USB port"
                                    : "not used : the other medium is in the microSD slot";

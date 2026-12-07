@@ -176,6 +176,13 @@ public:
       return { &joysticks_[1] };
    }
    AmxMouse* GetAmxMouse() { return &amx_mouse_; }
+   // The mouse the host moves now : the AMX Mouse on COM1, else the USB mouse of an Albireo plugged ; nullptr when none
+   IHostMouse* PluggedMouse()
+   {
+      if (joystick_port_.Device(JoystickPort::kCom1) == &amx_mouse_) return &amx_mouse_;
+      if (expansion_port_.IsPlugged(&albireo_)) return albireo_.PluggedMouse();
+      return nullptr;
+   }
    LightPen* GetLightPen() { return &light_pen_; }
    MagnumPhaser* GetMagnumPhaser() { return &magnum_phaser_; }
    RomBoard* GetRomBoard() { return &rom_board_; }
