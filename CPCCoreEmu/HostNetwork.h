@@ -53,9 +53,9 @@ public:
    // The IPv4 address of the host on its network (the address of the route to the internet), 127.0.0.1 when unknown
    static uint32_t LocalAddress();
 
-   // Blocking HTTP/1.0 GET of http://host:port/path, 'size' bytes from 'offset' (size 0 : the whole file ; a Range
-   // request, the bytes before 'offset' skipped when the server ignores it), redirections followed. 'file_name' :
-   // the name of a Content-Disposition attachment, "" when none. False with 'error' when it fails.
+   // Blocking HTTP/1.0 GET of http://host:port/path as the ESP of the M4 Board sends it (no Range, no redirection) :
+   // 'size' bytes from 'offset' of the body (size 0 : to its end). 'file_name' : the name of a Content-Disposition
+   // attachment, "" when none. False with 'error' when it fails (status other than 200).
    struct HttpResult
    {
       std::vector<unsigned char> body;

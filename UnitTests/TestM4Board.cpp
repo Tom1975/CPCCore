@@ -980,32 +980,22 @@ bool TickUntil(M4Board& m4, const std::function<bool()>& done)
    return false;
 }
 
-// HTTP/1.0 server : the files of 'files', with Range, 404 for the others
+// HTTP/1.0 server : the files of 'files', 404 for the others ; the request checked against the one of the ESP of the
+// M4 (ESPFIRM.BIN v2.0.8)
 std::function<void(HostNetwork&, HostNetwork::Socket)> HttpFiles(std::map<std::string, std::string> files)
 {
    return [files](HostNetwork& net, HostNetwork::Socket client) {
       const std::string request = ReceiveUntil(net, client, [](const std::string& t) { return t.find("\r\n\r\n") != std::string::npos; });
       const size_t space = request.find(' ');
       const std::string path = request.substr(space + 1, request.find(' ', space + 1) - space - 1);
+      EXPECT_EQ("GET " + path + " HTTP/1.0\r\nHost: 127.0.0.1\r\nUser-Agent: m4\r\n\r\n", request);
       const auto found = files.find(path);
       if (found == files.end())
       {
          SendAll(net, client, "HTTP/1.0 404 Not Found\r\n\r\n");
          return;
       }
-      std::string body = found->second;
-      std::string status = "200 OK";
-      const size_t range = request.find("Range: bytes=");
-      if (range != std::string::npos)
-      {
-         const size_t from = std::stoul(request.substr(range + 13));
-         const size_t dash = request.find('-', range);
-         const size_t eol = request.find("\r\n", range);
-         const size_t to = dash + 1 < eol ? std::stoul(request.substr(dash + 1)) : body.size() - 1;
-         body = from < body.size() ? body.substr(from, to - from + 1) : std::string();
-         status = "206 Partial Content";
-      }
-      SendAll(net, client, "HTTP/1.0 " + status + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+      SendAll(net, client, "HTTP/1.0 200 OK\r\nContent-Length: " + std::to_string(found->second.size()) + "\r\n\r\n" + found->second);
    };
 }
 
@@ -1023,6 +1013,7 @@ TEST(M4Board, NetworkOffByTheSetting)
    std::vector<unsigned char> stat = c.m4.Send(M4Board::C_NETSTAT, {});
    ASSERT_FALSE(stat.empty());
    EXPECT_EQ(0, stat.back()) << "idle";
+   EXPECT_EQ("Idle.\r\n", Text(stat));
    EXPECT_EQ(std::vector<unsigned char>({ 0xFF }), c.m4.Send(M4Board::C_NETSOCKET, { 0, 1, 6 }));
    EXPECT_EQ(std::vector<unsigned char>({ 31 }), c.m4.Send(M4Board::C_NETRSSI, {}));
    const std::vector<unsigned char> get = c.m4.Send(M4Board::C_HTTPGET, Bytes("127.0.0.1:1/x"));
@@ -1031,7 +1022,7 @@ TEST(M4Board, NetworkOffByTheSetting)
    ASSERT_TRUE(c.m4.SetSetting("Network", "1"));
    stat = c.m4.Send(M4Board::C_NETSTAT, {});
    EXPECT_EQ(5, stat.back()) << "connected";
-   EXPECT_NE(std::string::npos, Text(stat).find("Connected"));
+   EXPECT_EQ(0u, Text(stat).find("Got IP ")) << "the text of the firmware";
    // WiFi power off : idle again
    c.m4.Send(M4Board::C_WIFIPOW, { 0 });
    EXPECT_EQ(0, c.m4.Send(M4Board::C_NETSTAT, {}).back());
@@ -1134,7 +1125,7 @@ TEST(M4Board, NetworkHttpGetAndHttpMem)
    const std::string host = "127.0.0.1:" + std::to_string(server.Port());
 
    std::string message = Text(c.m4.Send(M4Board::C_HTTPGET, Bytes(host + "/hello.txt")));
-   EXPECT_NE(std::string::npos, message.find("Downloaded hello.txt")) << message;
+   EXPECT_EQ(0u, message.find("Downloaded in ")) << message;
    EXPECT_EQ("hello world", sd.Content("hello.txt"));
    // http://, '>' name, '@' silent
    message = Text(c.m4.Send(M4Board::C_HTTPGET, Bytes("@http://" + host + "/dir/prog.bas>other.bas")));
@@ -1161,13 +1152,15 @@ TEST(M4Board, NetworkConfigurationOfNetset)
    Card c(sd);
    c.m4.Send(M4Board::C_SETNETWORK, Bytes("name=CPC6128, ssid=NETGEAR, pw=12345678, dhcp=0, ip=10.0.0.37, tz=1"));
    const std::string file = sd.Content("M4/config.txt");
-   EXPECT_NE(std::string::npos, file.find("ssid=NETGEAR")) << file;
+   EXPECT_EQ("ssid=NETGEAR\r\npw=12345678\r\nname=CPC6128\r\ndhcp=0\r\nip=10.0.0.37\r\nnm=0.0.0.0\r\ngw=0.0.0.0\r\n"
+             "dns1=0.0.0.0\r\ndns2=0.0.0.0\r\ntz=1\r\nntp=ntp.inet.tele.dk\r\n", file) << "the lines of the firmware";
    std::vector<unsigned char> config = c.m4.Send(M4Board::C_GETNETWORK, {});
    ASSERT_EQ(196u, config.size());
    EXPECT_EQ("CPC6128", Text(config, 0));
    EXPECT_EQ("NETGEAR", Text(config, 16));
    EXPECT_EQ("12345678", Text(config, 48));
-   EXPECT_EQ(Ip(0x0A000025), std::vector<unsigned char>(config.begin() + 112, config.begin() + 116));
+   EXPECT_EQ(std::vector<unsigned char>({ 10, 0, 0, 37 }), std::vector<unsigned char>(config.begin() + 112, config.begin() + 116))
+      << "first number first : disp_ip of |NETSTAT";
    EXPECT_EQ(1, config[136]);
    // Read again at power on
    Card again(sd);

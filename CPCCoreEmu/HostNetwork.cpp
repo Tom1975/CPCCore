@@ -257,12 +257,10 @@ uint32_t HostNetwork::LocalAddress()
    return ip;
 }
 
-bool HostNetwork::HttpGet(const std::string& host_name, uint16_t port_number, const std::string& path_name,
+bool HostNetwork::HttpGet(const std::string& host, uint16_t port, const std::string& path,
                           uint64_t offset, uint64_t size, HttpResult& result, int timeout_ms)
 {
    HostNetwork network;
-   std::string host = host_name, path = path_name;
-   uint16_t port = port_number;
    result = HttpResult();
    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
    auto left = [&deadline]() {
@@ -270,7 +268,6 @@ bool HostNetwork::HttpGet(const std::string& host_name, uint16_t port_number, co
       return now >= deadline ? 0 : static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
    };
 
-   for (int redirect = 0; redirect < 4; redirect++)
    {
       uint32_t ip = 0;
       if (!Resolve(host, ip))
@@ -293,12 +290,10 @@ bool HostNetwork::HttpGet(const std::string& host_name, uint16_t port_number, co
          return false;
       }
 
-      std::string request = "GET " + (path.empty() ? std::string("/") : path) + " HTTP/1.0\r\nHost: " + host;
-      if (port != 80) request += ":" + std::to_string(port);
-      request += "\r\nUser-Agent: Sugarbox-M4\r\nConnection: close\r\n";
-      if (offset != 0 || size != 0)
-         request += "Range: bytes=" + std::to_string(offset) + "-" + (size != 0 ? std::to_string(offset + size - 1) : std::string()) + "\r\n";
-      request += "\r\n";
+      // The request of the ESP of the M4 Board (ESPFIRM.BIN v2.0.8) : "GET /%s HTTP/1.0\r\nHost: %s\r\nUser-Agent:
+      // m4\r\n\r\n", no Range, no redirection
+      const std::string request = "GET " + (path.empty() ? std::string("/") : path) + " HTTP/1.0\r\nHost: " + host
+                                  + "\r\nUser-Agent: m4\r\n\r\n";
       size_t sent = 0;
       while (sent < request.size())
       {
@@ -345,7 +340,6 @@ bool HostNetwork::HttpGet(const std::string& host_name, uint16_t port_number, co
       }
       const size_t space = text.find(' ');
       result.status = space != std::string::npos && space < end ? std::atoi(text.c_str() + space + 1) : 0;
-      std::string location;
       size_t line = text.find("\r\n") + 2;
       while (line < end)
       {
@@ -357,7 +351,6 @@ bool HostNetwork::HttpGet(const std::string& host_name, uint16_t port_number, co
             const std::string name = Lower(header.substr(0, colon));
             std::string value = header.substr(colon + 1);
             value.erase(0, value.find_first_not_of(' '));
-            if (name == "location") location = value;
             if (name == "content-disposition")
             {
                const size_t at = Lower(value).find("filename=");
@@ -374,27 +367,13 @@ bool HostNetwork::HttpGet(const std::string& host_name, uint16_t port_number, co
          line = next + 2;
       }
 
-      if ((result.status == 301 || result.status == 302 || result.status == 303 || result.status == 307)
-          && location.compare(0, 7, "http://") == 0)
-      {
-         // http://host[:port]/path
-         const std::string rest = location.substr(7);
-         const size_t slash = rest.find('/');
-         const std::string authority = rest.substr(0, slash);
-         path = slash == std::string::npos ? "/" : rest.substr(slash);
-         const size_t colon = authority.find(':');
-         host = authority.substr(0, colon);
-         port = colon == std::string::npos ? 80 : static_cast<uint16_t>(std::atoi(authority.c_str() + colon + 1));
-         continue;
-      }
-      if (result.status != 200 && result.status != 206)
+      if (result.status != 200)
       {
          result.error = "HTTP error " + std::to_string(result.status);
          return false;
       }
       result.body.assign(response.begin() + static_cast<std::ptrdiff_t>(end + 4), response.end());
-      // A server that ignores Range sends the whole file
-      if (result.status == 200 && (offset != 0 || size != 0))
+      // The bytes before 'offset' are skipped, as the M4 does (no Range)
       {
          if (offset >= result.body.size()) result.body.clear();
          else result.body.erase(result.body.begin(), result.body.begin() + static_cast<std::ptrdiff_t>(offset));
@@ -402,6 +381,4 @@ bool HostNetwork::HttpGet(const std::string& host_name, uint16_t port_number, co
       }
       return true;
    }
-   result.error = "Too many redirections";
-   return false;
 }

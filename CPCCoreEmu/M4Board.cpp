@@ -2146,11 +2146,11 @@ void M4Board::PollNetwork()
 
 std::string M4Board::NetworkStatusText() const
 {
-   if (!network_allowed_)
-      return "WiFi : no network (Sugarbox setting Network off)\r\n";
-   if (!wifi_power_)
-      return "WiFi : off\r\n";
-   return "Connected, IP : " + IpText(local_ip_) + "\r\n";
+   // The texts of the firmware (M4FIRM.BIN v2.0.8), by status : 0 "Idle.", 1 "Connecting.", 2 "Wrong password.",
+   // 3 "No AP found.", 4 "Connect failed.", 5 "Got IP a.b.c.d" (|NETSTAT shows the text only when not 5)
+   if (!NetworkUp())
+      return "Idle.\r\n";
+   return "Got IP " + IpText(local_ip_) + "\r\n";
 }
 
 void M4Board::ExecuteNetwork(unsigned short command, const std::vector<unsigned char>& in, std::vector<unsigned char>& out)
@@ -2160,7 +2160,7 @@ void M4Board::ExecuteNetwork(unsigned short command, const std::vector<unsigned 
    switch (command)
    {
    case C_NETSTAT:
-      // The status string, then the status byte : 5 connected, 0 idle
+      // The status string, then the status byte : 5 connected, 0 idle (network off : PROVISIONAL)
       Append(out, NetworkStatusText());
       out.push_back(NetworkUp() ? 5 : 0);
       break;
@@ -2212,6 +2212,10 @@ void M4Board::ExecuteNetwork(unsigned short command, const std::vector<unsigned 
       auto number = [&out](uint32_t value) {
          for (int i = 0; i < 4; i++) out.push_back(static_cast<unsigned char>(value >> (8 * i)));
       };
+      // An address : a.b.c.d as a, b, c, d (|NETSTAT shows these bytes in memory order, disp_ip of M4ROM.s)
+      auto address = [&out](uint32_t ip) {
+         for (int i = 3; i >= 0; i--) out.push_back(static_cast<unsigned char>(ip >> (8 * i)));
+      };
       auto config = [this](const char* key) {
          const auto found = net_config_.find(key);
          return found != net_config_.end() ? found->second : std::string();
@@ -2220,11 +2224,11 @@ void M4Board::ExecuteNetwork(unsigned short command, const std::vector<unsigned 
       text("ssid", 32);
       text("pw", 64);
       const bool dhcp = config("dhcp") != "0";
-      number(dhcp || config("ip").empty() ? local_ip_ : IpValue(config("ip")));
-      number(IpValue(config("nm").empty() ? "255.255.255.0" : config("nm")));
-      number(IpValue(config("gw")));
-      number(IpValue(config("dns1")));
-      number(IpValue(config("dns2")));
+      address(dhcp || config("ip").empty() ? local_ip_ : IpValue(config("ip")));
+      address(IpValue(config("nm").empty() ? "255.255.255.0" : config("nm")));
+      address(IpValue(config("gw")));
+      address(IpValue(config("dns1")));
+      address(IpValue(config("dns2")));
       number(dhcp ? 1 : 0);
       number(static_cast<uint32_t>(std::atoi(config("tz").c_str())));
       text("ntp", 48);
@@ -2403,6 +2407,7 @@ void M4Board::StartHttp(unsigned short command, const std::vector<unsigned char>
    }
    request.url = text;
    http_request_ = request;
+   http_start_ = std::chrono::steady_clock::now();
 
    std::string host, path;
    uint16_t port = 80;
@@ -2475,8 +2480,9 @@ void M4Board::FinishHttp()
             const int size = static_cast<int>(result.body.size());
             const bool written = size == 0 || card_->Write(handle, result.body.data(), size) == size;
             card_->Close(handle);
-            message = written ? "Downloaded " + name + " (" + std::to_string(size) + " bytes)\r\n"
-                              : "Download failed : cannot write the file\r\n";
+            // The text of the firmware (M4FIRM.BIN v2.0.8)
+            const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - http_start_).count();
+            message = written ? "Downloaded in " + std::to_string(seconds) + " s\r\n" : "Could not create file\r\n";
          }
       }
       Append(out, http_request_.silent ? std::string() : message);
@@ -2487,8 +2493,11 @@ void M4Board::FinishHttp()
 
 void M4Board::LoadNetworkConfig()
 {
-   // /M4/config.txt : "key=value" lines (the file of the firmware 1.0.0)
+   // /M4/config.txt : "key=value" lines ; the defaults of the firmware without it
    net_config_.clear();
+   net_config_["name"] = "cpc";
+   net_config_["dhcp"] = "1";
+   net_config_["ntp"] = "ntp.inet.tele.dk";
    if (card_ == nullptr)
       return;
    std::vector<std::string> parts;
@@ -2522,8 +2531,21 @@ void M4Board::SaveNetworkConfig()
       return;
    if (!Resolve("/M4/config.txt", true, file, exists))
       return;
+   // The lines of the firmware (M4FIRM.BIN v2.0.8), in its order ; its defaults : name cpc, dhcp 1, ntp
+   // ntp.inet.tele.dk
+   auto value = [this](const char* key, const char* missing) {
+      const auto found = net_config_.find(key);
+      return found != net_config_.end() ? found->second : std::string(missing);
+   };
    std::string text;
-   for (const auto& item : net_config_) text += item.first + "=" + item.second + "\r\n";
+   text += "ssid=" + value("ssid", "") + "\r\n";
+   text += "pw=" + value("pw", "") + "\r\n";
+   text += "name=" + value("name", "cpc") + "\r\n";
+   text += "dhcp=" + value("dhcp", "1") + "\r\n";
+   for (const char* key : { "ip", "nm", "gw", "dns1", "dns2" })
+      text += std::string(key) + "=" + IpText(IpValue(value(key, "0.0.0.0"))) + "\r\n";
+   text += "tz=" + std::to_string(std::atoi(value("tz", "0").c_str())) + "\r\n";
+   text += "ntp=" + value("ntp", "ntp.inet.tele.dk") + "\r\n";
    const IHostStorage::Handle handle = card_->Open(Join(file), IHostStorage::OpenMode::Create);
    if (handle == IHostStorage::kNoHandle)
       return;

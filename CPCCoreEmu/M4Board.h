@@ -5,6 +5,7 @@
 #include "DskImage.h"
 #include "HostNetwork.h"
 
+#include <chrono>
 #include <future>
 #include <map>
 #include <memory>
@@ -87,12 +88,17 @@
 //   ROM reads their response right after the command, the card holds /WAIT on the OUT to #FC00 while the host
 //   downloads (a thread of the host : the emulation goes on).
 // - C_NETSTAT (connected while the setting and the WiFi power are on), C_NETRSSI, C_SETNETWORK / C_GETNETWORK (the
-//   configuration of |NETSET, kept in /M4/config.txt as the firmware 1.0.0 file), C_WIFIPOW.
+//   configuration of |NETSET, kept in /M4/config.txt), C_WIFIPOW.
+// From the firmware v2.0.8 (texts of M4FIRM.BIN, request of ESPFIRM.BIN, |NETSTAT of M4ROM.s) : the texts of
+// C_NETSTAT by status and the success text of C_HTTPGET ("Downloaded in n s"), the lines of /M4/config.txt and its
+// defaults, the addresses of C_GETNETWORK first number first, the HTTP request (HTTP/1.0, no Range, no redirection :
+// the offset of |HTTPMEM skipped by the card).
 //
-// PROVISIONAL (RealCpc README, P25 ter) : the texts of C_NETSTAT and C_HTTPGET, the RSSI value (20), the error
-// statuses (240 : failure), the status 3 given once the received data is read, the listening socket replaced by the
-// accepted connection, the incoming connections on 127.0.0.1 only (bind), the port of BIND taken as is, /WAIT held
-// during the HTTP commands, the byte order of the addresses (as tcpserv.s reads them), the configuration file.
+// PROVISIONAL (RealCpc README, P25 ter) : C_NETSTAT "Idle." with the network off, the failure texts of C_HTTPGET, an
+// HTTP status other than 200 taken as a failure, the RSSI value (20), the error statuses (240 : failure), the status 3
+// given once the received data is read, the listening socket replaced by the accepted connection, the incoming
+// connections on 127.0.0.1 only (bind), the port of BIND taken as is, /WAIT held during the HTTP commands, the byte
+// order of the addresses of the sockets (as tcpserv.s reads them).
 //
 // Not modelled : the web interface of the card (cpcxfer), C_UPGRADE, C_ROMLOW 2 (maps no ROM), C_NMI,
 // cartridges (|CTR), the UART of the 1.x cards, DSK formats other than AMSDOS DATA / SYSTEM / IBM.
@@ -478,5 +484,6 @@ private:
    };
    HttpRequest http_request_;
    std::future<HostNetwork::HttpResult> http_;
+   std::chrono::steady_clock::time_point http_start_;
    std::vector<unsigned char> http_buffer_;
 };
