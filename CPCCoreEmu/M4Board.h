@@ -2,6 +2,7 @@
 
 #include "IExpansionDevice.h"
 #include "HostStorage.h"
+#include "DskImage.h"
 
 #include <memory>
 #include <string>
@@ -26,12 +27,32 @@
 // to the current directory, long names or their 8.3 aliases. The ROM is a file (setting "Rom") ; a M4ROM.BIN at the
 // root of the card replaces it at power on, as on the card.
 //
+// The ROM board of the card (firmware 1.0.3 and later, Extended User Manual "Structure for romslots.bin &
+// romconfig.bin") : 32 slots of 16 KB in the flash of the microcontroller, described by /M4/romconfig.bin (a header
+// of 8 little endian int32 : number of slots, M4 ROM number, M4 ROM enabled, first ROM number of the slots, lower ROM
+// replacement enabled, its slot, 2 reserved ; then per slot an update flag and a 32-character name) and read from
+// /M4/romslots.bin (slot n at n * #4000). The card reads them at power on and on C_ROMSUPDATE (|ROMUPD) : flag 1 or 2
+// (a new ROM, |ROMUP) : the slot is filled, the flag written back to 1 ; 3 : the slot is emptied, the flag written
+// back to 0. When the folder /M4 exists without these files, the card creates them, as at its first start. The same
+// latch selects the upper ROMs ; the M4 ROM wins over a slot with its number. The lower ROM of a slot replaces the one
+// of the CPC (ROMDIS on #0000-#3FFF while the lower ROM is enabled) ; C_ROMLOW switches it.
+//
+// A DSK image of the card is a directory (|CD,"GAME.DSK", |CD,".." to leave it) : its AMSDOS files are listed, read
+// (not written, as on the card : "DSK files are read only"), and its sectors are read and written by C_READSECTOR /
+// C_WRITESECTOR (the BIOS sector calls of the M4 ROM), written back to the image file. C_DSKEXT (|DSKX) copies its
+// files to a folder, one per command.
+//
+// /RESET : the card resets the CPC after C_M4OFF (|M4ROMOFF) and C_ROMSOFF with its reset flag (|ROMSOFF) :
+// ExpansionPort::PulseReset.
+//
 // PROVISIONAL (RealCpc README, P25) : the decoding of #FE00 / #FC00 (A15-A8 only), the response in place before the
 // next instruction (no /WAIT), the numbers of the "real mode" file descriptors, the bytes 6-7 of the C_READ2 response,
-// the size string of the directory entries and the error texts.
-// Not modelled : WiFi and network commands (answered "not available"), DSK images as directories (C_READSECTOR),
-// ROM slots of the card and lower ROM, NMI / hack menu, the reset of the CPC after |M4ROMOFF (no /RESET output on the
-// port : the ROM is only switched off).
+// the size string of the directory entries and the error texts ; the slots answering at "first ROM number" + slot,
+// the user 0 only and the system files hidden in a DSK, the result of C_READSECTOR out of a DSK, the C_DSKEXT
+// protocol (result 0 while a file was copied, its name as message ; 255 at the end), C_ROMSOFF data[0] a ROM number
+// (255 : none) that stays enabled.
+// Not modelled : WiFi and network commands (answered "not available"), NMI / hack menu (C_ROMLOW 2 maps no ROM),
+// cartridges (|CTR), the UART of the 1.x cards, DSK formats other than AMSDOS DATA / SYSTEM / IBM.
 class M4Board : public IExpansionDevice
 {
 public:
@@ -63,7 +84,9 @@ public:
       C_SDREAD = 0x4314,
       C_SDWRITE = 0x4315,
       C_FSTAT = 0x4316,
+      C_ROMSOFF = 0x4318,
       C_WRITE2 = 0x431B,
+      C_NMI = 0x431D,
       C_HTTPGET = 0x4320,
       C_SETNETWORK = 0x4321,
       C_M4OFF = 0x4322,
@@ -76,7 +99,9 @@ public:
       C_COPYBUF = 0x4329,
       C_COPYFILE = 0x432A,
       C_ROMSUPDATE = 0x432B,
+      C_DSKEXT = 0x4330,
       C_WIFIPOW = 0x433C,
+      C_ROMLOW = 0x433D,
       C_ROMCP = 0x43FC,
       C_ROMWRITE = 0x43FD,
       C_CONFIG = 0x43FE,
@@ -115,6 +140,21 @@ public:
    static constexpr int kNbFds = 13;
    // Largest data of one C_READ (the ROM asks 2 KB at most)
    static constexpr unsigned int kMaxRead = 0x800;
+   // ROM board of the card
+   static constexpr int kNbSlots = 32;
+   static constexpr int kRomConfigHeader = 32;
+   static constexpr int kRomConfigEntry = 33;
+
+   // The header of /M4/romconfig.bin
+   struct RomConfig
+   {
+      int total_roms = kNbSlots;
+      int m4_rom_number = 6;
+      bool m4_rom_enabled = true;
+      int range_start = 0;
+      bool lower_enabled = false;
+      int lower_slot = 31;
+   };
 
    M4Board();
 
@@ -139,11 +179,26 @@ public:
    void IoWrite(unsigned short address, unsigned char data) override;
    bool GetMemoryWindow(int page, MemoryWindow& window) const override;
 
+   // State : the ROM page (variables of the M4 ROM, configuration area), the latch, the switches, the directory, the
+   // open files (by their path and position), the flash of the slots
+   bool HasState() const override { return true; }
+   void SaveState(std::vector<unsigned char>& out) const override;
+   bool LoadState(const unsigned char* data, size_t size) override;
+
    // For tests and the debugger
    const unsigned char* Rom() const { return image_.data(); }
    bool HasRom() const { return has_rom_; }
    bool RomEnabled() const { return rom_enabled_; }
-   int RomSlot() const { return slot_; }
+   // ROM number of the M4 ROM : /M4/romconfig.bin when the card has one, else the setting
+   int RomSlot() const { return config_.m4_rom_number; }
+   const RomConfig& GetRomConfig() const { return config_; }
+   bool HasRomConfig() const { return config_from_card_; }
+   // Content of a slot of the flash, nullptr when empty
+   const unsigned char* SlotRom(int slot) const
+   {
+      return (slot >= 0 && slot < kNbSlots && !slots_[slot].empty()) ? slots_[slot].data() : nullptr;
+   }
+   bool InDsk() const { return dsk_.IsLoaded(); }
    std::string CurrentPath() const;
    // Address of the response buffer (the word at #FF02 of the ROM)
    unsigned short ResponseAddress() const { return RomWord(0x3F02); }
@@ -157,6 +212,13 @@ private:
    {
       IHostStorage::Handle handle = IHostStorage::kNoHandle;
       bool writable = false;
+      std::string path;                 // on the card (the DSK image for a file in it)
+      // A file of a DSK image : its content, read when opened
+      bool in_image = false;
+      std::string image_name;           // "NAME    EXT"
+      std::vector<unsigned char> data;
+      uint64_t position = 0;
+      bool IsOpen() const { return in_image || handle != IHostStorage::kNoHandle; }
    };
    struct DirItem
    {
@@ -168,7 +230,15 @@ private:
    unsigned short RomWord(unsigned int offset) const { return image_[offset] | (image_[offset + 1] << 8); }
    void LoadImage();
    void SetLatch(unsigned char latch);
-   bool Selected() const { return has_rom_ && rom_enabled_ && latch_ == slot_; }
+   // What the card drives on #C000-#FFFF and #0000-#3FFF now (nullptr : nothing, no ROMDIS)
+   const unsigned char* UpperRom() const;
+   const unsigned char* LowerRom() const;
+   bool Enabled(int rom_number) const { return !roms_off_ || rom_number == roms_off_except_; }
+   // Runs 'change', then rebuilds the memory map when what the card drives changed
+   template <class F> void Remap(F change);
+
+   // ROM board : /M4/romconfig.bin and /M4/romslots.bin read into the flash
+   void LoadRomBoard();
 
    // The microcontroller
    void Execute();
@@ -184,6 +254,20 @@ private:
    // Directory and pattern of a name with wildcards ("games/*.bas") ; a directory alone gives its whole content
    bool SplitPattern(const std::string& name, std::vector<std::string>& dir, std::string& pattern) const;
    static bool Matches(const DirItem& item, const std::string& pattern);
+
+   // Files : of the card or of the DSK image
+   int FileRead(OpenFile& file, unsigned char* data, int size);
+   uint64_t FileTell(OpenFile& file);
+   uint64_t FileSize(OpenFile& file);
+   bool FileSeek(OpenFile& file, uint64_t position);
+   void FileClose(OpenFile& file);
+   // DSK image : a name of the current directory when it is one (no path) ; its entry, with the AMSDOS types tried
+   bool DskLocal(const std::string& name) const;
+   bool FindDskFile(const std::string& name, bool try_types, DskImage::File& file) const;
+   bool EnterDsk(const std::vector<std::string>& path);
+   std::string DskPath() const;
+   unsigned char WriteDskSector(int track, int sector, const unsigned char* data);
+   void ExtractDsk(const std::string& destination, const std::string& image, std::vector<unsigned char>& out);
 
    // Commands
    void Open(const std::vector<unsigned char>& in, std::vector<unsigned char>& out);
@@ -214,6 +298,21 @@ private:
    std::vector<std::string> cwd_;
    OpenFile files_[kNbFds];
    std::vector<DirItem> listing_;
+   std::string listing_args_;
    size_t listing_index_ = 0;
    bool listing_set_ = false;
+   // The DSK image the current directory is (cwd_ : the folder holding it)
+   DskImage dsk_;
+   std::string dsk_name_;
+   // |DSKX in progress : its arguments and the next file
+   std::string dskx_args_;
+   size_t dskx_index_ = 0;
+
+   // ROM board
+   RomConfig config_;
+   bool config_from_card_ = false;
+   std::vector<unsigned char> slots_[kNbSlots];
+   unsigned char lower_map_ = 1;   // C_ROMLOW : 0 the lower ROM of the CPC, 1 the slot (when enabled), 2 hack menu
+   bool roms_off_ = false;         // C_ROMSOFF : until the power is cut
+   int roms_off_except_ = -1;
 };
