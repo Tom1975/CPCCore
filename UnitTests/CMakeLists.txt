@@ -85,6 +85,7 @@ add_executable( unitTests
                      TestHostStorage.cpp
                      TestFatImageStorage.cpp
                      TestAlbireo.cpp
+                     TestSpeech.cpp
                      TestM4Board.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
