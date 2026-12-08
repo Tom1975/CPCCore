@@ -14,7 +14,7 @@
 //
 // PROVISIONAL (RealCpc README, 1 bis, P27) : the address decoding of each card, the bits of the status byte that the
 // card does not drive (read 1), the SP0256 reset by the /RESET of the CPC, the level of the speech against the PSG, no
-// low-pass filter of the card after the chip.
+// low-pass filter of the card after the chip (the data sheet asks for 5 kHz ; the filter of the SSA-1 is not known).
 class SpeechSynthesiser : public IExpansionDevice
 {
 public:

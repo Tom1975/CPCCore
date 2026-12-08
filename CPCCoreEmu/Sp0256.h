@@ -20,14 +20,16 @@ class StateReader;
 // US 4,296,279 : the coding of the instructions, the data format table and the coefficient quantisation table
 // (from the SP0250 data sheet) are theirs.
 //
-// Pins : A1-A8 with ALD (Load) give the entry of an allophone (address = 2 x number in the ROM at 1000H) ; LRQ high
-// while the load buffer holds an address not taken yet (a load is then ignored) ; SBY high while the chip says
-// nothing and nothing waits.
+// Pins (SP0256-AL2 data sheet, Radio Shack / Archer) : A1-A8 with ALD (Load) give the entry of an allophone
+// (address = 2 x number in the ROM at 1000H) ; LRQ high while the load buffer holds an address not taken yet (a load
+// is then ignored) ; SBY high while the chip says nothing and nothing waits. The ALD pulse sets LRQ high and SBY low
+// within 300 ns (tpd1, tpd2) : at once here. The output is a PWM (DIGITAL OUT, 42 dB of dynamic range : about 7 bits)
+// that the board filters (5 kHz low-pass).
 //
 // PROVISIONAL (RealCpc README, 1 bis, P27) :
 // - the microsequencer runs in no time, at the sample boundaries (as in the model of Zbiciak) ;
 // - the output is the 8-bit level the model gives as "the original" (13-bit sum, the 4 low bits dropped, limited to
-//   -128 .. 127) ;
+//   -128 .. 127), the PWM not modelled ;
 // - when it stops (SBY high), the excitation stops and the filter rings out ; the model of Zbiciak kept the last
 //   excitation going.
 // The bits of the ROM are read from bit 0 of each byte : the dump of MAME (CRC32 B504AC15) ; the image of Joe Zbiciak
