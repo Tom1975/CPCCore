@@ -95,9 +95,11 @@
 // and an error code), the lines of /M4/config.txt and its defaults, the addresses of C_GETNETWORK first number first,
 // the HTTP request (HTTP/1.0, no Range, no redirection : the offset of |HTTPMEM skipped by the card), the 4 KB
 // receive buffer of a socket, status 3 as soon as the peer closed (data may still wait), last command 5 on data.
-// The firmware holds the CPC during a command by /BUSRQ (its bus loop : PA15 low on the OUT to #FC00, /BUSAK awaited,
-// the bus held inactive, the command run, PA15 released) ; the emulator holds /WAIT instead (no /BUSRQ in the port) :
-// the Z80A stops in the OUT instead of after it.
+// The firmware holds the CPC during a command by /BUSRQ (its bus loop at 0x0800E7B0 : on the OUT to #FC00, BSRR of
+// GPIOB = 80000007H, PB15 low = /BUSRQ with /IORQ /RD /WR (PB0-PB2) high ; /BUSAK awaited on PA2 ; A0-A15 (PE0-PE15)
+// driven to FFFFH and /MREQ (PC0) high ; the command run ; PB15 released). Pins from the schematic of the M4 Board
+// v2.5c (Duke, spinpoint.org) : CPC_BUSRQ = PB15, BUSAK = PA2, CPC_WAIT = PA8 (wired, not used on this path). The
+// emulator holds /WAIT instead (no /BUSRQ in the port) : the Z80A stops in the OUT instead of after it.
 //
 // PROVISIONAL (RealCpc README, P25 ter) : C_NETSTAT "Idle." with the network off, an HTTP status other than 200
 // taken as a failure, the error code of '@' (1), the RSSI value (20), the error statuses (240 : the values are those
