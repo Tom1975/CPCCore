@@ -1,5 +1,7 @@
 #include "gtest/gtest.h"
 
+#include <cmath>
+
 #include "TestUtils.h"
 #include "MachineState.h"
 #include "Motherboard.h"
@@ -239,15 +241,68 @@ TEST(Digiblaster, DacReadsTheLatchWithBit7Inverted)
 
    port.Write(0x00);   // signed 0
    EXPECT_EQ(0x80, digiblaster.Dac());
-   EXPECT_DOUBLE_EQ(0.0, digiblaster.GetSoundVolume());
+   EXPECT_DOUBLE_EQ(0.0, digiblaster.GetSoundVolume()) << "C1 charged at the plug : no click";
    port.Write(0x7F);   // signed +127
    EXPECT_EQ(0xFF, digiblaster.Dac());
-   EXPECT_GT(digiblaster.GetSoundVolume(), 0.49);
+   EXPECT_GT(digiblaster.GetSoundVolume(), 0.49) << "a step goes through C1";
    port.Write(0x80);   // signed -128
    EXPECT_EQ(0x00, digiblaster.Dac());
-   EXPECT_DOUBLE_EQ(-Digiblaster::kLevel, digiblaster.GetSoundVolume());
+   EXPECT_LT(digiblaster.GetSoundVolume(), -0.49);
 
    EXPECT_TRUE(digiblaster.SoundOn());
    ASSERT_TRUE(port.Unplug());
    EXPECT_FALSE(digiblaster.SoundOn());
+}
+
+TEST(Digiblaster, LadderOfTheV3Schematic)
+{
+   // R-2R of 20K / 10K, R16 = 10K at the D0 end (not 20K) : the weights by Thevenin, in Vcc
+   Digiblaster digiblaster(nullptr);
+   EXPECT_DOUBLE_EQ(0.0, digiblaster.LadderVoltage(0x00));
+   const double weight[8] = { 3.0 / 1024, 15.0 / 2048, 63.0 / 4096, 255.0 / 8192, 0.062438, 0.124969, 0.249983,
+                              0.499989 };
+   for (int bit = 0; bit < 8; bit++)
+      EXPECT_NEAR(weight[bit], digiblaster.LadderVoltage(static_cast<unsigned char>(1 << bit)), 1e-6) << bit;
+   EXPECT_NEAR(0.75, digiblaster.LadderVoltage(0x01) / (digiblaster.LadderVoltage(0x80) / 128), 1e-3)
+      << "D0 : 0.75 step";
+   EXPECT_NEAR(1.875, digiblaster.LadderVoltage(0x02) / (digiblaster.LadderVoltage(0x80) / 128), 1e-3);
+   EXPECT_NEAR(0.994141, digiblaster.LadderVoltage(0xFF), 1e-6);
+   // Linear : the sum of the weights
+   double sum = 0;
+   for (int bit = 0; bit < 8; bit++) sum += digiblaster.LadderVoltage(static_cast<unsigned char>(1 << bit));
+   EXPECT_NEAR(sum, digiblaster.LadderVoltage(0xFF), 1e-12);
+}
+
+TEST(Digiblaster, C1AndRv1)
+{
+   SoundMixer mixer;
+   PrinterPort port;
+   Digiblaster digiblaster(&mixer);
+   ASSERT_TRUE(port.Plug(&digiblaster));
+   EXPECT_EQ("100", digiblaster.GetSetting("Volume"));
+   EXPECT_DOUBLE_EQ(0.0, digiblaster.Rv1());
+
+   // A level held : C1 (100 nF through 10K + 23.5K, 3.35 ms) brings the output back to 0
+   port.Write(0x7F);
+   const double step = digiblaster.GetSoundVolume();
+   EXPECT_NEAR((0.994141 - 0.499989) * 2 * Digiblaster::kLevel, step, 0.01);
+   double level = step;
+   for (int tick = 1; tick < 419; tick++) level = digiblaster.GetSoundVolume();   // 3.35 ms : one time constant
+   EXPECT_NEAR(step * 0.3679, level, 0.01);
+   for (int tick = 0; tick < 2500; tick++) level = digiblaster.GetSoundVolume();
+   EXPECT_LT(std::abs(level), 0.001) << "no DC from a latch left high (after printing)";
+
+   // RV1 at 200K : the current 33.5K / 233.5K of the one at 0 ; the time constant 23.35 ms
+   ASSERT_TRUE(digiblaster.SetSetting("Volume", "0"));
+   EXPECT_EQ("0", digiblaster.GetSetting("Volume"));
+   EXPECT_DOUBLE_EQ(200e3, digiblaster.Rv1());
+   port.Write(0x00);
+   EXPECT_NEAR(-step * 33.5 / 233.5, digiblaster.GetSoundVolume(), 0.005);
+   ASSERT_TRUE(digiblaster.SetSetting("Volume", "50"));
+   EXPECT_DOUBLE_EQ(100e3, digiblaster.Rv1());
+   EXPECT_FALSE(digiblaster.SetSetting("Volume", "101"));
+   EXPECT_FALSE(digiblaster.SetSetting("Volume", "-1"));
+   EXPECT_FALSE(digiblaster.SetSetting("Volume", ""));
+   EXPECT_FALSE(digiblaster.SetSetting("Gain", "50"));
+   EXPECT_EQ("50", digiblaster.GetSetting("Volume"));
 }

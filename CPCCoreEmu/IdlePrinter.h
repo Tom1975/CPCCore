@@ -9,5 +9,6 @@ class IdlePrinter : public IPrinterDevice
 public:
    const char* Id() const override { return "idle_printer"; }
    const char* Name() const override { return "Printer (output discarded)"; }
+   const char* Description() const override { return "A printer always ready : what it receives is thrown away"; }
    void Pins(unsigned char /*data*/, bool /*strobe*/) override {}
 };

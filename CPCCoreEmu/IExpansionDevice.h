@@ -1,5 +1,7 @@
 #pragma once
 
+#include "IDevice.h"
+
 class ExpansionPort;
 
 // A card plugged into the expansion connector of the CPC (50 pins on the 464 / 6128, same signals on the Plus).
@@ -14,7 +16,7 @@ class ExpansionPort;
 //   ExpansionPort::SetInt until the card releases it), /NMI (ExpansionPort::PulseNmi : the Z80A takes /NMI on
 //   its falling edge), ROMDIS and RAMDIS with the memory the card drives instead (GetMemoryWindow, read again by
 //   the port on ExpansionPort::UpdateMemory).
-class IExpansionDevice
+class IExpansionDevice : public IDevice
 {
 public:
    // An I/O window the card decodes : the card is called for every address with (address & mask) == value.
@@ -29,24 +31,25 @@ public:
    // - RAMDIS : the internal RAM of this page is not selected, neither on reads nor on writes ;
    // the card drives the reads it takes over from 'read' and receives the writes on 'write' (nullptr : the writes are
    // lost), from the offset 'write_from' in the page (below it, the card has ROM that ignores /WR).
+   // A card that gates RAMDIS with /RD (the M4 Board in its NMI mode) asserts it on the reads only : 'ram_dis_on_writes'
+   // false, the writes go to the internal RAM.
    struct MemoryWindow
    {
       bool rom_dis = false;
       bool ram_dis = false;
+      bool ram_dis_on_writes = true;
       unsigned char* read = nullptr;
       unsigned char* write = nullptr;
       unsigned short write_from = 0;
+      // Filled by the port, not by the card : ROMDIS and RAMDIS are two lines, each from the first card of the chain
+      // that asserts it ; 'rom_read' is what the card on ROMDIS drives, 'read' / 'write' the card on RAMDIS.
+      unsigned char* rom_read = nullptr;
    };
 
    // A Tick() result meaning "never call me again" : a card without its own clock.
    static constexpr unsigned int kNoClock = 0xFFFFFFFF;
 
-   virtual ~IExpansionDevice() = default;
-
-   // Short identifier, stable across versions (configuration files, saved states).
-   virtual const char* Id() const = 0;
-   // Name shown to the user.
-   virtual const char* Name() const = 0;
+   // Identifier, name, description, category, machines and settings : IDevice.
 
    // The I/O windows the card decodes. The port builds its decode table from them when the card is plugged : the
    // card is only called for addresses in one of them, and must still check the whole address itself.

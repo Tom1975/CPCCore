@@ -2,6 +2,7 @@
 #include "EmuRandom.h"
 
 #include <list>
+#include <mutex>
 #include <thread>
 
 #include "SugarboxInitialisation.h"
@@ -114,10 +115,23 @@ public:
       UpdateComputer();
       ApplyPeripherals();
    }
-   // Plug the devices the machine settings name (section [Peripherals])
+   // Plug the devices the machine settings name (section [Peripherals]), and give every device the settings it
+   // declares (section [<device id>])
    void ApplyPeripherals();
-   // A ROM file in a socket of the ROM board : relative to the ROM directory (as the upper ROMs) or absolute ; an
-   // empty path empties the socket. False when the file cannot be read.
+   // A setting a device declares (IDevice::Setting), to every device with this identifier. A File setting : the path
+   // is relative to the ROM directory (as the upper ROMs) or absolute, "" removes the file ; the engine reads the file
+   // and hands its content to the device. False for an unknown device or key, a value refused, a file not read.
+   bool SetDeviceSetting(const std::string& id, const std::string& key, const std::string& value);
+   // The settings of every device now, written into the machine settings (kept as the default of the machine once
+   // they are saved)
+   void StoreDeviceSettings();
+   // Device definition files (DeviceDefinition.h) : every *.json of the folder, in name order, added to the expansion
+   // catalogue. Init reads the folder DEVICES of the base directory. Returns one message per file not taken.
+   std::vector<std::string> LoadDeviceDefinitions(const std::string& folder);
+   // A button a device declares (IDevice::Button) : pressed on every device with this identifier, by the emulation
+   // thread before its next instructions (HandleActions). False for an unknown device or button.
+   bool PressDeviceButton(const std::string& id, const std::string& key);
+   // A ROM file in a socket of the ROM board : SetDeviceSetting("rom_board", "Socket_<n>", path)
    bool LoadRomBoardSocket(int socket, const std::string& path);
 
 
@@ -301,6 +315,9 @@ public:
    KeyboardHandler keyboardhandler_;
 
    bool multiface_stop_;
+   // Device buttons pressed, not yet handled (identifier, key) : written by the frontends, read by HandleActions
+   std::mutex device_buttons_lock_;
+   std::vector<std::pair<std::string, std::string>> device_buttons_;
 
    bool LoadBinInt(unsigned char* buffer, unsigned int size);
    bool LoadBinInt(const char* path_file);

@@ -190,5 +190,14 @@ TEST(AmxMouse, MachineClocksTheInterface)
    for (int i = 0; i < 20; ++i)
       machine->RunTimeSlice();
    EXPECT_EQ(0, board->GetAmxMouse()->PendingX());
+
+   // The mouse the host moves : the AMX Mouse on COM1, else the USB mouse of an Albireo plugged
+   EXPECT_EQ(static_cast<IHostMouse*>(board->GetAmxMouse()), board->PluggedMouse());
+   ASSERT_TRUE(board->SetJoystickDevice(JoystickPort::kCom1, "joystick"));
+   EXPECT_EQ(nullptr, board->PluggedMouse());
+   ASSERT_TRUE(board->GetAlbireo()->SetSetting("UsbPort", "Mouse"));
+   EXPECT_EQ(nullptr, board->PluggedMouse()) << "the card is not plugged";
+   ASSERT_TRUE(board->SetExpansionChain({ "albireo" }));
+   EXPECT_EQ(static_cast<IHostMouse*>(&board->GetAlbireo()->Mouse()), board->PluggedMouse());
    delete machine;
 }

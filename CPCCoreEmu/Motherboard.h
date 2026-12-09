@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,12 +18,17 @@
 #include "IdlePrinter.h"
 #include "Dmp2000.h"
 #include "Digiblaster.h"
+#include "Albireo.h"
+#include "SpeechSynthesiser.h"
+#include "M4Board.h"
 #include "JoystickPort.h"
 #include "StandardJoystick.h"
 #include "AmxMouse.h"
 #include "LightPen.h"
 #include "LightGuns.h"
 #include "RomBoard.h"
+#include "HackIt.h"
+#include "Symbiface2.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -146,12 +152,29 @@ public:
    }
    PlayCity* GetPlayCity() { return &play_city_; }
    MultifaceII* GetMultiface() { return &multiface2_; }
+   Albireo* GetAlbireo() { return &albireo_; }
+   AmstradSsa1* GetSsa1() { return &ssa1_; }
+   DkTronicsSpeech* GetDkSpeech() { return &dk_speech_; }
+   M4Board* GetM4Board() { return &m4_board_; }
+   HackIt* GetHackIt() { return &hackit_; }
+   Symbiface2* GetSymbiface2() { return &symbiface2_; }
 
    // Device catalogue : the devices of each connector, found by their identifier (configuration, saved states).
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
    // left as is (the devices keep their state). An unknown identifier is skipped and makes them return false.
    // Every device each connector can take (catalogue order : the order the UI shows them)
-   std::vector<IExpansionDevice*> ExpansionCatalog() { return { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_ }; }
+   std::vector<IExpansionDevice*> ExpansionCatalog()
+   {
+      std::vector<IExpansionDevice*> catalog = { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_,
+                                                      &albireo_, &m4_board_, &ssa1_, &dk_speech_, &hackit_, &symbiface2_ };
+      for (const auto& device : defined_devices_) catalog.push_back(device.get());
+      return catalog;
+   }
+   // A device described by a definition file (DeviceDefinition.h), added at the end of the expansion catalogue.
+   // False, with the reason, when its identifier is already the one of a device.
+   bool AddDefinedDevice(std::unique_ptr<IExpansionDevice> device, std::string& error);
+   // The devices added so far (unplugged from the connector when they are removed)
+   const std::vector<std::unique_ptr<IExpansionDevice>>& DefinedDevices() const { return defined_devices_; }
    std::vector<IPrinterDevice*> PrinterCatalog() { return { &idle_printer_, &dmp2000_, &digiblaster_ }; }
    // COM1 takes a joystick or the AMX Mouse, COM2 the second joystick
    std::vector<IJoystickDevice*> JoystickCatalog(int common)
@@ -160,6 +183,15 @@ public:
       return { &joysticks_[1] };
    }
    AmxMouse* GetAmxMouse() { return &amx_mouse_; }
+   // The mouse the host moves now : the AMX Mouse on COM1, else the USB mouse of an Albireo plugged, else the PS/2
+   // mouse of a SYMBiFACE II plugged ; nullptr when none
+   IHostMouse* PluggedMouse()
+   {
+      if (joystick_port_.Device(JoystickPort::kCom1) == &amx_mouse_) return &amx_mouse_;
+      if (expansion_port_.IsPlugged(&albireo_) && albireo_.PluggedMouse() != nullptr) return albireo_.PluggedMouse();
+      if (expansion_port_.IsPlugged(&symbiface2_)) return &symbiface2_;
+      return nullptr;
+   }
    LightPen* GetLightPen() { return &light_pen_; }
    MagnumPhaser* GetMagnumPhaser() { return &magnum_phaser_; }
    RomBoard* GetRomBoard() { return &rom_board_; }
@@ -190,6 +222,18 @@ public:
       if (aux_port_.IsPresent() && aux_port_.Device() == &trojan_phazer_) sensors.push_back(&trojan_phazer_);
       return sensors;
    }
+   // Every device of every connector, each once (the two joysticks share their identifier : both are listed), in the
+   // order of the catalogues : expansion, printer, joystick, AUX
+   std::vector<IDevice*> AllDevices();
+   // The devices with this identifier (two for "joystick"), none if unknown
+   std::vector<IDevice*> FindDevices(const std::string& id);
+   IDevice* FindDevice(const std::string& id)
+   {
+      const std::vector<IDevice*> devices = FindDevices(id);
+      return devices.empty() ? nullptr : devices.front();
+   }
+   // The device works with this machine (MachineSettings::HardwareType of the machine now)
+   bool WorksHere(const IDevice* device) const { return device != nullptr && device->WorksWith(type_machine_); }
    IExpansionDevice* FindExpansionDevice(const std::string& id);
    IPrinterDevice* FindPrinterDevice(const std::string& id);
    IJoystickDevice* FindJoystickDevice(const std::string& id, int common);
@@ -286,6 +330,12 @@ protected:
    CTape tape_;
    FDC fdc_;
    MultifaceII multiface2_;
+   Albireo albireo_;
+   AmstradSsa1 ssa1_;
+   DkTronicsSpeech dk_speech_;
+   M4Board m4_board_;
+   HackIt hackit_;
+   Symbiface2 symbiface2_;
    
    PrinterPort printer_port_;
    IdlePrinter idle_printer_;
@@ -298,6 +348,8 @@ protected:
    bool light_sensors_added_ = false;
    MagnumPhaser magnum_phaser_;
    RomBoard rom_board_;
+   // Devices of the definition files
+   std::vector<std::unique_ptr<IExpansionDevice>> defined_devices_;
    AuxPort aux_port_;
    TrojanPhazer trojan_phazer_;
    JoystickLightGun west_phaser_{ "west_phaser", "Loriciel West Phaser", IJoystickDevice::kUp, IJoystickDevice::kFireBit5 };
@@ -310,6 +362,10 @@ protected:
    unsigned int component_elapsed_time_[32];
    // A run loop is running : its deadlines are in local copies
    bool running_ = false;
+   // /RESET pulled by a card of the expansion connector : the reset, applied by the run loop after the Z80 cycle (the
+   // card pulls it during an OUT, in the middle of the instruction)
+   bool expansion_reset_pending_ = false;
+   void ApplyExpansionReset();
    // ForceTick asked for the tape during a run loop, applied by the loop after the Z80 cycle
    bool tape_force_pending_ = false;
    int tape_force_ticks_ = 0;
@@ -379,6 +435,8 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
          z80_.counter_++;
          elapsed_time_z80 += (z80_.*(z80_.tick_functions_)[z80_.machine_cycle_ | z80_.t_])();
       }
+      if (expansion_reset_pending_)
+         ApplyExpansionReset();
       if (tape_force_pending_)
       {
          if constexpr (tape_present)

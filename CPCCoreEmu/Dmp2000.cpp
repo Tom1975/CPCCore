@@ -557,3 +557,34 @@ std::string Dmp2000::Pdf() const
    pdf += "trailer\n<< /Size " + std::to_string(nb_objects) + " /Root 1 0 R >>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
    return pdf;
 }
+
+///////////////////////////////////////////////////
+// Settings : the DIP switch of the line feed
+
+namespace
+{
+   const IDevice::Setting kDmpSettings[] = {
+      { "AutoLineFeed", "Line feed after each carriage return", IDevice::Setting::Type::Bool, "0",
+        "DIP switch : on, a carriage return also feeds the paper (for programs that only send CR)", 0, 1, nullptr, nullptr },
+   };
+}
+
+int Dmp2000::Settings(const Setting** settings) const
+{
+   *settings = kDmpSettings;
+   return static_cast<int>(sizeof kDmpSettings / sizeof kDmpSettings[0]);
+}
+
+std::string Dmp2000::GetSetting(const std::string& key) const
+{
+   if (key == "AutoLineFeed") return auto_line_feed_ ? "1" : "0";
+   return std::string();
+}
+
+bool Dmp2000::SetSetting(const std::string& key, const std::string& value)
+{
+   if (key != "AutoLineFeed" || (value != "0" && value != "1"))
+      return false;
+   auto_line_feed_ = (value == "1");
+   return true;
+}

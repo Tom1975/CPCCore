@@ -878,3 +878,138 @@ TEST(ExpansionPort, SoundOfTheCardsGoesToTheAmplifier)
    EXPECT_FALSE(port.SoundOn());
    EXPECT_FALSE(port.WaitActive());
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// HackIt / Le Hackeur : EPROM on ROM 0 by ROMDIS, ON / OFF switch, RESET button
+
+namespace
+{
+// Runs until the PC reaches 'address' (a breakpoint), at most 'slices' time slices
+bool RunTo(EmulatorEngine* machine, unsigned short address, int slices = 300)
+{
+   machine->AddBreakpoint(address);
+   bool reached = false;
+   for (int i = 0; i < slices && !reached; ++i)
+      reached = machine->RunTimeSlice() != 0;
+   machine->RemoveBreakpoint(address);
+   return reached;
+}
+}
+
+TEST(HackIt, TakesTheCpcOverAtPowerOnInPlaceOfTheBasic)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = BootBasic(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+   ASSERT_TRUE(board->SetExpansionChain({ "hackit" }));
+   HackIt* hackit = board->GetHackIt();
+   EXPECT_EQ("HackIt V7 built in", hackit->SettingNote("Rom"));
+   machine->OnOff();
+   // The firmware starts the foreground ROM 0 : #C010 of the V7 (LD SP,#C000 ; JP #C020)
+   ASSERT_TRUE(RunTo(machine, 0xC020)) << "HackIt never started";
+   EXPECT_EQ(0, hackit->Latch());
+   EXPECT_TRUE(hackit->Selected());
+   delete machine;
+}
+
+TEST(HackIt, SwitchOffGivesTheBasicBack)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = BootBasic(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+   ASSERT_TRUE(board->SetExpansionChain({ "hackit" }));
+   HackIt* hackit = board->GetHackIt();
+   Memory* mem = machine->GetMem();
+   mem->SetSupROMConnected(true);
+   board->GetExpansionPort()->IoWrite(0xDF00, 0);
+   mem->SetLogicalROM(0);
+   EXPECT_EQ(0x00, mem->Get(0xC000)) << "HackIt : a foreground ROM";
+   EXPECT_EQ('H', mem->Get(0xC009));
+   ASSERT_TRUE(hackit->SetSetting("Switch", "0"));
+   EXPECT_EQ(0x80, mem->Get(0xC000)) << "switch OFF : the BASIC of the CPC (its header type #80)";
+   ASSERT_TRUE(hackit->SetSetting("Switch", "1"));
+   EXPECT_EQ('H', mem->Get(0xC009));
+   // Another number : ROM 0 is the BASIC again, ROM 1 HackIt
+   ASSERT_TRUE(hackit->SetSetting("RomNumber", "1"));
+   EXPECT_EQ(0x80, mem->Get(0xC000));
+   board->GetExpansionPort()->IoWrite(0xDF00, 1);
+   mem->SetLogicalROM(1);
+   EXPECT_EQ('H', mem->Get(0xC009));
+   board->GetExpansionPort()->IoWrite(0xDFFF, 0x81);
+   mem->SetLogicalROM(0x81);
+   EXPECT_FALSE(hackit->Selected()) << "8 bits compared (P28)";
+   delete machine;
+}
+
+TEST(HackIt, ResetButtonRestartsIntoHackItWithTheRamKept)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine = BootBasic(dirImp, display, log, soundFactory, conf_manager);
+   Motherboard* board = machine->GetMotherboard();
+   ASSERT_TRUE(board->SetExpansionChain({ "hackit" }));
+   HackIt* hackit = board->GetHackIt();
+   // Switch OFF : the BASIC starts ; a program in RAM
+   ASSERT_TRUE(hackit->SetSetting("Switch", "0"));
+   machine->OnOff();
+   for (int i = 0; i < 100; ++i) machine->RunTimeSlice();
+   Memory* mem = machine->GetMem();
+   const unsigned char marker[] = { 0xDE, 0xAD, 0xBE, 0xEF };
+   for (int i = 0; i < 4; i++) mem->Set(static_cast<unsigned short>(0x4000 + i), marker[i]);
+   // Switch ON, RESET : the CPC restarts into HackIt, the RAM kept
+   ASSERT_TRUE(hackit->SetSetting("Switch", "1"));
+   EXPECT_FALSE(hackit->PressButton("Stop"));
+   ASSERT_TRUE(hackit->PressButton("Reset"));
+   ASSERT_TRUE(RunTo(machine, 0xC020)) << "HackIt never started after RESET";
+   for (int i = 0; i < 4; i++) EXPECT_EQ(marker[i], mem->Get(static_cast<unsigned short>(0x4000 + i))) << i;
+   delete machine;
+}
+
+TEST(HackIt, SettingsAndState)
+{
+   HackIt hackit;
+   EXPECT_EQ("1", hackit.GetSetting("Switch"));
+   EXPECT_EQ("0", hackit.GetSetting("RomNumber"));
+   EXPECT_EQ("", hackit.GetSetting("Rom"));
+   EXPECT_FALSE(hackit.SetSetting("Switch", "2"));
+   EXPECT_FALSE(hackit.SetSetting("RomNumber", "256"));
+   EXPECT_FALSE(hackit.SetSetting("RomNumber", "-1"));
+   EXPECT_FALSE(hackit.SetSetting("RomNumber", ""));
+   EXPECT_TRUE(hackit.SetSetting("RomNumber", "7"));
+   EXPECT_EQ(7, hackit.Number());
+
+   // A ROM file with its AMSDOS header : the header skipped ; no file : the V7 built in
+   std::vector<unsigned char> file(128 + 16, 0);
+   file[0] = 0x00;
+   file[1] = 'X';
+   unsigned int sum = 0;
+   for (int i = 0; i < 67; i++) sum += file[i];
+   file[67] = static_cast<unsigned char>(sum & 0xFF);
+   file[68] = static_cast<unsigned char>(sum >> 8);
+   file[128] = 0x01;
+   file[129] = 0x42;
+   ASSERT_TRUE(hackit.SetFileSetting("Rom", "MINE.ROM", file.data(), file.size()));
+   EXPECT_EQ("MINE.ROM", hackit.GetSetting("Rom"));
+   EXPECT_EQ(0x01, hackit.Rom()[0]);
+   EXPECT_EQ(0x42, hackit.Rom()[1]);
+   EXPECT_EQ(0x00, hackit.Rom()[0x3FFF]) << "padded";
+   EXPECT_EQ("", hackit.SettingNote("Rom"));
+   EXPECT_FALSE(hackit.SetFileSetting("Rom", "GONE.ROM", nullptr, 0)) << "a file not found";
+   EXPECT_TRUE(hackit.SetFileSetting("Rom", "", nullptr, 0));
+   EXPECT_EQ('H', hackit.Rom()[9]);
+   EXPECT_EQ("HackIt V7 built in", hackit.SettingNote("Rom"));
+
+   // The latch in the state
+   hackit.IoWrite(0xDF00, 7);
+   EXPECT_TRUE(hackit.Selected());
+   std::vector<unsigned char> state;
+   hackit.SaveState(state);
+   hackit.IoWrite(0xDF00, 2);
+   hackit.IoWrite(0xFF00, 9);
+   EXPECT_EQ(2, hackit.Latch()) << "A13 high : not the ROM select";
+   ASSERT_TRUE(hackit.LoadState(state.data(), state.size()));
+   EXPECT_EQ(7, hackit.Latch());
+   EXPECT_FALSE(hackit.LoadState(state.data(), 0));
+}

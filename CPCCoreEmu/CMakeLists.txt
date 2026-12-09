@@ -34,6 +34,10 @@ include_directories(${INSTALL_INC_DIR}  ${CMAKE_CURRENT_BINARY_DIR}/../zlib)
 add_library(CPCCoreEmu ${SRCS} ${HEADERS} ${EXTRA} ${CONFIG} )
 target_include_directories( CPCCoreEmu PUBLIC ${CMAKE_CURRENT_LIST_DIR}/../zlib ${CMAKE_CURRENT_BINARY_DIR}/../zlib ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(CPCCoreEmu PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# HostNetwork (the WiFi of the M4 Board) : Winsock on Windows
+if (WIN32)
+   target_link_libraries(CPCCoreEmu PUBLIC ws2_32)
+endif()
 
 # An embedder that writes the CPC key matrix itself never reads the host
 # scancode tables, so it has no use for the per-OS Keyboards/ data files. Off by

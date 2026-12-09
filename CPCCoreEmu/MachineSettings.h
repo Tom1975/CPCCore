@@ -12,6 +12,7 @@
 
 
 #include "IConfiguration.h"
+#include <map>
 #include <string>
 #include <vector>
 #include "CRTC.h"
@@ -117,13 +118,14 @@ public:
 	const std::string& GetAuxDevice() const { return aux_device_; }
 	void SetAuxDevice(const std::string& id) { aux_device_ = id; }
 	void SetJoystickDevice(int common, const std::string& id) { joystick_device_[common & 1] = id; }
-	// ROM board (section [rom_board]) : the ROM file of each socket (Socket_0 .. Socket_15), relative to the ROM
-	// directory as the upper ROMs, "" for an empty socket
-	const std::string& GetRomBoardSocket(int socket) const { return rom_board_sockets_[socket & 15]; }
-	void SetRomBoardSocket(int socket, const std::string& path) { rom_board_sockets_[socket & 15] = path; }
-	// DMP 2000 (section [dmp2000]) : DIP switch, line feed after each carriage return
-	bool GetDmp2000AutoLineFeed() const { return dmp2000_auto_line_feed_; }
-	void SetDmp2000AutoLineFeed(bool on) { dmp2000_auto_line_feed_ = on; }
+	// Settings the devices declare (IDevice::Setting) : section [<device id>], key <setting key>, the value as a
+	// string ([dmp2000] AutoLineFeed=1, [rom_board] Socket_6=MyRom.rom). A value set here is kept until Save ; one
+	// never set is read from the file, 'default_value' when the file does not have it.
+	std::string GetDeviceSetting(const std::string& id, const std::string& key, const std::string& default_value) const;
+	void SetDeviceSetting(const std::string& id, const std::string& key, const std::string& value)
+	{
+		device_settings_[id][key] = value;
+	}
 
 protected:
 
@@ -170,8 +172,8 @@ protected:
 	std::string printer_device_;
 	std::string joystick_device_[2];
 	std::string aux_device_;
-	bool dmp2000_auto_line_feed_;
-	std::string rom_board_sockets_[16];
+	// Device settings set since the file was read : device id -> key -> value
+	std::map<std::string, std::map<std::string, std::string>> device_settings_;
 
 };
 

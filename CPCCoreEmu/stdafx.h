@@ -81,6 +81,10 @@ namespace fs = std::filesystem;
    #ifndef WIN32_LEAN_AND_MEAN
    #define WIN32_LEAN_AND_MEAN
    #endif
+   // No min / max macros : they break std::min / std::max
+   #ifndef NOMINMAX
+   #define NOMINMAX
+   #endif
    #include <windows.h>
    #include <tchar.h>
 #endif

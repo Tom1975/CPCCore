@@ -1533,10 +1533,14 @@ void MachineState::WriteDevices(Motherboard* board, std::vector<unsigned char>& 
          WritePlayCity(board, payload);
       else if (chain[i] == board->GetMultiface()->Id())
          WriteMultiface(board, payload);
-      else if (chain[i] == board->GetRomBoard()->Id())
-         payload.push_back(board->GetRomBoard()->Latch());   // the ROMs are the configuration, not the state
       else
-         continue;   // no state
+      {
+         // A device that keeps its own state (ROM board : its latch, the ROMs are the settings ; RAM expansion)
+         IExpansionDevice* device = board->FindExpansionDevice(chain[i]);
+         if (device == nullptr || !device->HasState())
+            continue;   // no state
+         device->SaveState(payload);
+      }
 
       PutU32(out, kChunkDevice);
       PutU32(out, static_cast<unsigned int>(payload.size()));
@@ -1561,12 +1565,10 @@ bool MachineState::ReadDevice(Motherboard* board, const unsigned char* p, size_t
       return ReadPlayCity(board, &p[at], size - at);
    if (id == board->GetMultiface()->Id())
       return ReadMultiface(board, &p[at], size - at);
-   if (id == board->GetRomBoard()->Id())
-   {
-      if (size - at != 1) return false;
-      board->GetRomBoard()->SetLatch(p[at]);
-      return true;
-   }
+   // A device that keeps its own state ; one this build does not know (a definition file removed) is skipped
+   IExpansionDevice* device = board->FindExpansionDevice(id);
+   if (device != nullptr && device->HasState())
+      return device->LoadState(&p[at], size - at);
    return true;
 }
 

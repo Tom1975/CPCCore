@@ -138,6 +138,7 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
 
    // Expansion connector
    expansion_port_.ConnectNmi(&netlist_nmi_);
+   expansion_port_.ConnectReset([this] { expansion_reset_pending_ = true; });
    expansion_port_.ConnectMemory(&memory_);
    // LPEN -> LPSTB of the CRTC ; the light pen sees the beam of the monitor
    expansion_port_.ConnectLightPenStrobe(&crtc_);
@@ -167,6 +168,7 @@ void Motherboard::InitMotherbard(ILog *log, IPlayback * sna_handler, IDisplay* d
 
 void Motherboard::OnOff()
 {
+   expansion_reset_pending_ = false;
    asic_.HardReset();
 
    memory_.Initialisation();
@@ -415,6 +417,12 @@ void Motherboard::ShortenTickPeriod(IComponent* component, unsigned int& deadlin
    deadline = now + delay;
 }
 
+void Motherboard::ApplyExpansionReset()
+{
+   expansion_reset_pending_ = false;
+   Reset();
+}
+
 void Motherboard::ApplyTapeForce(unsigned int& deadline, unsigned int now)
 {
    tape_force_pending_ = false;
@@ -480,6 +488,7 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
       RUN_COMPOSANT_N(crtc_, elapsed_time_crtc);
       RUN_COMPOSANT_N(fdc_, elapsed_time_fdc);
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
+      if (expansion_reset_pending_) ApplyExpansionReset();
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
       if (HasClockedDevices())
@@ -609,6 +618,7 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
       RUN_COMPOSANT_N(crtc_, elapsed_time_crtc);
       RUN_COMPOSANT_N(fdc_, elapsed_time_fdc);
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
+      if (expansion_reset_pending_) ApplyExpansionReset();
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
       if (HasClockedDevices())
@@ -736,6 +746,45 @@ void Motherboard::RemoveBreakpoint(unsigned short addr)
          return;
       }
    }
+}
+
+bool Motherboard::AddDefinedDevice(std::unique_ptr<IExpansionDevice> device, std::string& error)
+{
+   if (device == nullptr)
+   {
+      error = "no device";
+      return false;
+   }
+   if (FindDevice(device->Id()) != nullptr)
+   {
+      error = std::string("the id \"") + device->Id() + "\" is already the one of a device";
+      return false;
+   }
+   defined_devices_.push_back(std::move(device));
+   return true;
+}
+
+std::vector<IDevice*> Motherboard::AllDevices()
+{
+   std::vector<IDevice*> devices;
+   auto add = [&devices](IDevice* device)
+   {
+      if (std::find(devices.begin(), devices.end(), device) == devices.end()) devices.push_back(device);
+   };
+   for (IExpansionDevice* device : ExpansionCatalog()) add(device);
+   for (IPrinterDevice* device : PrinterCatalog()) add(device);
+   for (int common = 0; common < 2; common++)
+      for (IJoystickDevice* device : JoystickCatalog(common)) add(device);
+   for (IAuxDevice* device : AuxCatalog()) add(device);
+   return devices;
+}
+
+std::vector<IDevice*> Motherboard::FindDevices(const std::string& id)
+{
+   std::vector<IDevice*> found;
+   for (IDevice* device : AllDevices())
+      if (id == device->Id()) found.push_back(device);
+   return found;
 }
 
 IExpansionDevice* Motherboard::FindExpansionDevice(const std::string& id)

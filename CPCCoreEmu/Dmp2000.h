@@ -55,6 +55,11 @@ public:
 
    const char* Id() const override { return "dmp2000"; }
    const char* Name() const override { return "Amstrad DMP 2000"; }
+   const char* Description() const override { return "9 pin dot matrix printer (ESC/P) : the output as text or PDF"; }
+   // Settings : the DIP switch of the line feed (AutoLineFeed)
+   int Settings(const Setting** settings) const override;
+   std::string GetSetting(const std::string& key) const override;
+   bool SetSetting(const std::string& key, const std::string& value) override;
 
    void Plugged(PrinterPort* port) override;
    void PowerOn() override;

@@ -3,9 +3,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
+#include <iterator>
+#include <system_error>
 #include <thread>
 
 #include "MediaManager.h"
+#include "DeviceDefinition.h"
+#include "HostStorage.h"
+#include "FatImageStorage.h"
 #include "CRC.h"
 #include <stdio.h>
 
@@ -75,7 +81,46 @@ bool EmulatorEngine::Init (IDisplay* display, ISoundFactory* /*sound*/)
    sna_handler_.SetMachine(&motherboard_);
    GetMonitor()->SetFramePacer(&frame_pacer_);
 
+   // The devices of the definition files
+   if (directories_ != nullptr)
+   {
+      for (const std::string& message : LoadDeviceDefinitions((fs::path(directories_->GetBaseDirectory()) / "DEVICES").string()))
+      {
+         if (log_ != nullptr)
+         {
+            log_->WriteLog(message.c_str());
+            log_->EndOfLine();
+         }
+      }
+   }
+
    return true;
+}
+
+std::vector<std::string> EmulatorEngine::LoadDeviceDefinitions(const std::string& folder)
+{
+   std::vector<std::string> messages;
+   std::error_code error_code;
+   const fs::path directory = fs::u8path(folder);
+   if (!fs::is_directory(directory, error_code))
+      return messages;
+   std::vector<fs::path> files;
+   for (const auto& entry : fs::directory_iterator(directory, error_code))
+   {
+      if (entry.is_regular_file(error_code) && entry.path().extension() == ".json")
+         files.push_back(entry.path());
+   }
+   std::sort(files.begin(), files.end());
+   for (const fs::path& file : files)
+   {
+      std::ifstream stream(file, std::ios::binary);
+      const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+      std::string error;
+      std::unique_ptr<IExpansionDevice> device = DeviceDefinition::Create(text, error);
+      if (device == nullptr || !motherboard_.AddDefinedDevice(std::move(device), error))
+         messages.push_back("Device definition " + file.filename().u8string() + " : " + error);
+   }
+   return messages;
 }
 
 bool EmulatorEngine::InitSound ( ISound* sound)
@@ -874,6 +919,25 @@ void EmulatorEngine::HandleActions()
       // Multiface 2 action
       motherboard_.GetMultiface()->Stop();
    }
+
+   // Device buttons
+   std::vector<std::pair<std::string, std::string>> buttons;
+   {
+      std::lock_guard<std::mutex> lock(device_buttons_lock_);
+      buttons.swap(device_buttons_);
+   }
+   for (const auto& button : buttons)
+      for (IDevice* device : motherboard_.FindDevices(button.first)) device->PressButton(button.second);
+}
+
+bool EmulatorEngine::PressDeviceButton(const std::string& id, const std::string& key)
+{
+   const std::vector<IDevice*> devices = motherboard_.FindDevices(id);
+   if (devices.empty() || devices.front()->FindButton(key) == nullptr)
+      return false;
+   std::lock_guard<std::mutex> lock(device_buttons_lock_);
+   device_buttons_.emplace_back(id, key);
+   return true;
 }
 
 void EmulatorEngine::HandlePaste(bool before)
@@ -1254,40 +1318,134 @@ void EmulatorEngine::ApplyPeripherals()
    motherboard_.SetJoystickDevice(JoystickPort::kCom1, current_settings_->GetJoystickDevice(0));
    motherboard_.SetJoystickDevice(JoystickPort::kCom2, current_settings_->GetJoystickDevice(1));
    motherboard_.SetAuxDevice(current_settings_->GetAuxDevice());
-   motherboard_.GetDmp2000()->SetAutoLineFeed(current_settings_->GetDmp2000AutoLineFeed());
-   for (int socket = 0; socket < RomBoard::kNbSockets; socket++)
-      LoadRomBoardSocket(socket, current_settings_->GetRomBoardSocket(socket));
+   // Every setting of every device, plugged or not (a device keeps its settings while unplugged)
+   for (IDevice* device : motherboard_.AllDevices())
+   {
+      const IDevice::Setting* settings = nullptr;
+      const int count = device->Settings(&settings);
+      for (int i = 0; i < count; i++)
+      {
+         const std::string value = current_settings_->GetDeviceSetting(device->Id(), settings[i].key, settings[i].default_value);
+         // A file or a medium already in place is not read or opened again
+         if ((settings[i].type == IDevice::Setting::Type::File || settings[i].type == IDevice::Setting::Type::Folder
+              || settings[i].type == IDevice::Setting::Type::Image)
+             && value == device->GetSetting(settings[i].key))
+            continue;
+         SetDeviceSetting(device->Id(), settings[i].key, value);
+      }
+   }
+}
+
+namespace
+{
+   // Largest file a device setting reads (a ROM, a disc image of a card...)
+   constexpr std::uintmax_t kMaxDeviceFileSize = 64 * 1024 * 1024;
+}
+
+bool EmulatorEngine::SetDeviceSetting(const std::string& id, const std::string& key, const std::string& value)
+{
+   const std::vector<IDevice*> devices = motherboard_.FindDevices(id);
+   if (devices.empty())
+      return false;
+   const IDevice::Setting* setting = devices.front()->FindSetting(key);
+   if (setting == nullptr)
+      return false;
+
+   if (setting->type == IDevice::Setting::Type::Folder || setting->type == IDevice::Setting::Type::Image)
+   {
+      // A medium : a folder (files) or an image (sectors), relative to the base directory. One per device : two
+      // devices with the same identifier (none so far) would each open their own.
+      fs::path resolved = fs::u8path(value);
+      if (!value.empty() && resolved.is_relative() && directories_ != nullptr)
+         resolved = fs::u8path(directories_->GetBaseDirectory()) / resolved;
+      bool ok = true;
+      for (IDevice* device : devices)
+      {
+         std::unique_ptr<IHostStorage> storage;
+         if (!value.empty())
+         {
+            if (setting->type == IDevice::Setting::Type::Folder)
+            {
+               std::unique_ptr<HostFolderStorage> folder(new HostFolderStorage(resolved.u8string()));
+               if (folder->IsValid()) storage = std::move(folder);
+            }
+            else
+            {
+               // Its FAT read when it has one (FatImageStorage : files and sectors)
+               std::unique_ptr<HostImageStorage> image(new FatImageStorage(resolved.u8string()));
+               if (image->IsValid()) storage = std::move(image);
+            }
+         }
+         // A medium that cannot be opened removes the previous one
+         if (!value.empty() && storage == nullptr)
+         {
+            device->SetStorageSetting(key, std::string(), nullptr);
+            ok = false;
+         }
+         else
+         {
+            ok = device->SetStorageSetting(key, value, std::move(storage)) && ok;
+         }
+      }
+      return ok;
+   }
+
+   if (setting->type != IDevice::Setting::Type::File)
+   {
+      bool ok = true;
+      for (IDevice* device : devices)
+         ok = device->SetSetting(key, value) && ok;
+      return ok;
+   }
+
+   // File : read here, the device only gets the content
+   std::vector<unsigned char> content;
+   bool read = value.empty();
+   if (!value.empty())
+   {
+      fs::path file = fs::u8path(value);
+      if (file.is_relative())
+      {
+         fs::path base = (directories_ != nullptr) ? fs::path(directories_->GetBaseDirectory()) : fs::path();
+         file = base / ROMPath / file;
+      }
+      std::error_code error;
+      const std::uintmax_t size = fs::file_size(file, error);
+      if (!error && size > 0 && size <= kMaxDeviceFileSize)
+      {
+         std::ifstream stream(file, std::ios::binary);
+         content.resize(static_cast<size_t>(size));
+         read = stream.read(reinterpret_cast<char*>(content.data()), static_cast<std::streamsize>(size)).good();
+      }
+   }
+   bool ok = read;
+   for (IDevice* device : devices)
+   {
+      // A file not read removes the previous one : the device does not keep a content its setting no longer names
+      if (read && !content.empty())
+         ok = device->SetFileSetting(key, value, content.data(), content.size()) && ok;
+      else
+         device->SetFileSetting(key, std::string(), nullptr, 0);
+   }
+   return ok;
+}
+
+void EmulatorEngine::StoreDeviceSettings()
+{
+   if (current_settings_ == nullptr)
+      return;
+   for (IDevice* device : motherboard_.AllDevices())
+   {
+      const IDevice::Setting* settings = nullptr;
+      const int count = device->Settings(&settings);
+      for (int i = 0; i < count; i++)
+         current_settings_->SetDeviceSetting(device->Id(), settings[i].key, device->GetSetting(settings[i].key));
+   }
 }
 
 bool EmulatorEngine::LoadRomBoardSocket(int socket, const std::string& path)
 {
-   RomBoard* board = motherboard_.GetRomBoard();
-   if (path.empty())
-   {
-      board->ClearSocket(socket);
-      return true;
-   }
-   fs::path file(path);
-   if (file.is_relative())
-   {
-      fs::path base = (directories_ != nullptr) ? fs::path(directories_->GetBaseDirectory()) : fs::path();
-      file = base / ROMPath / file;
-   }
-   FILE* file_rom = nullptr;
-   if (fopen_s(&file_rom, file.string().c_str(), "rb") != 0 || file_rom == nullptr)
-   {
-      board->ClearSocket(socket);
-      return false;
-   }
-   std::vector<unsigned char> rom(RomBoard::kRomSize, 0);
-   const size_t read_size = fread(rom.data(), 1, rom.size(), file_rom);
-   fclose(file_rom);
-   if (read_size == 0)
-   {
-      board->ClearSocket(socket);
-      return false;
-   }
-   return board->LoadSocket(socket, rom.data(), static_cast<unsigned int>(read_size), path);
+   return SetDeviceSetting("rom_board", "Socket_" + std::to_string(socket & (RomBoard::kNbSockets - 1)), path);
 }
 
 bool EmulatorEngine::IsQuickSnapAvailable ()

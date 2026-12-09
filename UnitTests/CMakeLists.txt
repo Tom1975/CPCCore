@@ -81,6 +81,13 @@ add_executable( unitTests
                      TestPrinterPort.cpp
                      TestJoystickPort.cpp
                      TestPeripheralsConfig.cpp
+                     TestDeviceDefinitions.cpp
+                     TestHostStorage.cpp
+                     TestFatImageStorage.cpp
+                     TestAlbireo.cpp
+                     TestSpeech.cpp
+                     TestM4Board.cpp
+                     TestSymbiface2.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
                      TestAsicDma.cpp
