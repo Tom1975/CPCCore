@@ -27,6 +27,7 @@
 #include "LightPen.h"
 #include "LightGuns.h"
 #include "RomBoard.h"
+#include "HackIt.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -154,6 +155,7 @@ public:
    AmstradSsa1* GetSsa1() { return &ssa1_; }
    DkTronicsSpeech* GetDkSpeech() { return &dk_speech_; }
    M4Board* GetM4Board() { return &m4_board_; }
+   HackIt* GetHackIt() { return &hackit_; }
 
    // Device catalogue : the devices of each connector, found by their identifier (configuration, saved states).
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
@@ -162,7 +164,7 @@ public:
    std::vector<IExpansionDevice*> ExpansionCatalog()
    {
       std::vector<IExpansionDevice*> catalog = { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_,
-                                                      &albireo_, &m4_board_, &ssa1_, &dk_speech_ };
+                                                      &albireo_, &m4_board_, &ssa1_, &dk_speech_, &hackit_ };
       for (const auto& device : defined_devices_) catalog.push_back(device.get());
       return catalog;
    }
@@ -328,6 +330,7 @@ protected:
    AmstradSsa1 ssa1_;
    DkTronicsSpeech dk_speech_;
    M4Board m4_board_;
+   HackIt hackit_;
    
    PrinterPort printer_port_;
    IdlePrinter idle_printer_;
