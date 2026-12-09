@@ -28,6 +28,7 @@
 #include "LightGuns.h"
 #include "RomBoard.h"
 #include "HackIt.h"
+#include "Symbiface2.h"
 #include "DskTypeManager.h"
 
 #include "Breakpoint.h"
@@ -156,6 +157,7 @@ public:
    DkTronicsSpeech* GetDkSpeech() { return &dk_speech_; }
    M4Board* GetM4Board() { return &m4_board_; }
    HackIt* GetHackIt() { return &hackit_; }
+   Symbiface2* GetSymbiface2() { return &symbiface2_; }
 
    // Device catalogue : the devices of each connector, found by their identifier (configuration, saved states).
    // The Set* functions plug what is asked in this order, hot plug included ; a configuration already in place is
@@ -164,7 +166,7 @@ public:
    std::vector<IExpansionDevice*> ExpansionCatalog()
    {
       std::vector<IExpansionDevice*> catalog = { &play_city_, &multiface2_, &rom_board_, &light_pen_, &magnum_phaser_,
-                                                      &albireo_, &m4_board_, &ssa1_, &dk_speech_, &hackit_ };
+                                                      &albireo_, &m4_board_, &ssa1_, &dk_speech_, &hackit_, &symbiface2_ };
       for (const auto& device : defined_devices_) catalog.push_back(device.get());
       return catalog;
    }
@@ -181,11 +183,13 @@ public:
       return { &joysticks_[1] };
    }
    AmxMouse* GetAmxMouse() { return &amx_mouse_; }
-   // The mouse the host moves now : the AMX Mouse on COM1, else the USB mouse of an Albireo plugged ; nullptr when none
+   // The mouse the host moves now : the AMX Mouse on COM1, else the USB mouse of an Albireo plugged, else the PS/2
+   // mouse of a SYMBiFACE II plugged ; nullptr when none
    IHostMouse* PluggedMouse()
    {
       if (joystick_port_.Device(JoystickPort::kCom1) == &amx_mouse_) return &amx_mouse_;
-      if (expansion_port_.IsPlugged(&albireo_)) return albireo_.PluggedMouse();
+      if (expansion_port_.IsPlugged(&albireo_) && albireo_.PluggedMouse() != nullptr) return albireo_.PluggedMouse();
+      if (expansion_port_.IsPlugged(&symbiface2_)) return &symbiface2_;
       return nullptr;
    }
    LightPen* GetLightPen() { return &light_pen_; }
@@ -331,6 +335,7 @@ protected:
    DkTronicsSpeech dk_speech_;
    M4Board m4_board_;
    HackIt hackit_;
+   Symbiface2 symbiface2_;
    
    PrinterPort printer_port_;
    IdlePrinter idle_printer_;

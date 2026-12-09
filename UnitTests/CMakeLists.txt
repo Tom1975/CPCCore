@@ -87,6 +87,7 @@ add_executable( unitTests
                      TestAlbireo.cpp
                      TestSpeech.cpp
                      TestM4Board.cpp
+                     TestSymbiface2.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
                      TestAsicDma.cpp
