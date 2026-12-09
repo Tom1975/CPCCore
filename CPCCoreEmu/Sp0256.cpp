@@ -394,7 +394,11 @@ void Sp0256::Reset()
 {
    pending_ = false;
    sby_ = true;
+   buffer_ = 0;
    ald_ = 0;
+   taken_ = false;
+   phase_ = 0;
+   take_at_ = -1;
    halted_ = true;
    pc_ = 0;
    stack_ = 0;
@@ -420,7 +424,7 @@ void Sp0256::Load(unsigned char address)
    if (pending_)
       return;
    pending_ = true;
-   ald_ = address << 4;   // 2 bytes per entry, in bits
+   buffer_ = address << 4;   // 2 bytes per entry, in bits
    sby_ = false;
 }
 
@@ -453,24 +457,24 @@ void Sp0256::Micro()
 {
    while (repeat_ <= 0)
    {
-      // Halted : an address waiting in the load buffer starts the allophone, LRQ falls
-      if (halted_ && pending_)
+      // Halted : the address the sequencer took from the load buffer starts the allophone
+      if (halted_ && taken_)
       {
          pc_ = ald_ | (kRomBase << 3);
          halted_ = false;
-         pending_ = false;
+         taken_ = false;
          ald_ = 0;
          memset(r_, 0, sizeof r_);
       }
       if (halted_)
       {
-         // Nothing to say : SBY ; the halted sequencer looks at the load buffer again at the next sample period,
-         // no excitation meanwhile (P27) : the filter rings out
+         // Nothing to say ; SBY unless an address waits in the load buffer. The halted sequencer looks at it at the
+         // quarter packet boundaries ; no excitation meanwhile (P27) : the filter rings out
          repeat_ = 0;
          memset(r_, 0, sizeof r_);
          amplitude_ = 0;
          period_ = 0;
-         sby_ = true;
+         sby_ = !pending_;
          return;
       }
 
@@ -622,7 +626,7 @@ int16_t Sp0256::Stages(uint16_t sample)
    return static_cast<int16_t>(sample);
 }
 
-int Sp0256::Sample()
+void Sp0256::OutputSample()
 {
    // The microsequencer runs when the repeat count of the filter is out ; a few rounds at most give a sample
    for (int round = 0; round < 64; round++)
@@ -633,15 +637,50 @@ int Sp0256::Sample()
       if (halted_)
       {
          output_ = std::clamp(Stages(0) >> 4, -128, 127);
-         return output_;
+         return;
       }
       if (Filter(sample))
       {
          output_ = std::clamp(sample >> 4, -128, 127);
-         return output_;
+         return;
       }
    }
    output_ = 0;
+}
+
+unsigned int Sp0256::Step()
+{
+   if (static_cast<int>(phase_) == take_at_)
+   {
+      // The sequencer has read the entry : the load buffer is free again, LRQ falls
+      take_at_ = -1;
+      ald_ = buffer_;
+      taken_ = true;
+      pending_ = false;
+   }
+   if (phase_ % kQuarterClocks == 0)
+   {
+      if (phase_ == 0)
+         OutputSample();
+      // Quarter packet boundary : the stopped sequencer looks at the load buffer
+      if (halted_ && !taken_ && pending_ && take_at_ < 0)
+         take_at_ = static_cast<int>(phase_ + kTakeClocks);
+   }
+   // The next event : the address taken, or the next quarter packet boundary
+   unsigned int next = (phase_ / kQuarterClocks + 1) * kQuarterClocks;
+   if (take_at_ > static_cast<int>(phase_) && static_cast<unsigned int>(take_at_) < next)
+      next = static_cast<unsigned int>(take_at_);
+   const unsigned int clocks = next - phase_;
+   phase_ = next % kClockDivider;
+   return clocks;
+}
+
+int Sp0256::Sample()
+{
+   do
+   {
+      Step();
+   } while (phase_ != 0);
    return output_;
 }
 
@@ -653,6 +692,10 @@ void Sp0256::SaveState(StateWriter& state) const
    state.Bool(pending_);
    state.Bool(sby_);
    state.U32(static_cast<uint32_t>(ald_));
+   state.Bool(taken_);
+   state.U32(static_cast<uint32_t>(buffer_));
+   state.U32(phase_);
+   state.U32(static_cast<uint32_t>(take_at_));
    state.Bool(halted_);
    state.U32(static_cast<uint32_t>(pc_));
    state.U32(static_cast<uint32_t>(stack_));
@@ -682,6 +725,10 @@ bool Sp0256::LoadState(StateReader& state)
    loaded.pending_ = state.Bool();
    loaded.sby_ = state.Bool();
    loaded.ald_ = static_cast<int>(state.U32() & 0xFFF);
+   loaded.taken_ = state.Bool();
+   loaded.buffer_ = static_cast<int>(state.U32() & 0xFFF);
+   loaded.phase_ = state.U32();
+   loaded.take_at_ = static_cast<int>(static_cast<int32_t>(state.U32()));
    loaded.halted_ = state.Bool();
    loaded.pc_ = static_cast<int>(state.U32() & 0x7FFFF);
    loaded.stack_ = static_cast<int>(state.U32() & 0x7FFFF);
@@ -703,7 +750,8 @@ bool Sp0256::LoadState(StateReader& state)
    const std::vector<unsigned char> r = state.Bytes();
    loaded.interpolate_ = state.Bool();
    loaded.output_ = static_cast<int8_t>(state.U32());
-   if (!state.Ok() || r.size() != sizeof r_ || loaded.repeat_ > 64 || loaded.count_ > 256 || loaded.lfsr_ == 0)
+   if (!state.Ok() || r.size() != sizeof r_ || loaded.repeat_ > 64 || loaded.count_ > 256 || loaded.lfsr_ == 0
+       || loaded.phase_ >= kClockDivider || loaded.take_at_ < -1 || loaded.take_at_ >= static_cast<int>(kClockDivider))
       return false;
    memcpy(loaded.r_, r.data(), sizeof r_);
    loaded.rom_ = std::move(rom_);

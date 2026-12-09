@@ -48,6 +48,7 @@ protected:
    Sp0256 chip_;
    std::string rom_path_;
    unsigned int ticks_per_sample_;
+   unsigned int tick_remainder_ = 0;   // chip clocks x ticks_per_sample_ not yet given as 4 MHz ticks (modulo 312)
 };
 
 // Amstrad SSA-1 "Speech Synthesiser and Sound Amplifier" : its own 3.12 MHz resonator (an output sample every 100 us).

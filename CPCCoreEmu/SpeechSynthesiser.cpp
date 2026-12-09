@@ -60,12 +60,15 @@ std::string SpeechSynthesiser::SettingNote(const std::string& key) const
 void SpeechSynthesiser::PowerOn()
 {
    chip_.Reset();
+   tick_remainder_ = 0;
 }
 
 unsigned int SpeechSynthesiser::Tick()
 {
-   chip_.Sample();
-   return ticks_per_sample_;
+   // The next event of the chip, its clocks converted to 4 MHz ticks (the remainder carried : no drift)
+   const unsigned int product = chip_.Step() * ticks_per_sample_ + tick_remainder_;
+   tick_remainder_ = product % Sp0256::kClockDivider;
+   return product / Sp0256::kClockDivider;
 }
 
 void SpeechSynthesiser::SaveState(std::vector<unsigned char>& out) const
@@ -73,6 +76,7 @@ void SpeechSynthesiser::SaveState(std::vector<unsigned char>& out) const
    StateWriter state(out);
    state.U8(kStateVersion);
    chip_.SaveState(state);
+   state.U32(tick_remainder_);
 }
 
 bool SpeechSynthesiser::LoadState(const unsigned char* data, size_t size)
@@ -80,7 +84,13 @@ bool SpeechSynthesiser::LoadState(const unsigned char* data, size_t size)
    StateReader state(data, size);
    if (state.U8() != kStateVersion)
       return false;
-   return chip_.LoadState(state);
+   if (!chip_.LoadState(state))
+      return false;
+   const unsigned int remainder = state.U32();
+   if (!state.Ok() || remainder >= Sp0256::kClockDivider)
+      return false;
+   tick_remainder_ = remainder;
+   return true;
 }
 
 ///////////////////////////////////////////////////

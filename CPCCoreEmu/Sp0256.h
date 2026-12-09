@@ -26,8 +26,21 @@ class StateReader;
 // within 300 ns (tpd1, tpd2) : at once here. The output is a PWM (DIGITAL OUT, 42 dB of dynamic range : about 7 bits)
 // that the board filters (5 kHz low-pass).
 //
+// Timings measured on an SSA-1 (CPCWiki, "SP0256 Measured Timings", gerald) : the PWM runs at 1.56 MHz (clock / 2) in
+// four quarter packets of 39 steps (78 clocks) per sample, 156 steps = 312 clocks = 100 us ; an ALD in standby keeps
+// LRQ high 15.9 to 41.6 us (one quarter packet of spread, 25 us, over a fixed 16 us). Model : the load buffer is
+// looked at by the stopped microsequencer at each quarter packet boundary (the PWM counter at 0, 39, 78 or 117) ; when
+// it holds an address, the sequencer copies it to its program counter 50 clocks later (16 us : 25 periods of the ROM
+// clock, the bit-serial read of the entry) and LRQ falls ; the allophone starts at the next sample boundary.
+//
 // PROVISIONAL (RealCpc README, 1 bis, P27) :
-// - the microsequencer runs in no time, at the sample boundaries (as in the model of Zbiciak) ;
+// - the microsequencer runs in no time, at the sample boundaries (as in the model of Zbiciak), the address taken at a
+//   quarter packet boundary + 50 clocks ;
+// - an allophone loaded in standby starts at the next sample boundary : the measured standby lasts up to 6.4 ms more
+//   after a pause and about 2 ms more after a voiced sound, which no model here explains (test
+//   Sp0256Measured.DISABLED_StandbyDelaysTheStartOfAnAllophone) ;
+// - a pitch period lasts period + 1 samples (Zbiciak) ; the durations measured on the SSA-1 cannot tell it from period
+//   samples (the calculation of CPCWiki) within the tolerance of its ceramic resonator ;
 // - the output is the 8-bit level the model gives as "the original" (13-bit sum, the 4 low bits dropped, limited to
 //   -128 .. 127), the PWM not modelled ;
 // - when it stops (SBY high), the excitation stops and the filter rings out ; the model of Zbiciak kept the last
@@ -57,7 +70,13 @@ public:
    bool Lrq() const { return pending_; }
    bool Sby() const { return sby_; }
 
-   // One sample period (312 clocks) : the new output level, -128 .. 127
+   static constexpr unsigned int kQuarterClocks = kClockDivider / 4;   // a PWM quarter packet : 39 steps of 2 clocks
+   static constexpr unsigned int kTakeClocks = 50;                      // quarter boundary -> address taken, LRQ low
+
+   // The next event of the chip (a sample, a quarter packet boundary, the address taken) : the clocks until the one
+   // after it
+   unsigned int Step();
+   // Steps over one sample period (312 clocks) from its boundary : the new output level, -128 .. 127
    int Sample();
    int Output() const { return output_; }
 
@@ -68,6 +87,8 @@ private:
    uint32_t Bits(int length);
    void Micro();
    void Decode();
+   // The sample event (phase 0) : the sequencer and the filter
+   void OutputSample();
    // One sample of the filter : false when its repeat count runs out first (no sample)
    bool Filter(int16_t& sample);
    // The six stages on one excitation sample
@@ -80,7 +101,11 @@ private:
    // Interface
    bool pending_ = false;              // LRQ
    bool sby_ = true;
-   int ald_ = 0;                       // address loaded, in bits
+   int buffer_ = 0;                    // load buffer : the address of the last ALD, in bits
+   int ald_ = 0;                       // address copied by the sequencer, in bits
+   bool taken_ = false;                // the address copied by the sequencer, the allophone not started yet
+   unsigned int phase_ = 0;            // clocks since the sample boundary, 0 .. 311
+   int take_at_ = -1;                  // phase at which the address is taken, -1 : none
 
    // Microsequencer
    bool halted_ = true;
