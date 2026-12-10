@@ -783,8 +783,6 @@ void EmulatorEngine::Reset ()
 
 void EmulatorEngine::RestartAfterReset()
 {
-   multiface_stop_ = false;
-
    GetPSG()->Reset ();
    GetSig()->Reset ();
 
@@ -910,14 +908,6 @@ void EmulatorEngine::HandleActions()
    {
       bin_to_load_ = false;
       LoadBinInt(bin_to_load_path_.c_str());
-   }
-
-   // Expansion action ?
-   if (multiface_stop_)
-   {
-      multiface_stop_ = false;
-      // Multiface 2 action
-      motherboard_.GetMultiface()->Stop();
    }
 
    // Device buttons

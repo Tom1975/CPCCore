@@ -976,6 +976,12 @@ unsigned int GateArray::TickVideo()
 }
 
 
+unsigned int GateArray::InkColour(unsigned char entry, unsigned char hardware_colour)
+{
+   const unsigned int asic_colour = memory_->UpdateAsicPalette(entry, hardware_colour & 0x1F, false);
+   return plus_ ? asic_colour : ListeColorsIndex[(hardware_colour & 0x1F) | 0x40];
+}
+
 void GateArray::TickIO()
 {
    // Something on IO Port ?
@@ -1007,21 +1013,20 @@ void GateArray::TickIO()
             // A colour still pending (written out of the screen, or twice in the microsecond) first
             if (buffered_ink_available_) { monitor_->RecomputeColors(); }
             const bool border = (pen_r_ & 0x10) == 0x10;
-            memory_->UpdateAsicPalette(border ? 17 : pen_r_, data - 0x40, false);
             buffered_pen_     = border ? 0x10 : pen_r_;
-            buffered_ink_     = ListeColorsIndex[data & 0x5F];
+            buffered_ink_     = InkColour(border ? 16 : pen_r_, data & 0x1F);
             buffered_ink_reg_ = data & 0x5F;
             buffered_ink_available_ = true;
          }
          else if ((pen_r_ & 0x10) == 0x10)
          {
-            for (int i = 0; i < NB_BYTE_BORDER; i++)video_border_[i] = ListeColorsIndex[data & 0x5F];
+            const unsigned int colour = InkColour(16, data & 0x1F);
+            for (int i = 0; i < NB_BYTE_BORDER; i++)video_border_[i] = colour;
             border_reg_ = data & 0x5F;
-            memory_->UpdateAsicPalette(17, data - 0x40);
          }
          else
          {
-            ink_list_[pen_r_] = ListeColorsIndex[data & 0x5F];
+            ink_list_[pen_r_] = InkColour(pen_r_, data & 0x1F);
             ink_regs_[pen_r_] = data & 0x5F;
          }
 

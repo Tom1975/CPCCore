@@ -52,6 +52,12 @@ public:
    }
    void SetPAL (bool bPAL) { pal_present_ = bPAL ; }
    void SetPlus(bool plus) { plus_ = plus; }
+   // Colour of a hardware colour (0-31) written through INKR to a pen (entry 0-15) or the border (entry 16). The
+   // ASIC of a CPC+ holds the Gate Array function : the strobe of INKR writes its palette RAM (12 bits entry, through
+   // its translation table of the 32 hardware colours) and the video DAC only ever reads this RAM, so the colour
+   // shown is the one of the palette entry. On a CPC, the resistor network of the Gate Array (table ListeColors).
+   // The ASIC palette entry is written on both machines (it is not seen on a CPC).
+   unsigned int InkColour(unsigned char entry, unsigned char hardware_colour);
    // Initialisation et branchement des pins
    void SetMonitor(Monitor* monitor);
    void SetBus (Bus* address, Bus* data);
