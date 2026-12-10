@@ -6,6 +6,7 @@
 
 
 #include <cmath>
+#include <cstring>
 
 #define NBPIXELADDED 16
 
@@ -88,6 +89,19 @@ static double AfcCharge(double u)
    return current * std::exp((ramp - kNominalLine) / kRampMemory) * norm;
 }
 
+double Monitor::AfcChargeAt(double u)
+{
+   unsigned long long bits;
+   memcpy(&bits, &u, sizeof(bits));
+   const unsigned int index = (unsigned int)((bits * 0x9E3779B97F4A7C15ull) >> (64 - kAfcCacheBits));
+   if (afc_cache_key_[index] != bits)
+   {
+      afc_cache_key_[index] = bits;
+      afc_cache_value_[index] = AfcCharge(u);
+   }
+   return afc_cache_value_[index];
+}
+
 // Loop filter over 'pixels' pixels : exponential of the matrix of the network (C413, R418 + C414, R417)
 struct AfcFilterStep
 {
@@ -126,6 +140,8 @@ Monitor::Monitor(void) : horizontal_hold_(kStandardHorizontalHold), horizontal_p
    screen_ = nullptr;
    frame_pacer_ = nullptr;
    elapsed_us_ = 0;
+   // No position has these bits (a NaN) : every entry starts empty
+   for (unsigned int k = 0; k < kAfcCacheSize; ++k) afc_cache_key_[k] = ~0ull;
 
 
    // Look up table
@@ -371,7 +387,7 @@ void Monitor::Tick( )
          if ((chsync_mask >> pixel) & 1)
          {
             // Comparator : the true flyback start is 'flyback_phase_' pixels before the pixel 0 of the line
-            afc_pin1_ += AfcCharge(line_position_ + 0.5 + flyback_phase_ - horizontal_position_);
+            afc_pin1_ += AfcChargeAt(line_position_ + 0.5 + flyback_phase_ - horizontal_position_);
          }
          const double pin1 = kFilterPixel.m[0][0] * afc_pin1_ + kFilterPixel.m[0][1] * afc_c414_;
          afc_c414_ = kFilterPixel.m[1][0] * afc_pin1_ + kFilterPixel.m[1][1] * afc_c414_;
