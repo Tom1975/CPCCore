@@ -142,7 +142,7 @@ CTape::CTape(void) : tape_changed_(false), pending_tape_(false), tape_buffer_to_
    filter_type_hp_ = 2;
    filter_order_lp_ = 3;
    filter_type_lp_ = 2;
-   use_tcn_filter_ = true;
+   use_tcn_filter_ = false;
 
    /*m_FilterGain = 0.008;
    m_FcHP = 640;
@@ -467,129 +467,73 @@ int CTape::SampleToPPI ( double val )
    }
 }
 
-bool CTape::IsArraySquareWave(unsigned char* value_tab, int nb_samples, int /*nb_channels*/, int /*bit_per_sample*/)
+///////////////////////////////////////////////////////////////////////////////
+// What a recording holds
+//
+// A WAV (or VOC) is either the line output of a tape deck (analog : the head, the amplifier and the bandwidth of
+// the deck rounded the edges) or the signal the PPI reads (a square, recorded after the comparator of the CPC).
+// Over 10 ms blocks with a signal, a square spends almost no sample between its two levels, an analog signal a
+// large part. Measured on the recordings of the test corpus : 0 to 4 % for the squares (generated or recorded
+// from the PPI through a sound card), 28 to 57 % for the deck recordings.
+
+CTape::SignalShape::SignalShape(double frequency)
+   : block_size_(frequency > 1000.0 ? static_cast<size_t>(frequency / 100.0) : 10)
 {
-   // Compute each value.
-   double min = 0;
-   int nb_min = 0;
-   double max = 0;
-   int nb_max = 0;
-
-   double truemin = 0;
-   double truemax = 0;
-
-   for (int i = 0; i < nb_samples; i++)
-   {
-      // between -1 and -0.33 ? Minus value
-      if (value_tab[i] < -0.33)
-      {
-         min += -value_tab[i];
-         nb_min++;
-      }
-      // between +1 and +0.33 ? Max value
-      else if (value_tab[i] > 0.33)
-      {
-         max += value_tab[i];
-         nb_max++;
-      }
-      // Otherwise, pause. Don't compute it.
-      if (value_tab[i] > truemax) truemax = value_tab[i];
-      if (value_tab[i] < truemin) truemin = value_tab[i];
-   }
-
-   // Min and max average. If they are above 90% of the abs max, consider wav as a square wave.
-   double min_avg = min / nb_min;
-   double max_avg = max / nb_max;
-
-   if (min_avg > 0.9 && max_avg > 0.9)
-      return true;
-
-   //
-   min = max = 0;
-   for (int i = 0; i < nb_samples; i++)
-   {
-      // between -1 and -0.33 ? Minus value
-      if (value_tab[i] < -0.33)
-      {
-         min += abs(min_avg + value_tab[i]);
-         nb_min++;
-      }
-      // between +1 and +0.33 ? Max value
-      else if (value_tab[i] > 0.33)
-      {
-         max += abs(max_avg - value_tab[i]);
-         nb_max++;
-      }
-      // Otherwise, pause. Don't compute it.
-   }
-
-   double min_avg2 = abs(min / nb_min / truemin);
-   double max_avg2 = abs(max / nb_max / truemax);
-
-   return (min_avg2 < 0.001 && max_avg2 < 0.001);
+   block_.reserve(block_size_);
 }
 
-bool CTape::IsArraySquareWave(double* value_array, int nb_samples)
+void CTape::SignalShape::Add(double value)
 {
-   // Compute each value.
-   double min = 0;
-   int nb_min = 0;
-   double max = 0;
-   int nb_max = 0;
+   block_.push_back(value);
+   if (block_.size() < block_size_) return;
 
-   double truemin = 0;
-   double truemax = 0;
-
-   for (int i = 0; i < nb_samples; i++)
-   {
-      // between -1 and -0.33 ? Minus value
-      if ( value_array[i] < -0.33)
-      {
-         min += -value_array[i];
-         nb_min++;
-      }
-      // between +1 and +0.33 ? Max value
-      else if ( value_array[i] > 0.33)
-      {
-         max += value_array[i];
-         nb_max++;
-      }
-      // Otherwise, pause. Don't compute it.
-      if ( value_array[i] > truemax ) truemax  = value_array[i];
-      if ( value_array[i] < truemin ) truemin  = value_array[i];
-   }
-
-   // Min and max average. If they are above 90% of the abs max, consider wav as a square wave.
-   double min_avg = min / nb_min;
-   double max_avg = max / nb_max;
-
-   if ( min_avg > 0.9 && max_avg > 0.9)
-      return true;
-
-   //
-   min = max = 0;
-   for (int i = 0; i < nb_samples; i++)
-   {
-      // between -1 and -0.33 ? Minus value
-      if ( value_array[i] < -0.33)
-      {
-         min += abs(min_avg+value_array[i]);
-         nb_min++;
-      }
-      // between +1 and +0.33 ? Max value
-      else if ( value_array[i] > 0.33)
-      {
-         max += abs(max_avg - value_array[i]);
-         nb_max++;
-      }
-      // Otherwise, pause. Don't compute it.
-   }
-
-   double min_avg2 = abs(min / nb_min / truemin);
-   double max_avg2 = abs(max / nb_max / truemax);
-
-   return ( min_avg2 < 0.001 && max_avg2 < 0.001);
+   double min = block_[0], max = block_[0];
+   for (double v : block_) { if (v < min) min = v; if (v > max) max = v; }
+   const double span = max - min;
+   const double mid = (max + min) / 2.0;
+   unsigned int transition = 0;
+   for (double v : block_)
+      if (fabs(v - mid) < 0.25 * span) ++transition;
+   blocks_.push_back({ span, transition });
+   block_.clear();
 }
+
+double CTape::SignalShape::TransitionRatio() const
+{
+   if (blocks_.empty()) return 0.0;
+   // The blocks with a signal : a span above 20 % of the loud ones (95th percentile), not the silences
+   std::vector<double> spans;
+   spans.reserve(blocks_.size());
+   for (const Block& b : blocks_) spans.push_back(b.span);
+   const size_t rank = (spans.size() * 95) / 100;
+   std::nth_element(spans.begin(), spans.begin() + rank, spans.end());
+   const double loud = spans[rank < spans.size() ? rank : spans.size() - 1];
+   unsigned long long samples = 0, transition = 0;
+   for (const Block& b : blocks_)
+   {
+      if (b.span <= 0.2 * loud || b.span <= 0.0) continue;
+      samples += block_size_;
+      transition += b.transition;
+   }
+   return samples == 0 ? 0.0 : static_cast<double>(transition) / static_cast<double>(samples);
+}
+
+bool CTape::SignalShape::IsSquare() const
+{
+   return TransitionRatio() < kSquareThreshold;
+}
+
+bool CTape::UsePpiConversion(const SignalShape& shape)
+{
+   switch (wav_input_)
+   {
+   case WavInput::Ppi:  return true;
+   case WavInput::Deck: return false;
+   default:             return shape.IsSquare();
+   }
+}
+
+CTape::WavInput CTape::wav_input_ = CTape::WavInput::Auto;
 
 void TriggerSchmitt ( double* value_tab, int nb_samples, double vtp, double vtm, double vsat )
 {
@@ -733,7 +677,6 @@ int CTape::ConvertSampleArray (bool first_call, double* value_tab, int nb_sample
       nb_sample_to_read_ = 1;
       carry_ = 0;
       oldcarry_ = 0;
-      nb_samples = 1;
       last_time_ = 0;
    } 
    int length = 1;
@@ -1293,7 +1236,9 @@ void CTape::HandleVOCData ( bool first, unsigned char* voc_buffer, unsigned int 
          }
 
          // Handle this sample array
-         bool square_wave = CTape::IsArraySquareWave(value_array, nb_samples);
+         SignalShape shape(sample_rate);
+         for (int i = 0; i < nb_samples; i++) shape.Add(value_array[i]);
+         const bool square_wave = UsePpiConversion(shape);
 
          //ConvertSampleArray (square_wave, bFirst, value_array, nb_samples, sampleRate, *hp_filter, *lp_filter);
 
@@ -2561,7 +2506,18 @@ int CTape::LoadWav(unsigned char* buffer, size_t size)
                      // First record from the first sample
                      unsigned int offset = 0;
 
-                     bool square_wave = CTape::IsArraySquareWave(chunk, nb_samples, nb_channels, bit_per_sample);
+                     // Deck output or PPI signal : a first pass over the samples
+                     SignalShape shape(frequency_);
+                     for (unsigned int i = 0, shape_offset = 0; i < nb_samples && shape_offset < datasize; i++)
+                        shape.Add(GetSampleValue(chunk, &shape_offset, nb_channels, bit_per_sample));
+                     const bool square_wave = UsePpiConversion(shape);
+                     if (log_ != nullptr)
+                     {
+                        log_->WriteLog(square_wave ? "WAV : PPI signal (square), no filter ; transitions (%) : "
+                                                   : "WAV : tape deck signal, input filter ; transitions (%) : ");
+                        log_->WriteLog(static_cast<unsigned int>(shape.TransitionRatio() * 100.0 + 0.5));
+                        log_->EndOfLine();
+                     }
 
                      // Read evey samples and make them consistents, which is : One value, between -1 and 1, for evey sample (despite of number of encoding bits, channels, or other...)
                      unsigned int sample_count;

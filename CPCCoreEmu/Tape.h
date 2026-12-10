@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <vector>
 
 #include "IConfiguration.h"
 #include "IComponent.h"
@@ -225,6 +226,29 @@ public:
    };
    static void SetInputModel(const InputModel& model) { input_model_ = model; }
 
+   // What a WAV or VOC holds : the line output of a tape deck (through the input stage of the CPC), or the signal
+   // of the PPI (a square, only compared to its middle). Auto tells them from the shape of the signal.
+   enum class WavInput { Auto, Deck, Ppi };
+   static void SetWavInput(WavInput input) { wav_input_ = input; }
+   static WavInput GetWavInput() { return wav_input_; }
+
+   // Below this share of samples between the two levels, the recording is the square the PPI reads
+   static constexpr double kSquareThreshold = 0.12;
+   class SignalShape
+   {
+   public:
+      explicit SignalShape(double frequency);
+      void Add(double value);
+      // Share of the samples, in the 10 ms blocks with a signal, within 25 % of the middle of the block
+      double TransitionRatio() const;
+      bool IsSquare() const;
+   private:
+      struct Block { double span; unsigned int transition; };
+      size_t block_size_;
+      std::vector<double> block_;
+      std::vector<Block> blocks_;
+   };
+
    // Mechanics of the tape deck : the tape does not reach its speed as soon as the motor
    // is powered. Durations of the linear speed ramps, in ticks (4 MHz) ; 0 gives an
    // instantaneous speed. The firmware allows two seconds for the tape to reach full speed
@@ -245,6 +269,7 @@ protected:
    // Moves every edge to the time the PPI sees it, through the input model
    void ApplyInputModel ();
    static InputModel input_model_;
+   static WavInput wav_input_;
    static Mechanics mechanics_;
    // Tape speed, from 0 to 1, and the fraction of tick not yet played
    double speed_ = 0.0;
@@ -284,8 +309,7 @@ protected:
       , IGenericFunction* filter
 #endif
    );
-   static bool IsArraySquareWave(double* value_array, int nb_samples);
-   static bool IsArraySquareWave(unsigned char* value_tab, int nb_samples, int nb_channels, int bit_per_sample);
+   bool UsePpiConversion(const SignalShape& shape);
 
 #ifndef NOFILTER
 
