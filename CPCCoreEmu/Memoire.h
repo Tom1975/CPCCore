@@ -80,8 +80,8 @@ public:
    unsigned short GetWordWrite(unsigned short i) {return ((GetWrite ( i+1 )<<8) | (GetWrite(i)));};
 
    void WriteAsicRegister(unsigned short addr, unsigned char data);
-   // Palette of the ASIC for a hardware colour ; a pen is also given to the displayed inks unless
-   // to_inks is false. Returns the colour of the pen.
+   // Palette of the ASIC for a hardware colour (entry 0-15 pen, 16 or more the border) ; the entry is also given to
+   // the displayed inks (or border) unless to_inks is false. Returns the colour of the entry.
    unsigned int UpdateAsicPalette(unsigned char color_index, unsigned char hardware_color, bool to_inks = true);
    // Colour of an entry of the ASIC palette (0-15 pens, 16 border, 17-31 sprite inks), in the
    // format of the display, like the colours of the Gate Array
