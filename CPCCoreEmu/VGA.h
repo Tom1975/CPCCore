@@ -123,6 +123,8 @@ public:
    // on the 2nd one in the other modes ; a divider shifts it every 1, 2 or 4 pixels (Mode 2, 1, 0 / 3),
    // zeros come in. A new mode reaches the decoder on the pixel 5 of the block, the divider on the 6th.
    void ShiftRegisterBlock(int* buffer);
+   // The same block when nothing changes during it (GATE ARRAY, mode settled, no ink pending)
+   template<unsigned char mode> void ShiftRegisterBlockSettled(int* buffer);
    unsigned char sr_;                // shift register
    unsigned char sr_div_;            // pixels since the last shift
    unsigned char sr_mode_;           // mode of the decoder

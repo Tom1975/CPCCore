@@ -333,6 +333,13 @@ void GateArray::FinalizeBlock()
    // CRTC VSYNC
    const int vsync_rise = vsync_rise_in_block_ ? (int)crtc_->VSyncPinEdge() : -1;
    vsync_rise_in_block_ = false;
+   // Most blocks have no edge, no VSYNC rise, no count running : every pixel keeps the same black level
+   if (nb_black_edges_ == 0 && vsync_rise < 0 && vsync_black_end_in_ < 0 && chsync_countdown_ < 0 && !chsync_)
+   {
+      if ((cblack_hsync_ || cblack_vsync_) && last_block_ != nullptr)
+         for (int p = 0; p < 16; ++p) last_block_[p] = 0xFF000000;
+      return;
+   }
    unsigned char next = 0;
    for (int p = 0; p < 16; ++p)
    {
@@ -412,6 +419,58 @@ unsigned char PenOfRegister(unsigned char mode, unsigned char r)
    }
 }
 const unsigned char kShiftPeriod[4] = { 4, 2, 1, 4 };
+
+// The decoder of each mode as a table : pen of each value of the register
+struct PenDecoder
+{
+   unsigned char pen[4][256];
+   PenDecoder()
+   {
+      for (unsigned int m = 0; m < 4; ++m)
+         for (unsigned int r = 0; r < 256; ++r)
+            pen[m][r] = PenOfRegister((unsigned char)m, (unsigned char)r);
+   }
+};
+const PenDecoder kPenDecoder;
+}
+
+// ShiftRegisterBlock with the mode of the decoder and of the divider both equal to the one taken by
+// the latch, no ink pending, on a GATE ARRAY : the same register, loads and shifts, with no change to
+// look for during the block.
+template<unsigned char mode>
+void GateArray::ShiftRegisterBlockSettled(int* buffer)
+{
+   const unsigned char bytes[2] = { display_short_.byte.l, display_short_.byte.h };
+   const bool shown[2] = { dispen_buffered_, dispen_buffered_h_ };
+   const unsigned char* pens = kPenDecoder.pen[mode];
+   const unsigned int* inks = ink_list_;
+   const int border = video_border_[0];
+   int* __restrict out = buffer;
+   // The register in locals : the pixels written cannot change it
+   unsigned char sr = sr_, div = sr_div_;
+   bool sr_shown = sr_shown_;
+   for (int half = 0; half < 2; ++half)
+   {
+      for (int q = 0; q < 8; ++q)
+      {
+         if ((mode == 2) ? (q == 0) : (q == 1))
+         {
+            sr = bytes[half];
+            div = 0;
+            sr_shown = shown[half];
+         }
+         else if (++div >= kShiftPeriod[mode])
+         {
+            sr <<= 1;
+            div = 0;
+         }
+         if (out != nullptr)
+            out[half * 8 + q] = sr_shown ? inks[pens[sr]] : border;
+      }
+   }
+   sr_ = sr;
+   sr_div_ = div;
+   sr_shown_ = sr_shown;
 }
 
 // GATE ARRAY 40007, 40008, 40010 and ASIC 40226 (9.1, 9.2.2, 9.3.4) : one block of 16 Mode 2 pixels
@@ -429,6 +488,16 @@ void GateArray::ShiftRegisterBlock(int* buffer)
    const bool shown[2] = { dispen_buffered_, dispen_buffered_h_ };
    const unsigned char target = buffered_screen_mode_ & 3;
    const bool asic_40226 = (crtc_->type_crtc_ == CRTC::AMS40226);
+   if (!asic_40226 && !buffered_ink_available_ && sr_mode_ == target && sr_div_mode_ == target)
+   {
+      switch (target)
+      {
+      case 0: ShiftRegisterBlockSettled<0>(buffer); return;
+      case 1: ShiftRegisterBlockSettled<1>(buffer); return;
+      case 2: ShiftRegisterBlockSettled<2>(buffer); return;
+      default: ShiftRegisterBlockSettled<3>(buffer); return;
+      }
+   }
    bool loaded = false;
    for (int p = 0; p < 16; ++p)
    {

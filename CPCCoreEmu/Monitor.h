@@ -82,6 +82,15 @@ public:
    double flyback_phase_;
    double horizontal_hold_;
    double LinePeriod() const;
+   // Charge of the comparator for a position 'u' (AfcCharge) : a pure function of 'u', costly (tanh, exp).
+   // Once locked, the loop comes back to the same positions, to the bit, line after line : the result
+   // is kept for each exact value of 'u', and is the same as computed again. Direct mapped : the bits of
+   // 'u' are mixed by a multiplication (Fibonacci hashing).
+   double AfcChargeAt(double u);
+   static const unsigned int kAfcCacheBits = 10;
+   static const unsigned int kAfcCacheSize = 1u << kAfcCacheBits;
+   unsigned long long afc_cache_key_[kAfcCacheSize];
+   double afc_cache_value_[kAfcCacheSize];
    MonitorState horizontal_state_;
    int horizontal_position_;
    int horizontal_hold_count_;

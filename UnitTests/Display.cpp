@@ -77,7 +77,7 @@ void CDisplay::Init (bool show)
       }
    }
    framebufferArray_ = new int[REAL_DISP_X * REAL_DISP_Y ];
-   frame_.create(REAL_DISP_X, REAL_DISP_Y);
+   frame_.assign(kFrameWidth * kFrameHeight, 0);
 
    Reset();
 
@@ -112,12 +112,20 @@ void CDisplay::TakeScreenshot(const char* pathFile)
    screenshot_name_ = pathFile;
    screenshot_take_ = true;
 }
+void CDisplay::FrameShot(sf::Image& shot) const
+{
+   // Rows 57 to 556 of the frame, columns 143 to 822
+   sf::Image part;
+   part.create(kFrameWidth, 500, (const sf::Uint8*)&frame_[(57 - kFrameY) * kFrameWidth]);
+   shot.create(680, 500);
+   shot.copy(part, 0, 0, { 0, 0, 680, 500 }, true);
+}
+
 void CDisplay::ScreenshotToFile(const char* pathFile)
 {
    // Save screenshot to file
    sf::Image screen_shot;
-   screen_shot.create(680, 500);
-   screen_shot.copy(frame_, 0, 0, { 143, 57, 680, 500 }, true);
+   FrameShot(screen_shot);
    screen_shot.saveToFile(pathFile);
 
 }
@@ -129,6 +137,12 @@ void CDisplay::HSync ()
 void CDisplay::StartSync()
 {
 
+}
+
+void CDisplay::KeepFrame()
+{
+   for (int y = 0; y < kFrameHeight; ++y)
+      memcpy(&frame_[y * kFrameWidth], &framebufferArray_[(kFrameY + y) * REAL_DISP_X + kFrameX], kFrameWidth * sizeof(int));
 }
 
 void CDisplay::VSync (bool bDbg)
@@ -143,8 +157,7 @@ void CDisplay::VSync (bool bDbg)
    {
       // Extract (143, 47, 680, 500) from current image
       sf::Image screen_shot;
-      screen_shot.create(680, 500);
-      screen_shot.copy(frame_, 0, 0, { 143, 57, 680, 500 }, true);
+      FrameShot(screen_shot);
       const unsigned char* screenshot_buffer = screen_shot.getPixelsPtr();
 
       // Compare 
@@ -156,7 +169,7 @@ void CDisplay::VSync (bool bDbg)
          
             ok = false;
       }
-      frame_.create(REAL_DISP_X, REAL_DISP_Y, (const sf::Uint8*)framebufferArray_);
+      KeepFrame();
 
       if (ok)
       {
@@ -172,14 +185,14 @@ void CDisplay::VSync (bool bDbg)
    else
    {
       screenshot_found_ = false;
-      frame_.create(REAL_DISP_X, REAL_DISP_Y, (const sf::Uint8*)framebufferArray_);
+      KeepFrame();
    }
 
    if (window_)
    {
       if (m_bShow)
       {
-         framebuffer_->update(frame_);
+         framebuffer_->update((const sf::Uint8*)frame_.data(), kFrameWidth, kFrameHeight, kFrameX, kFrameY);
          sf::Sprite sprite;
          sprite.setTexture(*framebuffer_);
          sprite.setTextureRect(sf::IntRect(143, 47, 680, 500));
