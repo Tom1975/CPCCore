@@ -97,9 +97,9 @@ TEST(AsicPalette, PensBorderAndSpriteInksAreInTheFormatOfTheDisplay)
    SoundFactory soundFactory; ConfigurationManager conf_manager;
    EmulatorEngine* machine = BootPlus(dirImp, display, log, soundFactory, conf_manager);
 
-   const unsigned int red  = display.ConvertRGB(0xF00000) | 0xFF000000;
-   const unsigned int blue = display.ConvertRGB(0x0000F0) | 0xFF000000;
-   ASSERT_NE(red, 0xFFF00000u) << "the display of the tests must not be 0x00RRGGBB, or this test proves nothing";
+   const unsigned int red  = display.ConvertRGB(0xFF0000) | 0xFF000000;
+   const unsigned int blue = display.ConvertRGB(0x0000FF) | 0xFF000000;
+   ASSERT_NE(red, 0xFFFF0000u) << "the display of the tests must not be 0x00RRGGBB, or this test proves nothing";
 
    WriteAsicColour(machine, 0x6400, 15, 0, 0);    // pen 0 : red
    WriteAsicColour(machine, 0x6402, 0, 0, 15);    // pen 1 : blue
@@ -124,8 +124,8 @@ TEST(AsicPalette, InksWrittenToTheGateArrayOfAPlusAreShownThroughTheAsicPalette)
    DirectoriesImp dirImp; CDisplay display; Log log;
    SoundFactory soundFactory; ConfigurationManager conf_manager;
    EmulatorEngine* machine = BootPlus(dirImp, display, log, soundFactory, conf_manager);
-   const unsigned int red  = display.ConvertRGB(0xF00000) | 0xFF000000;
-   const unsigned int blue = display.ConvertRGB(0x0000F0) | 0xFF000000;
+   const unsigned int red  = display.ConvertRGB(0xFF0000) | 0xFF000000;
+   const unsigned int blue = display.ConvertRGB(0x0000FF) | 0xFF000000;
 
    WriteInksThroughTheGateArray(machine);
 

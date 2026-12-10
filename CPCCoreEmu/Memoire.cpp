@@ -421,10 +421,14 @@ unsigned int Memory::UpdateAsicPalette(unsigned char color_index, unsigned char 
 unsigned int Memory::AsicColour(int entry) const
 {
    // Palette register : byte 0 = red (bits 7-4) and blue (bits 3-0), byte 1 = green (bits 3-0).
+   // Each 4 bits level drives a linear DAC : level 15 is the full scale, so the 8 bits value is level * 17
+   // (#0 -> #00, #6 -> #66, #F -> #FF), not level << 4 (which stops at #F0).
    // The colour goes through the display, as the Gate Array table does (ConvertRGB).
    const unsigned char rb = asic_io_[0x2400 + entry * 2];
-   const unsigned char g = asic_io_[0x2401 + entry * 2] & 0x0F;
-   const unsigned int rgb = ((rb >> 4) << 20) | (g << 12) | ((rb & 0x0F) << 4);
+   const unsigned int r = (rb >> 4) * 17;
+   const unsigned int g = (asic_io_[0x2401 + entry * 2] & 0x0F) * 17;
+   const unsigned int b = (rb & 0x0F) * 17;
+   const unsigned int rgb = (r << 16) | (g << 8) | b;
    const unsigned int colour = (monitor_ != nullptr && monitor_->screen_ != nullptr) ? monitor_->screen_->ConvertRGB(rgb) : rgb;
    return colour | 0xFF000000;
 }
