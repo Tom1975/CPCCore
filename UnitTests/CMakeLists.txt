@@ -62,6 +62,7 @@ add_executable( unitTests
                      TestZ84C30.cpp
                      TestDebugMemory.cpp
                      TestTapeInputModel.cpp
+                     TestTapeWav.cpp
                      TestSnapshot.cpp
                      TestSnapshotMachineType.cpp
                      TestStateDeterminism.cpp
