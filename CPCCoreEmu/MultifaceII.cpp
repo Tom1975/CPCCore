@@ -84,12 +84,31 @@ bool MultifaceII::GetMemoryWindow(int page, MemoryWindow& window) const
    return true;
 }
 
-void MultifaceII::Stop()
+namespace
+{
+   const IDevice::Button kMultifaceButtons[] = {
+      { "Stop", "STOP", "Freezes the running program in the menu of the Multiface II (NMI)" },
+   };
+}
+
+int MultifaceII::Buttons(const Button** buttons) const
+{
+   *buttons = kMultifaceButtons;
+   return static_cast<int>(sizeof kMultifaceButtons / sizeof kMultifaceButtons[0]);
+}
+
+bool MultifaceII::PressButton(const std::string& key)
+{
+   return key == "Stop" && Stop();
+}
+
+bool MultifaceII::Stop()
 {
    if (port_ == nullptr || paged_in_)
-      return;
+      return false;
    stop_pending_ = true;
    port_->PulseNmi();
+   return true;
 }
 
 void MultifaceII::NmiAcknowledge()

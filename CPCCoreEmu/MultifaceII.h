@@ -37,8 +37,11 @@ public:
    void NmiAcknowledge() override;
    bool GetMemoryWindow(int page, MemoryWindow& window) const override;
 
-   // STOP button
-   void Stop();
+   // STOP button (key "Stop"), pressed through EmulatorEngine::PressDeviceButton. False when it does nothing (card
+   // unplugged or already paged in).
+   int Buttons(const Button** buttons) const override;
+   bool PressButton(const std::string& key) override;
+   bool Stop();
 
    bool IsPagedIn() const { return paged_in_; }
    bool IsStopPending() const { return stop_pending_; }

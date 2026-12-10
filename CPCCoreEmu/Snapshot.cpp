@@ -294,25 +294,7 @@ void CSnapshot::LoadStdSna ( unsigned char * header, const unsigned char* buffer
 
    // GA
    machine_->GetVGA()->pen_r_ = header[0x2E] & 0x1F;
-   for (int i =0; i < 0x10; i++)
-   {
-      // TODO : check this !!
-      machine_->GetVGA()->ink_list_[i] = ListeColorsIndex[(header[0x2F+i] & 0x1F)|0x40];
-      machine_->GetMem()->UpdateAsicPalette(i, (header[0x2F+i] & 0x1F));
-
-      //m_pMachine->GetVGA()->m_InkList[i] = ListeColorsIndex[ListeColorsIndexConvert[header[0x2F+i] & 0x1F]];
-      //m_pMachine->GetVGA()->m_InkList[i] = ListeColorsIndex[ListeColorsIndexConvert[header[0x2F+i]]];
-      //m_pMachine->GetVGA()->m_InkList[i] = ListeColorsIndex[header[0x2F+i]];
-      //m_pMachine->GetVGA()->m_InkList[i] = ListeColors[header[0x2F+i]&0x1F];
-   }
-   //m_pMachine->GetVGA()->m_Border = ListeColorsIndex[/*ListeColorsIndexConvert[*/header[0x3F/*]*/]];
-   //m_pMachine->GetVGA()->m_Border = ListeColorsIndex[header[0x3F] & 0xFF];
-   //m_pMachine->GetVGA()->m_Border = ListeColorsIndex[(header[0x3F] & 0x1F)|0x40];
-   for (int i = 0; i < NB_BYTE_BORDER; i++)machine_->GetVGA()->video_border_[i] = ListeColorsIndex[(header[0x3F] & 0x1F) | 0x40] + 0xFF000000;
-   machine_->GetMem()->UpdateAsicPalette(0x10, (header[0x3F] & 0x1F));
-
-   //m_pMachine->GetMonitor()->SetBorder ( ListeColorsIndex[(header[0x3F] & 0x1F)|0x40] );
-   //m_pMachine->GetVGA()->m_Border = ListeColors[header[0x3F]&0x1F];
+   // Inks and border : once the machine type is known (below), a CPC+ shows them through the ASIC palette
 
    unsigned char multiconfg = header[0x40];
    machine_->GetVGA()->buffered_screen_mode_ = multiconfg & 0x3;
@@ -531,6 +513,15 @@ void CSnapshot::LoadStdSna ( unsigned char * header, const unsigned char* buffer
       //   B5-FF	 75	 unused (0)
 
    }
+
+   // GA inks and border (header 2F-3F), with the machine type of the snapshot
+   for (int i =0; i < 0x10; i++)
+   {
+      machine_->GetVGA()->ink_list_[i] = machine_->GetVGA()->InkColour(i, header[0x2F + i] & 0x1F);
+   }
+   const unsigned int border = machine_->GetVGA()->InkColour(16, header[0x3F] & 0x1F);
+   for (int i = 0; i < NB_BYTE_BORDER; i++)machine_->GetVGA()->video_border_[i] = border;
+   machine_->GetMonitor()->RecomputeAllColors();
 
    switch (machine_->GetCRTC()->type_crtc_)
    {

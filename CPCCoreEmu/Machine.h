@@ -273,7 +273,6 @@ public:
 
    // Multiface II
    // STOP button of the card (taken between two instructions, by HandleActions)
-   void MultifaceStop (){multiface_stop_ = true;}
    // Data
    PrinterPort* GetPrinterPort () { return motherboard_.GetPrinterPort();};
    Memory* GetMem () { return motherboard_.GetMem();};
@@ -314,7 +313,6 @@ public:
    // Expansion available
    KeyboardHandler keyboardhandler_;
 
-   bool multiface_stop_;
    // Device buttons pressed, not yet handled (identifier, key) : written by the frontends, read by HandleActions
    std::mutex device_buttons_lock_;
    std::vector<std::pair<std::string, std::string>> device_buttons_;
