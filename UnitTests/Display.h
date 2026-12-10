@@ -3,6 +3,7 @@
 // C RunTime Header Files
 #include <stdlib.h>
 #include <string>
+#include <vector>
 #include <stdlib.h>
 #include <memory.h>
 #include "Screen.h"
@@ -88,7 +89,13 @@ protected:
    int m_Height;
 
    // Last finished frame, in memory : without a window, no OpenGL context nor X11 connection is opened.
-   sf::Image frame_;
+   // Only the part that is ever read (the window and the screenshots) is kept : it is copied at each VSync.
+   static const int kFrameX = 143, kFrameY = 47, kFrameWidth = 680, kFrameHeight = 510;
+   std::vector<int> frame_;
+   // The 680 x 500 picture of the screenshots, taken from frame_ (same pixels as before : copied with its
+   // alpha onto an opaque black picture)
+   void FrameShot(sf::Image& shot) const;
+   void KeepFrame();
    // Only with a window
    sf::Texture* framebuffer_;
    sf::RenderWindow *window_;
