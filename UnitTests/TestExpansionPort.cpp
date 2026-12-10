@@ -383,7 +383,7 @@ TEST(ExpansionPort, MultifaceStopButtonRunsItsRom)
 
    Poke(machine, 0x4000, { 0x31, 0x00, 0x80, 0x18, 0xFE });   // LD SP,#8000 : JR $
    RunFrom4000(machine, 5);
-   machine->MultifaceStop();
+   EXPECT_TRUE(machine->PressDeviceButton("multiface2", "Stop"));
    for (int i = 0; i < 5; ++i)
       machine->RunTimeSlice();
 
@@ -405,7 +405,7 @@ TEST(ExpansionPort, MultifaceStopDoesNothingWhenUnplugged)
 
    Poke(machine, 0x4000, { 0x31, 0x00, 0x80, 0x18, 0xFE });
    RunFrom4000(machine, 5);
-   machine->MultifaceStop();
+   machine->PressDeviceButton("multiface2", "Stop");
    for (int i = 0; i < 5; ++i)
       machine->RunTimeSlice();
    EXPECT_EQ(0x4003, machine->GetProc()->pc_);
