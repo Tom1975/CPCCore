@@ -87,3 +87,49 @@ TEST(TapeWav, TheFirstMinuteIsRead)
    ASSERT_TRUE(tape.GetFlux(1000, flux));
    EXPECT_NEAR(2000.0, static_cast<double>(flux.length), 91.0);
 }
+
+TEST(TapeWav, ADeckRecordingIsReadThroughTheEarInput)
+{
+   // 2 s of a 1 kHz square rounded by a deck : told from a square, then read through the EAR input
+   const std::vector<unsigned char> wav = Wav(DeckSignal(2.0));
+   CTape tape;
+   ASSERT_EQ(0, tape.InsertTape(const_cast<unsigned char*>(wav.data()), static_cast<unsigned int>(wav.size())));
+
+   EXPECT_NEAR(4000.0, static_cast<double>(tape.GetNbInversions()), 4.0);
+   CTape::DebugFlux flux;
+   ASSERT_TRUE(tape.GetFlux(1000, flux));
+   EXPECT_NEAR(2000.0, static_cast<double>(flux.length), 91.0);
+}
+
+// EAR input of the CPC 6128 : C314 100 nF into R310 // R313 (6.4k), with R312 100 ohms, is a first order high-pass
+// at 244 Hz. At 250 Hz, it leads by atan(244 / 250) = 44.3 degrees, 492 us of the 4 ms period.
+TEST(TapeWav, TheEarInputIsAHighPassAt244Hz)
+{
+   const double rate = 44100.0, f = 250.0;
+   std::vector<double> s(static_cast<size_t>(rate * 4.0));
+   for (size_t i = 0; i < s.size(); ++i) s[i] = std::sin(2.0 * kPi * f * i / rate);
+   EarInputStage stage;
+   stage.Prepare(rate, EarInputStage::kPeakVolts);
+   stage.Filtrer(s.data(), static_cast<unsigned int>(s.size()));
+
+   // Rising edges after the first second (C314 and C315 settled) : the PPI reads high from the sample after the
+   // edge, on average half a sample (11 us) late ; the LA6358 takes ~9 us to reach the threshold of the PPI.
+   double lead = 0.0, high = 0.0;
+   int edges = 0;
+   const size_t first = static_cast<size_t>(rate);
+   for (size_t i = first; i < s.size(); ++i)
+   {
+      if (s[i] > 0) high += 1.0;
+      if (s[i] > 0 && s[i - 1] < 0)
+      {
+         const double t = i / rate;
+         const double crossing = std::ceil(t * f) / f;   // next rising zero crossing of the sine
+         lead += crossing - t;
+         ++edges;
+      }
+   }
+   ASSERT_GT(edges, 700);
+   EXPECT_NEAR(492e-6 - 11e-6 - 9e-6, lead / edges, 15e-6);
+   // Duty cycle : the reference follows the mean of the output, the bias of X
+   EXPECT_NEAR(0.5, high / (s.size() - first), 0.02);
+}
