@@ -10,6 +10,13 @@ env:
 
 jobs:
   build:
+    # The tests take most of the job : 3 runners share them (ctest -I : every third test, so the long tape dumps
+    # are spread), a 4th runs SHAKER. Each runner builds.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3, shaker ]
+    name: build (${{ matrix.part }})
     runs-on: ubuntu-24.04
 
     steps:
@@ -35,22 +42,29 @@ jobs:
         mkdir build
         cd build
         cmake .. -DCMAKE_BUILD_TYPE=Release -DGENERATE_UNITTESTS=TRUE -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-        make all
+        make -j $(nproc) all
         ls -l
 
     - name: Test
+      if: ${{ matrix.part != 'shaker' }}
       # The UnitTests directory only: from the build root, ctest also lists the
       # tests of the vendored zlib, which are not built.
       working-directory: ${{github.workspace}}/build/UnitTests
-      # One process per test, so they run in parallel.
-      run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" ctest -j $(nproc) --output-on-failure
+      # One process per test, so they run in parallel. The measured durations (UnitTests/ctest_cost.txt)
+      # start the longest tests first.
+      run: |
+        mkdir -p Testing/Temporary
+        cp ${{github.workspace}}/UnitTests/ctest_cost.txt Testing/Temporary/CTestCostData.txt
+        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" ctest -j $(nproc) -I ${{ matrix.part }},,3 --output-on-failure
         
     - name: Install
+      if: ${{ matrix.part == 1 || matrix.part == 'shaker' }}
       # Build your program with the given configuration
       run: |
         cmake --install ${{github.workspace}}/build
 
     - name: Archive 
+      if: ${{ matrix.part == 1 }}
       uses: actions/upload-artifact@v4
       with:
           name: CPCCore_linux
@@ -64,6 +78,7 @@ jobs:
             ${{github.workspace}}/build/UnitTests/Release/Keyboards/
 
     - name: Shaker
+      if: ${{ matrix.part == 'shaker' }}
       # SHAKER 2.7, modules A-E on the 5 CRTC (UnitTests/res/Shaker/README.md) : fails when a
       # validated screenshot (UnitTests/res/Shaker/reference) changes or is no longer produced.
       # After the binary archive, so that a Shaker failure keeps it.
@@ -73,7 +88,7 @@ jobs:
     - name: Archive the Shaker report
       # Screenshots, differences and verdicts. Without the real hardware photos (400 MB, SHAKER
       # site) : run_shaker.py --fetch-real then --report-only shows them locally.
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && matrix.part == 'shaker' }}
       uses: actions/upload-artifact@v4
       with:
           name: Shaker_report
