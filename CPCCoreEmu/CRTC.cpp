@@ -981,8 +981,13 @@ void CRTC::ClockHSyncPin()
    if (rise) signals_->hsync_raise_ = true;
    if (fall) signals_->hsync_fall_ = true;
    hsync_rise_ = hsync_fall_ = false;
+   // ASIC raster interrupt (GateArray::TickSignals) : the request is the rising edge of (HSYNC pin AND line
+   // comparator C4/C9 == PRI). At C0=0 the comparator takes the new line : it gives an edge only if the pin is
+   // still high on this character (HSYNC across the end of the line). A pin that falls on this same character
+   // (R2 + R3 = R0 + 1 with the stage of the ASIC) is already low : no request. Roudoudou sprites.cpr (R2=49,
+   // R3=14, photo of a real 6128 Plus) : the only interrupt of the PRI line is the one of the HSYNC rise.
    if (asic)
-      signals_->h_sync_on_begining_of_line_ = (hcc_ == 0) && (pin_before || pin);
+      signals_->h_sync_on_begining_of_line_ = (hcc_ == 0) && pin;
 }
 
 void CRTC::ClockCharacter()

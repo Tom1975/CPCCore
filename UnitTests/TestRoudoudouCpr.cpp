@@ -119,3 +119,38 @@ TEST(RoudoudouCpr, DISABLED_RealCpcP31)
       printf("\n");
    }
 }
+
+// sprites.cpr, last three rows : sprite 0 (X magnification 4, 2, 1), its X register rewritten every 2 us during the
+// line (0, 32, 64, 96, 144, 176, then 0). The ASIC compares X with the beam as it goes (Extra CPC Plus Hardware
+// Information : "writing a different X ... will cause the sprite to be cut and appear at the new location when
+// it's reached") : on the real 6128 Plus (photos/sprites.jpg) the x4 row is a red bar of about 230 pixels with six
+// "1" (one per X ahead of the beam). It needs the Z80A on the microseconds of the real Plus : the PRI line of the
+// cartridge (R2=49, R3=14 : the HSYNC pin of the ASIC falls on C0=0) raises one interrupt, at the HSYNC rise, not
+// a second one at C0=0 (CRTC::ClockHSyncPin), which made the rewrites 9 us late, past the sprites.
+TEST(RoudoudouCpr, SpritesFollowTheXRewrittenDuringTheLine)
+{
+   CartridgeRun run("sprites");
+   ASSERT_TRUE(run.loaded);
+   run.Run(800);
+   // Longest red bar on a line, in pixels of mode 2 (gaps of at most 6 pixels : the "1" drawn in it) : 64 when only
+   // the X = 0 copy is seen
+   int longest = 0;
+   for (int y = 0; y < 312; ++y)
+   {
+      const int* row = run.display.VideoRows(y);
+      int first = -1, last = -1;
+      for (int x = 0; x < 1024; ++x)
+      {
+         const unsigned int p = static_cast<unsigned int>(row[x]);
+         const unsigned int b = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, r = p & 0xFF;   // BGR (CDisplay::ConvertRGB)
+         if (r > 0xC0 && g < 0x40 && b < 0x40)
+         {
+            if (first < 0 || x - last > 7) first = x;
+            last = x;
+            if (last - first + 1 > longest) longest = last - first + 1;
+         }
+      }
+   }
+   EXPECT_GE(longest, 208);
+   EXPECT_LE(longest, 240);
+}
