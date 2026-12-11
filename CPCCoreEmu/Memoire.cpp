@@ -11,21 +11,18 @@ extern unsigned int ListeColorsIndex[0x100];
 
 
 Memory::Memory(Monitor* monitor) : 
-   lower_rom_available_(false), 
-   expansion_(nullptr),
-   ram_dis_(false),
-   rom_dis_(false),
+   current_cartridge_bank_(nullptr), 
+   lower_rom_available_(false),
    connected_bank_(false),
    inf_rom_connected_(false),
    sup_rom_connected_(false),
    extended_pal_(false),
    rom_number_(0),
    plus_(false),
-   asic_io_enabled_(false),
+   asic_io_enabled_(false), 
    rmr2_(0), 
-   last_value_read_(0), 
-   monitor_(monitor),
-   current_cartridge_bank_(nullptr)
+   last_value_read_(0),
+   monitor_(monitor)
 {
    // Default cartirdge
    cart_default_ = new BankCartridge();
@@ -71,7 +68,7 @@ void Memory::InitMemory()
    // Default is : 6128 config
    extended_ram_available_[0] = true;
    extended_pal_ = true;
-   expansion_ = nullptr;
+   memset(write_from_, 0, sizeof(write_from_));
 
    memset(asic_io_, 0, sizeof(asic_io_));
    memset(asic_io_rw_, N, sizeof(asic_io_rw_)); // Default is unused
@@ -393,7 +390,7 @@ unsigned int Memory::UpdateAsicPalette(unsigned char color_index, unsigned char 
       r = 6; g = 6; b = 15; break;
    }
    // Pen or border ?
-   if (color_index >= 0 && color_index < 16)
+   if (color_index < 16)
    {
       // Pen
       asic_io_[0x2400+ color_index*2] = (b | (r << 4));
@@ -412,21 +409,26 @@ unsigned int Memory::UpdateAsicPalette(unsigned char color_index, unsigned char 
       // Border
       asic_io_[0x2420] = (b | (r << 4));
       asic_io_[0x2421] = (g);
+      const unsigned int colour = AsicColour(16);
       if (to_inks)
       {
-         for (int i = 0; i < NB_BYTE_BORDER; i++)monitor_->gate_array_->video_border_[i] = ListeColorsIndex[hardware_color | 0x40] | 0xFF000000;
+         for (int i = 0; i < NB_BYTE_BORDER; i++)monitor_->gate_array_->video_border_[i] = colour;
       }
+      return colour;
    }
-   return 0;
 }
 
 unsigned int Memory::AsicColour(int entry) const
 {
    // Palette register : byte 0 = red (bits 7-4) and blue (bits 3-0), byte 1 = green (bits 3-0).
+   // Each 4 bits level drives a linear DAC : level 15 is the full scale, so the 8 bits value is level * 17
+   // (#0 -> #00, #6 -> #66, #F -> #FF), not level << 4 (which stops at #F0).
    // The colour goes through the display, as the Gate Array table does (ConvertRGB).
    const unsigned char rb = asic_io_[0x2400 + entry * 2];
-   const unsigned char g = asic_io_[0x2401 + entry * 2] & 0x0F;
-   const unsigned int rgb = ((rb >> 4) << 20) | (g << 12) | ((rb & 0x0F) << 4);
+   const unsigned int r = (rb >> 4) * 17;
+   const unsigned int g = (asic_io_[0x2401 + entry * 2] & 0x0F) * 17;
+   const unsigned int b = (rb & 0x0F) * 17;
+   const unsigned int rgb = (r << 16) | (g << 8) | b;
    const unsigned int colour = (monitor_ != nullptr && monitor_->screen_ != nullptr) ? monitor_->screen_->ConvertRGB(rgb) : rgb;
    return colour | 0xFF000000;
 }
@@ -496,31 +498,21 @@ void Memory::WriteAsicRegister(unsigned short addr, unsigned char data)
       }
       else if (addr == 0x6C0F)
       {
-         // bit 1 = acknoledge interrupt
-         if (data & 0x80)
+         // DCSR (Arnold V 2.6, 2.7) : D2-D0 enable the channels ; a 1 written to D6-D4 resets the interrupt request
+         // flip-flop of DMA 0, 1, 2, a 0 leaves it (a request set before the write is kept) ; D7 (the last
+         // acknowledge was for the raster) is read only.
+         for (int channel = 0; channel < 3; ++channel)
          {
-            // Ack Raster
-
+            if (data & (0x40 >> channel))
+               monitor_->gate_array_->GetDMAChannel(channel)->AcqInt();
          }
-         if (data & 0x40)
-         {
-            // Ack DMA 0
-            monitor_->gate_array_->GetDMAChannel(0)->AcqInt();
-            data &= ~0x40;
-         }
-         if (data & 0x20)
-         {
-            // Ack DMA 1
-            monitor_->gate_array_->GetDMAChannel(1)->AcqInt();
-            data &= ~0x20;
-         }
-         if (data & 0x10)
-         {
-            // Ack DMA 2
-            monitor_->gate_array_->GetDMAChannel(2)->AcqInt();
-            data &= ~0x10;
-         }
-         asic_io_[0x2C0F] = data & 0x7;
+         const unsigned char dcsr = (asic_io_[0x2C0F] & 0xF0 & ~(data & 0x70)) | (data & 0x07);
+         asic_io_[0x2C0F] = dcsr;
+         // /INT of the ASIC follows the flip-flops : released when no request is left (the expansion connector
+         // drives it again in CSig::Propagate if a card holds it)
+         CSig* sig = monitor_->gate_array_->sig_handler_;
+         if ((dcsr & 0x70) == 0 && !sig->int_is_raster_)
+            sig->int_ = false;
       }
       else
       {
@@ -532,6 +524,7 @@ void Memory::WriteAsicRegister(unsigned short addr, unsigned char data)
                if (monitor_->gate_array_->sig_handler_->int_is_gate_array_)
                {
                   monitor_->gate_array_->sig_handler_->int_is_gate_array_ = false;
+                  monitor_->gate_array_->sig_handler_->int_is_raster_ = false;
                   monitor_->gate_array_->sig_handler_->int_ = 0;
                }
                // Can trigger interrupt if FF2 is on
@@ -615,7 +608,6 @@ void Memory::Initialisation  ()
 
 void Memory::ResetMapping()
 {
-   rom_dis_ = ram_dis_ = false;
    // The RAM configuration latch (PAL) is reset too : configuration 0
    connected_bank_ = 0;
 
@@ -666,15 +658,10 @@ bool Memory::LoadROM (unsigned char rom_number, unsigned char* rom_from, unsigne
 }
 
 
-void Memory::RomDis (bool set)
+void Memory::SetExpansionWindows(const IExpansionDevice::MemoryWindow windows[4])
 {
-   rom_dis_ = set;
-   SetMemoryMap();
-}
-
-void Memory::RamDis (bool set)
-{
-   ram_dis_ = set;
+   for (int i = 0; i < 4; i++)
+      expansion_windows_[i] = windows[i];
    SetMemoryMap();
 }
 
@@ -745,8 +732,6 @@ void Memory::SetMemoryMap ()
       ram_write_[i] = &ram_buffer_[i];
    }
 
-   unsigned char* rom_exp = ((expansion_==nullptr)? nullptr :expansion_->GetROM());
-
    if ( s == 0)
    {
       // depending on bank :
@@ -765,11 +750,8 @@ void Memory::SetMemoryMap ()
          {
             for (int i = 0; i < 4; i++)
             {
-               if (i != 0 || (rom_exp == NULL) || (!ram_dis_ && !rom_dis_) )
-                  ram_read_[i] = &extended_ram_buffer_[p][i];
-
-               if (i != 0 || (rom_exp == NULL) || (!ram_dis_ ))
-                  ram_write_[i] = &extended_ram_buffer_[p][i];
+               ram_read_[i] = &extended_ram_buffer_[p][i];
+               ram_write_[i] = &extended_ram_buffer_[p][i];
             }
          }
          break;
@@ -794,15 +776,8 @@ void Memory::SetMemoryMap ()
       ram_write_[1] = &extended_ram_buffer_[p][b];
 
    }
-   if (ram_dis_ && (rom_exp != NULL))
-   {
-      ram_write_[0] = (RamBank*)rom_exp;
-   }
-   if ((rom_dis_) && (rom_exp != NULL))
-   {
-      ram_read_[0] = (RamBank*)rom_exp;
-   }
-
+   // Pages where an internal ROM is enabled (ROMDIS acts on them, RAMDIS on the others)
+   bool rom_page[4] = { false, false, false, false };
    if (inf_rom_connected_)
    {
       if (plus_)
@@ -817,24 +792,28 @@ void Memory::SetMemoryMap ()
          case 0x00:
             // ROM p 0x0000-0x3fff
             ram_read_[0] = &current_cartridge_bank_->bank[p];
+            rom_page[0] = true;
             // ASIC IO unpaged
             asic_io_enabled_ = false;
             break;
          case 0x08:
             // ROM p 0x4000-0x7FFF
             ram_read_[1] = &current_cartridge_bank_->bank[p];
+            rom_page[1] = true;
             // ASIC IO unpaged
             asic_io_enabled_ = false;
             break;
          case 0x10:
             // ROM p 0x8000-0xBFFF
             ram_read_[2] = &current_cartridge_bank_->bank[p];
+            rom_page[2] = true;
             // ASIC IO unpaged
             asic_io_enabled_ = false;
             break;
          case 0x18:
             // ROM p 0x0000-0x3fff
             ram_read_[0] = &current_cartridge_bank_->bank[p];
+            rom_page[0] = true;
             // ASIC IO paged
             asic_io_enabled_ = true;
             break;
@@ -846,10 +825,13 @@ void Memory::SetMemoryMap ()
       else
       {
          ram_read_[0] = &lower_rom_;
+         rom_page[0] = true;
       }
    }
    if (sup_rom_connected_)
    {
+      // An upper ROM is enabled on #C000-#FFFF whichever one is selected
+      rom_page[3] = true;
       if (plus_)
       {
          if ((rom_number_ & 0x80) == 0x80)
@@ -888,10 +870,31 @@ void Memory::SetMemoryMap ()
          ram_read_[3] = &rom_[rom_number_];
       }
    }
+
+   // Expansion connector (ACCC : ROMDIS / RAMDIS of the 50 pins connector) : ROMDIS keeps the enabled ROM of a page
+   // off the bus, RAMDIS deselects the internal RAM of the page, the card drives the bus instead.
+   // PROVISIONAL (RealCpc README, 1 bis, P15) : RAMDIS also keeps the internal RAM from being written (gated /CAS).
+   for (int i = 0; i < 4; i++)
+   {
+      const IExpansionDevice::MemoryWindow& window = expansion_windows_[i];
+      write_from_[i] = 0;
+      unsigned char* read = rom_page[i] ? (window.rom_dis ? window.rom_read : nullptr) : (window.ram_dis ? window.read : nullptr);
+      if (read != nullptr)
+         ram_read_[i] = reinterpret_cast<RamBank*>(read);
+      if (window.ram_dis && window.ram_dis_on_writes)
+      {
+         if (window.write != nullptr)
+         {
+            ram_write_[i] = reinterpret_cast<RamBank*>(window.write);
+            write_from_[i] = window.write_from;
+         }
+         else
+         {
+            ram_write_[i] = &write_sink_;
+         }
+      }
+   }
 }
-
-
-
 
 void Memory::DMAStop(int channel)
 {

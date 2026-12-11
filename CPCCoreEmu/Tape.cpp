@@ -4,7 +4,6 @@
 
 #include <cmath>
 #include <vector>
-//#include "simple_regex.h"
 #include <algorithm>
 #include <memory>
 #include <filesystem>
@@ -17,9 +16,6 @@
 #include "PPI.h"
 #include "VGA.h"
 
-#ifndef NOFILTER
-#include "mkfilter.h"
-#endif
 
 #ifdef LOGFDC
 #define LOG(str) \
@@ -103,12 +99,12 @@ size_t WriteInt ( unsigned int i, FILE * file )
 #define RATIO_FREQ (T_STATE_FREQ /T_STATE_FREQ_TZX)
 //#define RATIO_FREQ 1
 
-CTape::CTape(void) : ppi8255_(nullptr), configuration_manager_(nullptr), tape_buffer_size_(0), tape_buffer_to_load_(nullptr), pending_tape_(false),
-   load_progress_(-1),
+CTape::CTape(void) : tape_changed_(false), pending_tape_(false), tape_buffer_to_load_(nullptr), tape_buffer_size_(0), ppi8255_(nullptr),
+   configuration_manager_(nullptr),
+   nb_blocks_ (0),
    size_of_blocklist_(0),
    block_list_(nullptr),
-   nb_blocks_ (0),
-   tape_changed_(false)
+   load_progress_(-1)
 {
    log_ = nullptr;
    nb_inversions_ = 0;
@@ -125,29 +121,6 @@ CTape::CTape(void) : ppi8255_(nullptr), configuration_manager_(nullptr), tape_bu
    current_tape_ = "";
 
    tape_length_ = 0;
-   /*
-   m_FilterGain = 0.025;
-   m_FcHP = 600;
-   m_FcLP = 4100;
-   m_TypeOfFilter = 1;
-   m_FilterOrder = 3;
-*/
-
-   // 8 tests / 8 ok !
-   // 700/6200 - 0.015 - f 1 ; o 3
-   // Pas ok sur la toute fin de "After the war", mais � investiguer car peu compr�hensible.
-   fc_hp_ = 700;
-   fc_lp_ = 6200;
-   filter_gain_ = 0.015F;
-   filter_order_hp_ = 1;
-   filter_type_hp_ = 2;
-   filter_order_lp_ = 3;
-   filter_type_lp_ = 2;
-   use_tcn_filter_ = true;
-
-   /*m_FilterGain = 0.008;
-   m_FcHP = 640;
-   m_FcLP = 8500;*/
 
    time_to_change_motor_state_ = 0;
 
@@ -265,393 +238,6 @@ void CTape::InsertBlankTape (unsigned long long duration_in_ticks)
 #define 	M_PI   3.14159265358979323846	/* pi */
 
 
-void CTape::Shift ( double* array, const unsigned int nb_samples, double offset)
-{
-
-   // Gain = 10 log (vs/ve)�
-   // vs = sqrt( exp10 ( Gain/10 ) ) * ve
-
-   for (unsigned int i = 0; i < nb_samples; i++)
-   {
-      array[i] = array[i] + offset;
-   }
-
-}
-
-void CTape::Gain ( double* array, const unsigned int nb_samples, double multiplier)
-{
-
-   // Gain = 10 log (vs/ve)�
-   // vs = sqrt( exp10 ( Gain/10 ) ) * ve
-
-   for (unsigned int i = 0; i < nb_samples; i++)
-   {
-      array[i] = array[i] * multiplier;
-   }
-
-}
-
-//////////////////////////////////////////////////
-// 
-// Filtres :
-//////////////////////////////////////////////////
-#ifndef NOFILTER
-Filter::Filter(int type_of_filter, bool lpf, double fe, double fc, int order) : order_(order)
-{
-   xv_ = new double[order + 1];
-   yv_ = new double[order + 1];
-   coefx_ = new double[order + 1];
-   coefy_ = new double[order + 1];
-
-   memset(coefx_, 0, sizeof(double)*(order + 1));
-   memset(coefy_, 0, sizeof(double)*(order + 1));
-
-   volatile short int  cw = 0x27F;
-   volatile short oldcw = 0;
-   oldcw_ = 0;
-
-   // Force 53 bits floating points...
-#ifdef _WIN32
-#ifndef _WIN64
-   __asm {
-      fstcw oldcw
-      fldcw cw
-   }
-   oldcw_ = oldcw;
-#endif
-#endif
-   // Compute gain and coeff.
-   switch (type_of_filter)
-   {
-   case 01:
-      ComputeBessel(order, lpf, fc, fe, &gain_, coefx_, coefy_);
-      break;
-   case 02:
-      ComputeButterworth(order, lpf, fc, fe, &gain_, coefx_, coefy_);
-      break;
-   }
-}
-
-Filter::~Filter()
-{
-   delete[]xv_;
-   delete[]yv_;
-   delete[]coefx_;
-   delete[]coefy_;
-
-#ifdef _WIN32
-#ifndef _WIN64
-   volatile short int oldcw = oldcw_;
-   __asm {
-      fldcw oldcw
-   }
-#endif
-#endif
-
-}
-
-void Filter::Init()
-{
-   memset(xv_, 0, sizeof(double)*(order_ + 1));
-   memset(yv_, 0, sizeof(double)*(order_ + 1));
-
-}
-
-//////////////////////////////////////////////////
-// High pass filter, Butterworth, fc et ordre param�trable.
-//////////////////////////////////////////////////
-// 01 : Bessel
-// ...
-void Filter::Filtrer ( double* array, unsigned int nb_samples )
-{
-
-   // Force 53 bits floating points...
-#ifdef _WIN32
-#ifndef _WIN64
-   volatile short int oldcw = oldcw_;
-   volatile short int  cw = 0x27F;
-   __asm {
-   fstcw oldcw
-   fldcw cw
-   }
-#endif
-#endif
-   
-   // Lets apply theses values.
-   for (unsigned int i = 0; i < nb_samples; i++)
-   {
-      // Shift values
-      for (int j = 0; j < order_; j++)
-      {
-         xv_[j] = xv_[j+1];
-         yv_[j] = yv_[j+1];
-      }
-
-      xv_[order_] = array[i] / gain_;
-      // Compute output/last yv value
-      double yvout = 0;
-      for (int j = 0; j < order_; j++)
-      {
-         yvout += xv_[j] * coefx_[j];
-         yvout += yv_[j] * coefy_[j];
-      }
-      yvout += xv_[order_];
-      yv_[order_] = yvout;
-      array[i]  = yvout;
-   }
-#ifdef _WIN32
-#ifndef _WIN64
-   __asm {
-   fldcw oldcw
-   }
-#endif
-#endif
-}
-
-
-//////////////////////////////////////////////////
-// band pass filter
-//////////////////////////////////////////////////
-// 01 : Bessel / 02 : Butterworth
-// ...
-
-void CTape::FiltrerPb ( double* array, unsigned int nb_samples, int type_of_filter, double fe, double fcb, double fch, int order )
-{
-
-   double *xv = new double[order*2+1];
-   double *yv = new double[order*2+1];
-   double gain;
-   double * coefx = new double[order*2+1];
-   double * coefy = new double[order*2+1];
-
-   memset (xv, 0, sizeof(double)*(order*2+1));
-   memset (yv, 0, sizeof(double)*(order*2+1));
-
-   //unsigned int currCtrl;
-
-   volatile short int  cw = 0x27F;
-   volatile short int oldcw = 0;
-
-#ifdef _WIN32
-#ifndef _WIN64
-   // Force 53 bits floating points...
-   __asm {
-   fstcw oldcw
-   fldcw cw
-   }
-#endif
-#endif
-   // Can be replaced by....
-   //_controlfp_s ( &currCtrl, _PC_53 , _MCW_PC  );
-
-   // Compute gain and coeff.
-   ComputeBandPass ( type_of_filter, order, fe, fcb, fch, &gain ,  coefx,  coefy);
-
-#ifndef _LIVRAISON_
-   char buff_trace[256];
-   sprintf (buff_trace, "Type %i : Order : %i FE : %0.7f FCB : %0.7f FCH : %0.7f", type_of_filter, order, fe, fcb, fch );
-   LOG (buff_trace)
-   LOGEOL
-   for (int j = 0; j < order*2; j++)
-   {
-      sprintf (buff_trace, "coef x %i : %0.7f - ", j, coefx[j] );
-      LOG (buff_trace)
-      sprintf (buff_trace, "coef y %i : %0.7f", j, coefy[j] );
-      LOG (buff_trace)
-      LOGEOL
-   }
-   sprintf (buff_trace, "gain %0.7f", gain );
-   LOG (buff_trace)
-   LOGEOL
-#endif
-
-   // Lets apply theses values.
-   for (unsigned int i = 0; i < nb_samples; i++)
-   {
-      // Shift values
-      for (int j = 0; j < order*2; j++)
-      {
-         xv[j] = xv[j+1];
-         yv[j] = yv[j+1];
-      }
-
-      xv[order*2] = array[i] / gain;
-      // Compute output/last yv value
-      double yvout = 0;
-      for (int j = 0; j < order*2; j++)
-      {
-         yvout += xv[j] * coefx[j];
-         yvout += yv[j] * coefy[j];
-      }
-      yvout += xv[order*2];
-      yv[order*2] = yvout;
-      array[i]  = yvout;
-   }
-   delete []xv;
-   delete []yv;
-   delete []coefx;
-   delete []coefy;
-#ifdef _WIN32
-#ifndef _WIN64
-   __asm {
-   fldcw oldcw
-   }
-#endif
-#endif
-}
-
-
-//////////////////////////////////////////////////
-// Remove noise Low filter pass (44100 hz / 4100 hz), 3e ordre Butterworth
-void CTape::RemoveNoise ( double* array, unsigned int nb_samples, double frequency )
-{
-
-#define NZEROS_7_RN 3
-#define NPOLES_7_RN 3
-#define GAIN_7_RN   6.656267301e+00
-
-static double xv[NZEROS_7_RN+1], yv[NPOLES_7_RN +1];
-
-
-static double gain;
-static double valx ;
-static double valy0 ;
-static double valy1 ;
-static double valy2 ;
-
-   // Depends on the frequency
-   if (frequency == 44100)
-   {
-      gain = 6.656267301e+00;
-      valy0 = 0.3052373668;
-      valy1 = 1.2708422851;
-      valy2 = 1.8454174372;
-      valx = 3;
-   }
-   else if (frequency == 22050)
-   {
-      gain = 1.206174174e+00;
-      valy0 = 0.0754469872 ;
-      valy1 = 0.4792891682;
-      valy2 = 0.7405880527;
-      valx = 3;
-   }
-   else if (frequency == 48000)
-   {
-      gain = 8.282061910e+00;
-      valy0 = 0.3371022865 ;
-      valy1 = 1.3712197070;
-      valy2 = 1.9375231172 ;
-      valx = 3;
-   }
-
-   // RC Circuit
-   for (unsigned int i = 0; i < nb_samples; i++)
-   {
-      { xv[0] = xv[1]; xv[1] = xv[2]; xv[2] = xv[3];
-        xv[3] = array[i] / gain;
-        yv[0] = yv[1]; yv[1] = yv[2]; yv[2] = yv[3];
-        yv[3] =   (xv[0] + xv[3]) + valx * (xv[1] + xv[2])
-                     + (  valy0 * yv[0]) + ( -valy1 * yv[1])
-                     + (  valy2 * yv[2]);
-        array[i]  = yv[1];
-      }
-   }
-
-}
-
-//////////////////////////////////////////////////
-// High pass filter, fc = 7Hz
-//////////////////////////////////////////////////
-
-void CTape::HighPass ( double* array, unsigned int nb_samples, double frequency )
-{
-
-#define NZEROS_7_HP 1
-#define NPOLES_7_HP 1
-#define GAIN_7_HP   1.000498666e+00
-
-static double xv[NZEROS_7_HP +1], yv[NPOLES_7_HP +1];
-
-static double gain = 1.000498666e+00;
-static double valy = 0.9990031660;
-
-   // Depends on the frequency
-   if (frequency == 44100)
-   {
-      gain = 1.000498666e+00;
-      valy = 0.9990031660;
-   }
-   else if (frequency == 22050)
-   {
-      gain = 1.071358681e+00;
-      valy = 0.8667884395 ;
-   }
-   else if (frequency == 48000)
-   {
-      gain = 1.000458149e+00;
-      valy = 0.9990841217   ;
-   }
-   // RC Circuit
-   for (unsigned int i = 0; i < nb_samples; i++)
-   {
-      { xv[0] = xv[1];
-        xv[1] = array[i] / gain;
-        yv[0] = yv[1];
-        yv[1] =   (xv[1] - xv[0])
-                     + (  valy * yv[0]);
-        array[i]  = yv[1];
-      }
-   }
-}
-
-
-//////////////////////////////////////////////////
-// High pass filter, fc = 500hz
-//////////////////////////////////////////////////
-void CTape::Filtre ( double* array, unsigned int nb_samples, double frequency, unsigned int cut_frequency, int num_filter)
-{
-
-#define NZEROS 1
-#define NPOLES 1
-//#define GAIN   1.035634035e+00
-
-static double xv[NZEROS+1], yv[NPOLES+1];
-
-static double gain = 1.035634035e+00;
-static double valy = 0.9311841169;
-
-   // Depends on the frequency
-   if (frequency == 44100)
-   {
-      gain = 1.035634035e+00;
-      valy = 0.9311841169;
-   }
-   else if (frequency == 22050)
-   {
-      gain = 1.071358681e+00;
-      valy = 0.8667884395 ;
-   }
-   else if (frequency == 48000)
-   {
-      gain = 1.032736610e+00;
-      valy = 0.9366022080  ;
-   }
-
-   // RC Circuit
-   for (unsigned int i = 0; i < nb_samples; i++)
-   {
-      { xv[0] = xv[1];
-        xv[1] = array[i] / gain;
-        yv[0] = yv[1];
-        yv[1] =   (xv[1] - xv[0])
-                     + (  valy * yv[0]);
-        array[i]  = yv[1];
-      }
-   }
-}
-#endif
-
 // So, for your implementation, probably the key thing is to maintain a running average of the last however many input samples
 // and then check for a new sample that's above or below a certain threshold from that and when you detect that drive the output low or high depending on the direction.
 
@@ -703,59 +289,6 @@ double CTape::GetSampleValue ( unsigned char *chunk, unsigned int * offset, int 
    return val;
 }
 
-void CTape::TraceSamples ( double *val,  int nb_samples, double Frequency)
-{
-   FILE * file;
-
-   double sample_rate = Frequency;
-
-   if (fopen_s (&file, "trace_wav.wav", "wb") == 0)
-   {
-      int size = 0;
-      size += fwrite ( "RIFF", 1, 4, file  );
-      size += WriteInt ( 0, file  );
-      size += fwrite ( "WAVE", 1, 4, file  );
-
-      int block_size = 0x10;
-      size += fwrite ( "fmt ", 1, 4, file  );
-      size += WriteInt ( block_size, file  );
-
-      size += WriteShort ( 1, file  ); // PCM
-      size += WriteShort ( 1, file  ); // 1 channel
-      size += WriteInt ( (int)sample_rate, file  ); // 11025 Hz
-      size += WriteInt ( (int)sample_rate, file  ); //
-      size += WriteShort ( 1, file  ); //
-      size += WriteShort ( 8, file  ); //
-
-      // Data
-      size += fwrite ( "data ", 1, 4, file  );
-      unsigned int datasizeplace = nb_samples;
-      size += WriteInt ( datasizeplace, file  ); //
-
-      unsigned char car_buf[1];
-      for (int i = 0; i < nb_samples; i++)
-      {
-         // Size of this inversion / sample rate = nb of samples
-
-         // Value
-         if ( val[i] < -1 ) val[i] = -1;
-         if ( val[i] > 1 ) val[i] = 0.99;
-
-         car_buf[0] = static_cast<unsigned char>(val[i] * 128 + 128);
-
-         // Add a sample
-         size += fwrite ( car_buf, 1, 1, file );
-      }
-
-      // Set data size
-
-      // Set file size
-      fseek ( file, 4, SEEK_SET );
-      fwrite ( &size, 1, 4, file );
-      fclose ( file );
-   }
-}
-
 int CTape::SampleToPPI ( double val )
 {
    // Gain : A affiner...
@@ -791,261 +324,163 @@ int CTape::SampleToPPI ( double val )
    }
 }
 
-bool CTape::IsArraySquareWave(unsigned char* value_tab, int nb_samples, int nb_channels, int bit_per_sample)
+///////////////////////////////////////////////////////////////////////////////
+// What a recording holds
+//
+// A WAV (or VOC) is either the line output of a tape deck (analog : the head, the amplifier and the bandwidth of
+// the deck rounded the edges) or the signal the PPI reads (a square, recorded after the comparator of the CPC).
+// Over 10 ms blocks with a signal, a square spends almost no sample between its two levels, an analog signal a
+// large part. Measured on the recordings of the test corpus : 0 to 4 % for the squares (generated or recorded
+// from the PPI through a sound card), 28 to 57 % for the deck recordings.
+
+CTape::SignalShape::SignalShape(double frequency)
+   : block_size_(frequency > 1000.0 ? static_cast<size_t>(frequency / 100.0) : 10)
 {
-   // Compute each value.
-   double min = 0;
-   int nb_min = 0;
-   double max = 0;
-   int nb_max = 0;
-
-   double truemin = 0;
-   double truemax = 0;
-
-   for (int i = 0; i < nb_samples; i++)
-   {
-      // between -1 and -0.33 ? Minus value
-      if (value_tab[i] < -0.33)
-      {
-         min += -value_tab[i];
-         nb_min++;
-      }
-      // between +1 and +0.33 ? Max value
-      else if (value_tab[i] > 0.33)
-      {
-         max += value_tab[i];
-         nb_max++;
-      }
-      // Otherwise, pause. Don't compute it.
-      if (value_tab[i] > truemax) truemax = value_tab[i];
-      if (value_tab[i] < truemin) truemin = value_tab[i];
-   }
-
-   // Min and max average. If they are above 90% of the abs max, consider wav as a square wave.
-   double min_avg = min / nb_min;
-   double max_avg = max / nb_max;
-
-   if (min_avg > 0.9 && max_avg > 0.9)
-      return true;
-
-   //
-   min = max = 0;
-   for (int i = 0; i < nb_samples; i++)
-   {
-      // between -1 and -0.33 ? Minus value
-      if (value_tab[i] < -0.33)
-      {
-         min += abs(min_avg + value_tab[i]);
-         nb_min++;
-      }
-      // between +1 and +0.33 ? Max value
-      else if (value_tab[i] > 0.33)
-      {
-         max += abs(max_avg - value_tab[i]);
-         nb_max++;
-      }
-      // Otherwise, pause. Don't compute it.
-   }
-
-   double min_avg2 = abs(min / nb_min / truemin);
-   double max_avg2 = abs(max / nb_max / truemax);
-
-   return (min_avg2 < 0.001 && max_avg2 < 0.001);
+   block_.reserve(block_size_);
 }
 
-bool CTape::IsArraySquareWave(double* value_array, int nb_samples)
+void CTape::SignalShape::Add(double value)
 {
-   // Compute each value.
-   double min = 0;
-   int nb_min = 0;
-   double max = 0;
-   int nb_max = 0;
+   block_.push_back(value);
+   if (block_.size() < block_size_) return;
 
-   double truemin = 0;
-   double truemax = 0;
-
-   for (int i = 0; i < nb_samples; i++)
-   {
-      // between -1 and -0.33 ? Minus value
-      if ( value_array[i] < -0.33)
-      {
-         min += -value_array[i];
-         nb_min++;
-      }
-      // between +1 and +0.33 ? Max value
-      else if ( value_array[i] > 0.33)
-      {
-         max += value_array[i];
-         nb_max++;
-      }
-      // Otherwise, pause. Don't compute it.
-      if ( value_array[i] > truemax ) truemax  = value_array[i];
-      if ( value_array[i] < truemin ) truemin  = value_array[i];
-   }
-
-   // Min and max average. If they are above 90% of the abs max, consider wav as a square wave.
-   double min_avg = min / nb_min;
-   double max_avg = max / nb_max;
-
-   if ( min_avg > 0.9 && max_avg > 0.9)
-      return true;
-
-   //
-   min = max = 0;
-   for (int i = 0; i < nb_samples; i++)
-   {
-      // between -1 and -0.33 ? Minus value
-      if ( value_array[i] < -0.33)
-      {
-         min += abs(min_avg+value_array[i]);
-         nb_min++;
-      }
-      // between +1 and +0.33 ? Max value
-      else if ( value_array[i] > 0.33)
-      {
-         max += abs(max_avg - value_array[i]);
-         nb_max++;
-      }
-      // Otherwise, pause. Don't compute it.
-   }
-
-   double min_avg2 = abs(min / nb_min / truemin);
-   double max_avg2 = abs(max / nb_max / truemax);
-
-   return ( min_avg2 < 0.001 && max_avg2 < 0.001);
+   double min = block_[0], max = block_[0];
+   for (double v : block_) { if (v < min) min = v; if (v > max) max = v; }
+   const double span = max - min;
+   const double mid = (max + min) / 2.0;
+   unsigned int transition = 0;
+   for (double v : block_)
+      if (fabs(v - mid) < 0.25 * span) ++transition;
+   blocks_.push_back({ span, transition });
+   block_.clear();
 }
 
-void TriggerSchmitt ( double* value_tab, int nb_samples, double vtp, double vtm, double vsat )
+double CTape::SignalShape::LoudSpan() const
 {
-   bool state_high = false;
+   if (blocks_.empty()) return 0.0;
+   std::vector<double> spans;
+   spans.reserve(blocks_.size());
+   for (const Block& b : blocks_) spans.push_back(b.span);
+   const size_t rank = (spans.size() * 95) / 100;
+   std::nth_element(spans.begin(), spans.begin() + rank, spans.end());
+   return spans[rank < spans.size() ? rank : spans.size() - 1];
+}
 
-   // Comparateur � deux seuils inverseur (de schmitt)
-   for (int i = 0; i < nb_samples; i++)
+double CTape::SignalShape::Level() const
+{
+   const double level = LoudSpan() / 2.0;
+   return level > 0.0 ? level : 1.0;
+}
+
+double CTape::SignalShape::TransitionRatio() const
+{
+   if (blocks_.empty()) return 0.0;
+   // The blocks with a signal : a span above 20 % of the loud ones (95th percentile), not the silences
+   const double loud = LoudSpan();
+   unsigned long long samples = 0, transition = 0;
+   for (const Block& b : blocks_)
    {
-      // Depending on state
-      if (state_high && value_tab [i] < vtm)
-      {
-         state_high = false;
-      }
-      else if ( (!state_high) && value_tab [i] > vtp)
-      {
-         state_high = true;
-      }
+      if (b.span <= 0.2 * loud || b.span <= 0.0) continue;
+      samples += block_size_;
+      transition += b.transition;
+   }
+   return samples == 0 ? 0.0 : static_cast<double>(transition) / static_cast<double>(samples);
+}
 
-      value_tab [i] = state_high?vsat:(-vsat);
+bool CTape::SignalShape::IsSquare() const
+{
+   return TransitionRatio() < kSquareThreshold;
+}
+
+bool CTape::UsePpiConversion(const SignalShape& shape)
+{
+   switch (wav_input_)
+   {
+   case WavInput::Ppi:  return true;
+   case WavInput::Deck: return false;
+   default:             return shape.IsSquare();
    }
 }
 
+CTape::WavInput CTape::wav_input_ = CTape::WavInput::Auto;
+
+///////////////////////////////////////////////////////////////////////////////
+// EAR input of the CPC 6128 (see Tape.h for the components)
+//
+// Between two samples, EAR is taken as linear, over kSteps steps of h. Over a step, each node is a first order
+// system with a constant target : its exact solution is v(h) = target + (v(0) - target).e^(-h/tau).
+//  - C314 charges towards (EAR - X) through R312 + R310 // R313 ; X = bias + R310//R313 / (R312 + R310//R313)
+//    x (EAR - Vc314 - bias). A diode conducting holds X at its clamp : C314 then charges through R312 alone.
+//  - Pin 8 moves by 2.pi.GBW.(X - Y).h, within the slew rate, between 0 and its high level.
+//  - Y charges, through R311 // R314 // R307, towards the divider of VCC' and of pin 8.
+// The PPI reads pin 8 against its input threshold.
+
+void EarInputStage::Prepare(double frequency, double volts_per_unit)
+{
+   const double h = 1.0 / frequency / kSteps;
+   volts_per_unit_ = volts_per_unit;
+   decay_x_ = exp(-h / ((kR312 + kRx) * kC314));
+   decay_clamped_ = exp(-h / (kR312 * kC314));
+   decay_y_ = exp(-h / (kRy * kC315));
+   gain_step_ = 2.0 * M_PI * kGbw * h;
+   slew_step_ = kSlewRate * h;
+   if (!started_)
+   {
+      // Powered for long without a signal : C314 holds the bias, pin 8 is low, Y is the divider
+      c314_ = -kBias;
+      output_ = 0.0;
+      y_ = kVcc / 18e3 * kRy;
+      previous_ = 0.0;
+      started_ = true;
+   }
+}
+
+void EarInputStage::Filtrer(double* array, unsigned int nb_samples)
+{
+   const double x_low = -kDiode, x_high = kVcc + kDiode;
+   for (unsigned int i = 0; i < nb_samples; i++)
+   {
+      const double ear = array[i] * volts_per_unit_;
+      for (unsigned int step = 1; step <= kSteps; step++)
+      {
+         const double e = previous_ + (ear - previous_) * step / kSteps;
+
+         double x = kBias + kRx / (kR312 + kRx) * (e - c314_ - kBias);
+         if (x < x_low || x > x_high)
+         {
+            x = (x < x_low) ? x_low : x_high;
+            const double target = e - x;
+            c314_ = target + (c314_ - target) * decay_clamped_;
+         }
+         else
+         {
+            const double target = e - kBias;
+            c314_ = target + (c314_ - target) * decay_x_;
+         }
+
+         double move = gain_step_ * (x - y_);
+         if (move > slew_step_) move = slew_step_;
+         if (move < -slew_step_) move = -slew_step_;
+         output_ += move;
+         if (output_ < 0.0) output_ = 0.0;
+         if (output_ > kOutHigh) output_ = kOutHigh;
+
+         const double y_target = (kVcc / 18e3 + output_ / 47e3) * kRy;
+         y_ = y_target + (y_ - y_target) * decay_y_;
+      }
+      previous_ = ear;
+      array[i] = (output_ > kPpiThreshold) ? 1.0 : -1.0;
+   }
+}
 
 // Convert sample array : From an array with sample in double, between -1 an 1, convert it to a tFluxInversion array.
-int CTape::ConvertSampleArray (bool first_call, double* value_tab, int nb_samples, double frequency
-#ifndef NOFILTER
-   , IGenericFunction* filter
-#endif
-) //Filter& hp_filter, Filter& lp_filter)
+int CTape::ConvertSampleArray (bool first_call, double* value_tab, int nb_samples, double frequency, EarInputStage* input_stage)
 {
-   // Step 1 : Compute average max and min, to determine if it's a quare signal (from PPI sampling / WAV generation)
-
-      // HISTORY :
-      // Stable version :
-
-      // MOST Stable version !
-      // Runs Gauntlet, Kikekankoi, Skate crazy, Basil, FOTY2
-      // *****  2 =>
-      /*
-      Gain (value_array, nb_samples, 0.025);
-      Filtrer ( value_array, nb_samples, 02, false, frequency, 600, 3);
-      Gain (value_array, nb_samples, 37*70*7);
-      Filtrer ( value_array, nb_samples, 02, true, frequency, 4100, 3);
-      Shift (value_array, nb_samples, -0.5 );
-      */
-
-
-      // Ok pour Werewolves & Ultima ratio. ko pour Gauntlet et AtW
-      /*
-      Gain (value_array, nb_samples, 0.025);
-      Filtrer ( value_array, nb_samples, 01, false, frequency, 600, 2);
-      Gain (value_array, nb_samples, 37*70*7);
-      Filtrer ( value_array, nb_samples, 01, true, frequency, 4100, 2);
-      Shift (value_array, nb_samples, -0.5 );
-      */
-
-      /*
-      // Rationalisation
-      double max = 0;
-      double min = 0;
-      for (int i = 0; i < nb_samples; i++)
-      {
-         if ( value_array[i] < min) min = value_array[i];
-         if ( value_array[i] > max) max = value_array[i];
-      }
-      // Ratio
-      max = (max > (abs(min)))?max:(-min);
-      double rat = 1 / max;
-      for (int i = 0; i < nb_samples; i++)
-      {
-         value_array[i] *= rat;
-      }
-
-      */
-      // Ok pour Ultima ratio.& gauntlet  ko pour AtW et skate crazy
-      /*
-      Filtrer ( value_array, nb_samples, 02, false, frequency, 700, 3);
-      Filtrer ( value_array, nb_samples, 02, true, frequency, 4100, 3);
-      Gain (value_array, nb_samples, 37*70*7*0.025);
-      */
-      // 700 : ok UR, gauntlet, ko : AtW, skate
-      // 650 : ok : skate, gauntlet, ko : UR
-      // 660 : ok : gauntlet,    ko : skate, UR
-      // 670 : ko : skate, UR
-
-      //  UR : 690 +
-      // skate ! 600 -> 650
-      //
-      /*
-      m_FilterGain = 37*70*7*0.025;
-      m_FcHP = 600;
-      m_FcLP = 4100;
-      */
-      // UR : m_FilterGain = 37*70*7*0.025;
-      /*
-      m_FilterGain = 0.005;
-      m_FcHP = 580;
-      m_FcLP = 5500;
-      m_TypeOfFilter = 2;
-      m_FilterOrder = 3;
-      */
-      /*
-      Filtrer ( value_array, nb_samples, 02, false, frequency, m_FcHP, 3);
-      Filtrer ( value_array, nb_samples, 02, true, frequency, m_FcLP, 3);
-      Gain (value_array, nb_samples, m_FilterGain*18130);
-      Shift (value_array, nb_samples, -0.5 );
-      */
-//      FiltrerPB ( value_array, nb_samples, m_TypeOfFilter, frequency, m_FcLP, m_FcHP, m_FilterOrder);
-      //Gain (value_array, nb_samples, m_FilterGain*18130);
-
-   /*m_FcHP = 700;
-   m_FcLP = 6200;
-   m_FilterGain = 0.015;
-   m_TypeOfFilterHP = 1;
-   m_TypeOfFilterLP = 1;
-   m_FilterOrderLP = 3;
-   m_FilterOrderHP = 3;*/
-
-#ifndef NOFILTER
-   if (filter != nullptr)
+   // Step 1 : a deck recording goes through the EAR input ; a square of the PPI is read as it is
+   if (input_stage != nullptr)
    {
-      filter->Filtrer(value_tab, nb_samples);
-
-      //TriggerSchmitt ( value_array, nb_samples, 0.5, -0.5, 4.9 );
-      // Ici, on est en sortie pin 7 du la6324. Donc, valeur max entre 350 et 500 mv.... (??)
-      // Vt+ = Vcc/2 * (R1+R2) / R2
-      // Vt- = Vcc - Vcc/2 * (R1+R2) / R2
-      // TODO  : Ajouter le trigger de schmitt inverseur (Vt+ = 4.9 / 2 * (10+47)k/(47k))
-      double vtp = 5 * (10.0/57.0);
-      double vtm = -5 * (10.0/57.0);
+      input_stage->Filtrer(value_tab, nb_samples);
    }
-#endif
    // Step 2 : Convert values to this format
    int offset = 0;
    int value = 0;
@@ -1059,7 +494,6 @@ int CTape::ConvertSampleArray (bool first_call, double* value_tab, int nb_sample
       nb_sample_to_read_ = 1;
       carry_ = 0;
       oldcarry_ = 0;
-      nb_samples = 1;
       last_time_ = 0;
    } 
    int length = 1;
@@ -1097,8 +531,8 @@ int CTape::InsertTape(unsigned char * buffer, unsigned int size)
    int ret = -2;
    Eject();
    unsigned char header[23] = { 0 };
-   // check the 12 first char
-   memcpy(header, buffer, 23);
+   // check the 12 first char ; a shorter buffer leaves the end of the header at 0
+   if (buffer != nullptr) memcpy(header, buffer, (size < sizeof(header)) ? size : sizeof(header));
 
    if ((memcmp(header, "ZXTape!", 7) == 0)
       && (header[7] == 0x1A)
@@ -1167,7 +601,8 @@ int CTape::InsertTapeDelayed()
    {
       unsigned char header [23] = {0};
       // check the 12 first char
-      fread ( header , 1, 23, file );
+      // A shorter file leaves the end of the header at 0
+      [[maybe_unused]] const size_t header_size = fread ( header , 1, 23, file );
       fclose (file);
 
       if (  ( memcmp ( header, "ZXTape!", 7) == 0)
@@ -1191,7 +626,6 @@ int CTape::InsertTapeDelayed()
       {
          ret = LoadVOC (current_tape_.c_str());
       }
-      //else if (IsExtensionMatch(current_tape_.c_str(), "tap"))
 
 
       else
@@ -1363,10 +797,6 @@ void CTape::PushPause (int length )
       current_level_ = true;
 
    }
-   else
-   {
-      int dbg = 1;
-   }
 
 }
 
@@ -1423,6 +853,9 @@ unsigned int CTape::DecodeTapBlock (unsigned char* tap_buffer, unsigned int offs
 
 int CTape::LoadTap(unsigned char* buffer, size_t size)
 {
+   // A .tap file holds at least one block
+   if (buffer == nullptr || size == 0) return -1;
+
    // Init internal structure
    array_size_ = 1024;
    nb_inversions_ = 0;
@@ -1440,26 +873,27 @@ int CTape::LoadTap(unsigned char* buffer, size_t size)
 
 int CTape::LoadTap (const char* file_path)
 {
-   FILE * file;
    int ret = -1;
+   FILE * file;
    if (fopen_s (&file, file_path, "rb") == 0)
    {
       // Length ?
       fseek (file, 0, SEEK_END);   // non-portable
-      int nLength=ftell (file);
+      const long length = ftell (file);
       rewind (file);   // non-portable
 
-      // Read datas
-      unsigned char* tap_buffer = new unsigned char[nLength];
-      fread ( tap_buffer, 1, nLength,  file );
+      if (length > 0)
+      {
+         // Read datas
+         unsigned char* tap_buffer = new unsigned char[length];
+         const bool read_ok = (fread ( tap_buffer, 1, length,  file ) == static_cast<size_t>(length));
+         if (read_ok) ret = LoadTap(tap_buffer, static_cast<size_t>(length));
+         delete []tap_buffer;
+      }
       fclose(file);
-
-      ret = LoadTap(tap_buffer, nLength);
-
-      delete []tap_buffer;
    }
 
-   return 0;
+   return ret;
 }
 
 
@@ -1529,7 +963,7 @@ int CTape::DecodeCSWBloc ( unsigned char* buffer, unsigned int length, unsigned 
 
 void CTape::AddSample ( unsigned int value,  double frequency , int& lenght)
 {
-   if ( ( value == -1)
+   if ( ( value == ~0u)
       || (tape_array_[nb_inversions_].high == ((value==1)?true:false))
       )
    {
@@ -1574,10 +1008,7 @@ void CTape::AddSample ( unsigned int value,  double frequency , int& lenght)
 
 void CTape::HandleVOCData ( bool first, unsigned char* voc_buffer, unsigned int data_length, unsigned char codec_id, 
                            double sample_rate, unsigned char nb_channels, unsigned char bit_per_sample
-#ifndef NOFILTER
-   , IGenericFunction* filter
-#endif
-)
+   , EarInputStage* input_stage)
 {
    unsigned int offset = 0;
 
@@ -1619,15 +1050,12 @@ void CTape::HandleVOCData ( bool first, unsigned char* voc_buffer, unsigned int 
          }
 
          // Handle this sample array
-         bool square_wave = CTape::IsArraySquareWave(value_array, nb_samples);
+         SignalShape shape(sample_rate);
+         for (int i = 0; i < nb_samples; i++) shape.Add(value_array[i]);
+         const bool square_wave = UsePpiConversion(shape);
 
-         //ConvertSampleArray (square_wave, bFirst, value_array, nb_samples, sampleRate, *hp_filter, *lp_filter);
-
-         ConvertSampleArray( first, value_array, nb_samples, sample_rate
-#ifndef NOFILTER
-            , (square_wave==false)? filter :nullptr
-#endif
-         );
+         if (!square_wave) input_stage->Prepare(sample_rate, EarInputStage::kPeakVolts / shape.Level());
+         ConvertSampleArray( first, value_array, nb_samples, sample_rate, square_wave ? nullptr : input_stage);
          delete[]value_array;
 
          break;
@@ -1714,21 +1142,11 @@ int CTape::LoadVOC(unsigned char* voc_buffer, size_t size)
    unsigned int data_length = 0;
    unsigned char* buffer = NULL;
    unsigned char codec_id = 0;
-   unsigned char channel_number = 0;
    unsigned char nb_channels = 1;
    unsigned char bit_per_sample = 8;
 
    // todo : Frequency 
-   //Filter = 
-#ifndef NOFILTER
-   std::unique_ptr<IGenericFunction> filter;
-   if (use_tcn_filter_)
-      filter = std::make_unique<TcnFilter>();
-   else
-      filter = std::make_unique<StandardFilter>(frequency_, filter_type_hp_, fc_hp_, filter_order_hp_, filter_type_lp_, fc_lp_, filter_order_lp_, filter_gain_);
-#endif
-   //Filter hp_filter(m_TypeOfFilterHP, false, m_Frequency, m_FcHP, m_FilterOrderHP);
-   //Filter lp_filter(m_TypeOfFilterLP, false, m_Frequency, m_FcLP, m_FilterOrderLP);
+   EarInputStage input_stage;
 
    bool first = true;
    while (!finished)
@@ -1768,25 +1186,18 @@ int CTape::LoadVOC(unsigned char* voc_buffer, size_t size)
          }
          // Data
          HandleVOCData(first, (&buffer[2]), data_length - 2, codec_id, sample_rate_, nb_channels, bit_per_sample
-#ifndef NOFILTER            
-            , filter.get()
-#endif
-         );
+            , &input_stage);
          first = false;
          break;
       }
       case 0x02:  // Sound data continuation
          HandleVOCData(first, (&buffer[2]), data_length - 2, codec_id, sample_rate_, nb_channels, bit_per_sample
-#ifndef NOFILTER            
-            , filter.get()
-#endif
-         );
+            , &input_stage);
          first = false;
          break;
       case 0x03:  // Silence
       {
          //
-         unsigned short length_silence = GET_WORD((&buffer[0]));
          unsigned char freq_divisor = buffer[2];
          sample_rate_ = 1000000 / (256 - freq_divisor);
          break;
@@ -1808,7 +1219,6 @@ int CTape::LoadVOC(unsigned char* voc_buffer, size_t size)
          unsigned short freq_divisor = GET_WORD((&buffer[0]));
          codec_id = buffer[1];
          sample_rate_ = 256000000 / (nb_channels * (65536 - freq_divisor));
-         channel_number = buffer[3];
          extra_info = true;
          break;
       }
@@ -1820,10 +1230,7 @@ int CTape::LoadVOC(unsigned char* voc_buffer, size_t size)
          codec_id = GET_WORD((&buffer[6]));
 
          HandleVOCData(first, (&buffer[12]), data_length - 2, codec_id, sample_rate_, nb_channels, bit_per_sample
-#ifndef NOFILTER            
-            , filter.get()
-#endif
-         );
+            , &input_stage);
          first = false;
          break;
       }
@@ -1860,9 +1267,9 @@ int CTape::LoadVOC (const char* file)
       rewind(f);
       unsigned char* buffer = new unsigned char[buffer_size];
 
-      fread(buffer, buffer_size, 1, f);
+      const bool read_ok = (fread(buffer, buffer_size, 1, f) == 1);
       fclose(f);
-      ret = LoadVOC(buffer, buffer_size);
+      if (read_ok) ret = LoadVOC(buffer, buffer_size);
 
       delete[]buffer;
 
@@ -1889,7 +1296,6 @@ int CTape::LoadCSW(unsigned char* buffer, size_t size)
    // Major revision
    unsigned char maj_rev = header[0x17];
    // Minor revision
-   unsigned char min_rev = header[0x18];
 
    // CSW 2
    if (maj_rev == 2)
@@ -1969,9 +1375,9 @@ int CTape::LoadCSW (const char* file)
       rewind(f);
       unsigned char* buffer = new unsigned char[buffer_size];
 
-      fread(buffer, buffer_size, 1, f);
+      const bool read_ok = (fread(buffer, buffer_size, 1, f) == 1);
       fclose(f);
-      ret = LoadCSW(buffer, buffer_size);
+      if (read_ok) ret = LoadCSW(buffer, buffer_size);
 
       delete[]buffer;
    }
@@ -1995,7 +1401,6 @@ int CTape::LoadTZX(unsigned char* buffer, size_t size)
 
    // TZX Format : Check version
    int maj_rev = header[8];
-   int min_rev = header[9];
 
    // Check revision
    if (maj_rev > 1)
@@ -2237,10 +1642,6 @@ int CTape::LoadTZX(unsigned char* buffer, size_t size)
          case 0x14:
          {
 
-            if (current_block_ >= 6915)
-            {
-               int dbg = 1;
-            }
             unsigned char buffer14[0xA];
             if (place_in_file + 10 > size)
             {
@@ -2291,7 +1692,6 @@ int CTape::LoadTZX(unsigned char* buffer, size_t size)
             }
             else
             {
-               int dbg = 1;
                /*if (m_bCurrentLevel)
                PushPulse ( m_pTapeArray[m_NbInversions].Length );*/
             }
@@ -2328,7 +1728,6 @@ int CTape::LoadTZX(unsigned char* buffer, size_t size)
             // Compute each samples
             // First one . ?
             //
-            int last_index = 0;
             for (unsigned int i = 0; i < ((data_length - 1) * 8 + UsedBitsLastByte); i++)
             {
                // Inversion ?
@@ -2338,7 +1737,6 @@ int CTape::LoadTZX(unsigned char* buffer, size_t size)
                   IncInversions();
                   tape_array_[nb_inversions_].length = 0;
                   tape_array_[nb_inversions_].place = tape_array_[nb_inversions_ - 1].place;
-                  last_index = i;
                }
                tape_array_[nb_inversions_].high = bLevel;
 
@@ -2579,7 +1977,6 @@ int CTape::LoadTZX(unsigned char* buffer, size_t size)
             memcpy(data_buffer, &buffer[place_in_file], l);
             place_in_file += l;
             block_list_[nb_blocks_-1].description = new char[l + 1];
-            size_t converted_chars = 0;
             strcpy(block_list_[nb_blocks_ - 1].description, (const char*)data_buffer);
             // Save this for display purpose
             break;
@@ -2634,7 +2031,7 @@ int CTape::LoadTZX(unsigned char* buffer, size_t size)
                if (buffer_index + 2 > data_length) return -2;
 
                // ID
-               unsigned char id = buffer_32[buffer_index++];
+                ++buffer_index; // id
 
                // Size
                unsigned char str_size = buffer_32[buffer_index++];
@@ -2768,9 +2165,9 @@ int CTape::LoadTZX (const char* file)
       rewind(f);
       unsigned char* buffer = new unsigned char[buffer_size];
 
-      fread(buffer, buffer_size, 1, f);
+      const bool read_ok = (fread(buffer, buffer_size, 1, f) == 1);
       fclose(f);
-      ret = LoadTZX(buffer, buffer_size);
+      if (read_ok) ret = LoadTZX(buffer, buffer_size);
 
       delete[]buffer;
    }
@@ -2809,12 +2206,6 @@ int CTape::LoadWav(unsigned char* buffer, size_t size)
    memcpy(header, &buffer[index_pos], 12);
    index_pos += 12;
 
-   // Keep track of file size
-   int file_size = header[4]
-      + (header[5] << 8)
-      + (header[6] << 16)
-      + (header[7] << 24);
-
    // Check file format
    if (memcmp(&header[8], "WAVE", 4) == 0)
    {
@@ -2839,7 +2230,6 @@ int CTape::LoadWav(unsigned char* buffer, size_t size)
             index_pos += format_size;
 
             // Type of format
-            int format = fmt[0] + (fmt[1] << 8);
             unsigned int nb_channels = fmt[2] + (fmt[3] << 8);
             frequency_ = fmt[4]
                + (fmt[5] << 8)
@@ -2851,13 +2241,7 @@ int CTape::LoadWav(unsigned char* buffer, size_t size)
             // One sample = freq hz
             // one sample = 4 Mhz / freq
             unsigned int bit_per_sample = fmt[14] + (fmt[15] << 8);
-#ifndef NOFILTER
-            std::unique_ptr<IGenericFunction> filter;
-            if (use_tcn_filter_)
-               filter = std::make_unique<TcnFilter>();
-            else
-               filter = std::make_unique<StandardFilter>(frequency_, filter_type_hp_, fc_hp_, filter_order_hp_, filter_type_lp_, fc_lp_, filter_order_lp_, filter_gain_);
-#endif
+            EarInputStage input_stage;
             // Other chunks :
             bool not_finished = true;
 
@@ -2907,7 +2291,19 @@ int CTape::LoadWav(unsigned char* buffer, size_t size)
                      // First record from the first sample
                      unsigned int offset = 0;
 
-                     bool square_wave = CTape::IsArraySquareWave(chunk, nb_samples, nb_channels, bit_per_sample);
+                     // Deck output or PPI signal : a first pass over the samples
+                     SignalShape shape(frequency_);
+                     for (unsigned int i = 0, shape_offset = 0; i < nb_samples && shape_offset < datasize; i++)
+                        shape.Add(GetSampleValue(chunk, &shape_offset, nb_channels, bit_per_sample));
+                     const bool square_wave = UsePpiConversion(shape);
+                     if (!square_wave) input_stage.Prepare(frequency_, EarInputStage::kPeakVolts / shape.Level());
+                     if (log_ != nullptr)
+                     {
+                        log_->WriteLog(square_wave ? "WAV : PPI signal (square), no filter ; transitions (%) : "
+                                                   : "WAV : tape deck signal, through the EAR input ; transitions (%) : ");
+                        log_->WriteLog(static_cast<unsigned int>(shape.TransitionRatio() * 100.0 + 0.5));
+                        log_->EndOfLine();
+                     }
 
                      // Read evey samples and make them consistents, which is : One value, between -1 and 1, for evey sample (despite of number of encoding bits, channels, or other...)
                      unsigned int sample_count;
@@ -2933,11 +2329,7 @@ int CTape::LoadWav(unsigned char* buffer, size_t size)
                         }
 
                         // Handle this sample array                        
-                        ConvertSampleArray(first, value_array, sample_count, frequency_
-#ifndef NOFILTER
-                           , square_wave?nullptr:filter.get()
-#endif
-                        );
+                        ConvertSampleArray(first, value_array, sample_count, frequency_, square_wave ? nullptr : &input_stage);
                         first = false;
 
                         // Progress
@@ -2977,9 +2369,9 @@ int CTape::LoadWav (const char* filepath)
       rewind(f);
       unsigned char* buffer = new unsigned char[buffer_size];
 
-      fread(buffer, buffer_size, 1, f);
+      const bool read_ok = (fread(buffer, buffer_size, 1, f) == 1);
       fclose(f);
-      ret = LoadWav(buffer, buffer_size);
+      if (read_ok) ret = LoadWav(buffer, buffer_size);
 
       delete[]buffer;
 
@@ -3000,7 +2392,7 @@ void CTape::SetTapePosition ( unsigned int nb_sec_from_begining)
       unsigned long long nbu_sec = 0;
       int nb_sec = 0;
       unsigned int i;
-      for (i = 0; i < nb_inversions_ && (nb_sec < nb_sec_from_begining); i++)
+      for (i = 0; i < nb_inversions_ && (static_cast<unsigned int>(nb_sec) < nb_sec_from_begining); i++)
       {
          // Size of this inversion / sample rate = nb of samples
          nbu_sec += tape_array_[i].length;
@@ -3283,7 +2675,6 @@ unsigned int CTape::Tick (/*unsigned int nbTicks*/)
                else
                {
                   remaining_reversal_flux_ = 1;
-                  int dbg = 1;
                }
 
             }
@@ -3498,7 +2889,6 @@ void CTape::SaveAsWav (const char* filepath)
       unsigned _int64 total = 0;
       unsigned _int64 current_length = 0;
 #endif
-      unsigned short block_number = 0;
       current_length = tape_array_[current_inversion].length;
       current_length = static_cast<unsigned long long > (current_length * sample_rate);
 
@@ -3616,11 +3006,7 @@ void CTape::SaveAsCdtDrb (const char* filepath)
          remaining = static_cast<unsigned long long>((( l + remaining)* ( mul) - nb_samples) / ( mul));
 
          unsigned char bitBuf = (tape_array_[i].high?1:0);
-         if ( i > nb_inversions_-4)
-         {
-            int dbg = 1;
-         }
-         for (int j = 0; j < nb_samples; j++)
+         for (unsigned long long j = 0; j < nb_samples; j++)
          {
 
             // Size of this inversion / sample rate = nb of samples
@@ -3713,7 +3099,6 @@ void CTape::SaveAsCdtCSW (const char* filepath)
       size += fwrite ( type==1?"\1":"\2", 1, 1, file  );
 
       // Data size
-      int pos_of_size = size;
       buffer[0] = buffer[1] = buffer[2] = buffer[3] = 0;
       size += fwrite ( buffer, 1, 4, file  );
 
@@ -3724,9 +3109,6 @@ void CTape::SaveAsCdtCSW (const char* filepath)
       //size += WriteInt ( 0, file  ); //
       //size = 0;
 
-      unsigned char used_bit_in_lastbye = 8;
-      unsigned char car_buf = 0;
-      int bit_counter = 0;
       unsigned int nb_sample_to_record = 0;
       double ratio = sample_rate / 4000000.0;
 
@@ -3761,10 +3143,6 @@ void CTape::SaveAsCdtCSW (const char* filepath)
                      if  (type == 1)
                         size += fwrite ( buffer, 1, 1, file  );
                   }
-               }
-               else
-               {
-                  int dbg = 1;
                }
             }
       // Last byte
@@ -3862,7 +3240,6 @@ void CTape::SaveAsCSW (const char* filepath, unsigned char type, unsigned char v
 
       // Simple RLE
       // Data
-      double ratio = sample_rate / 4000000.0;
       unsigned int nb_sample_to_record = 0;
 
       unsigned char* data_buffer = NULL;
@@ -3921,10 +3298,6 @@ void CTape::SaveAsCSW (const char* filepath, unsigned char type, unsigned char v
                         data_buffer[index++] = nb_samples&0xFF;
                   }
                }
-               else
-               {
-                  int dbg = 1;
-               }
             }
             //break;
          }
@@ -3959,26 +3332,3 @@ void CTape::SaveAsCSW (const char* filepath, unsigned char type, unsigned char v
 }
 #endif
 
-#ifndef NOFILTER
-StandardFilter::StandardFilter(int frequency, int type_of_hp_filter, float fc_hp, int order_hp, int type_of_lp_filter, float fc_lp, int order_lp, float gain)
-   : hp_filter_ (type_of_hp_filter, false, frequency, fc_hp, order_hp), 
-     lp_filter_ (type_of_lp_filter, true, frequency, fc_lp, order_lp), gain_(gain)
-{
-   hp_filter_.Init();
-   lp_filter_.Init();
-}
-
-StandardFilter::~StandardFilter()
-{
-
-}
-
-void StandardFilter::Filtrer(double* array, unsigned int nb_samples)
-{
-   hp_filter_.Filtrer(array, nb_samples);
-   lp_filter_.Filtrer(array, nb_samples);
-   CTape::Gain (array, nb_samples, gain_ *18130);
-   CTape::Shift (array, nb_samples, -0.5 );
-
-}
-#endif

@@ -3,6 +3,7 @@
 // C RunTime Header Files
 #include <stdlib.h>
 #include <string>
+#include <vector>
 #include <stdlib.h>
 #include <memory.h>
 #include "Screen.h"
@@ -41,7 +42,10 @@ public :
    virtual void VSync (bool bDbg) ;
    virtual void StartSync();
    virtual void WaitVbl () ;
+   // Write pointer of the beam : only the monitor asks for it (it keeps writing the row it got)
    virtual int* GetVideoBuffer (int y) ;
+   // Read only view of the same rows, for the tests (does not count as a row given to the beam)
+   const int* VideoRows(int y) const { return &framebufferArray_[1024 * y * 2]; }
    virtual void Reset () ;
    virtual void Screenshot (const char* scr_path){};
    virtual void ScreenshotEveryFrame(int bSetOn) {};
@@ -88,7 +92,23 @@ protected:
    int m_Height;
 
    // Last finished frame, in memory : without a window, no OpenGL context nor X11 connection is opened.
-   sf::Image frame_;
+   // Only the part that is ever read (the window and the screenshots) is kept.
+   // A VSync keeps the frame ; in a debug run, every break does too (a tape test breaks on each byte). The
+   // copy is lazy, row by row : a row of the frame buffer is copied into frame_ just before the beam gets it
+   // again (GetVideoBuffer), or at the VSync for the rows the beam may still write (the last two it got).
+   // Until then, the kept row is the row of the frame buffer. Same pixels as a full copy at each VSync.
+   static const int kFrameX = 143, kFrameY = 47, kFrameWidth = 680, kFrameHeight = 510;
+   std::vector<int> frame_;
+   // Generation of the kept frame for which each row of frame_ holds the kept pixels
+   std::vector<unsigned int> row_kept_;
+   unsigned int generation_ = 1;
+   int beam_rows_[2] = { -1, -1 };
+   void SaveRow(int row);
+   void MaterializeFrame();
+   // The 680 x 500 picture of the screenshots, taken from frame_ (same pixels as before : copied with its
+   // alpha onto an opaque black picture)
+   void FrameShot(sf::Image& shot);
+   void KeepFrame();
    // Only with a window
    sf::Texture* framebuffer_;
    sf::RenderWindow *window_;

@@ -13,8 +13,8 @@
 //
 // What this proves, and what it does not: the other MachineState tests run a
 // whole machine and compare two runs, which is the strong form. Neither of
-// these components can be driven that way here -- the unit tests never plug
-// PlayCity in (the libretro wrapper does that, through sig->exp_list_), and
+// these components can be driven that way here -- no test program drives
+// PlayCity (it is plugged here through the expansion connector), and
 // reaching the DMA channels from emulated code needs a Plus program doing sound
 // DMA. So these tests set the state directly, round trip it, and check it comes
 // back. That catches a field left out of a chunk, which is the mistake actually
@@ -125,20 +125,18 @@ TEST(MachineStateExpansions, CarriesPlayCity)
    Motherboard* board = machine->GetMotherboard();
    PlayCity* pc = board->GetPlayCity();
 
-   // Plug it in the way the libretro wrapper does, so the CTC and the two sound
+   // Plug it into the expansion connector, so the CTC and the two sound
    // chips are actually clocked while the machine runs.
-   CSig* sig = machine->GetSig();
-   sig->nb_expansion_ = 0;
-   sig->exp_list_[sig->nb_expansion_++] = pc;
+   ASSERT_TRUE(board->GetExpansionPort()->Plug(pc));
 
    // Drive it: select a channel on each chip and give the CTC a time constant.
    unsigned char data;
-   data = 7;    pc->Out(0xF884, data);   // register select, right chip
-   data = 0x3E; pc->Out(0xF984, data);   // mixer: tone A only
-   data = 0;    pc->Out(0xF888, data);   // register select, left chip
-   data = 0x80; pc->Out(0xF988, data);
-   data = 0xA5; pc->Out(0xF880, data);   // CTC channel 0 control
-   data = 0x40; pc->Out(0xF880, data);   // ... and its time constant
+   data = 7;    pc->IoWrite(0xF884, data);   // register select, right chip
+   data = 0x3E; pc->IoWrite(0xF984, data);   // mixer: tone A only
+   data = 0;    pc->IoWrite(0xF888, data);   // register select, left chip
+   data = 0x80; pc->IoWrite(0xF988, data);
+   data = 0xA5; pc->IoWrite(0xF880, data);   // CTC channel 0 control
+   data = 0x40; pc->IoWrite(0xF880, data);   // ... and its time constant
 
    for (int i = 0; i < 50; ++i)
       machine->RunTimeSlice();

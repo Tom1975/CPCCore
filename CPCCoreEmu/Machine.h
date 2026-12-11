@@ -2,6 +2,7 @@
 #include "EmuRandom.h"
 
 #include <list>
+#include <mutex>
 #include <thread>
 
 #include "SugarboxInitialisation.h"
@@ -28,7 +29,7 @@
 #include "Tape.h"
 #include "IComponent.h"
 #include "ISound.h"
-#include "PrinterDefault.h"
+#include "PrinterPort.h"
 #include "IPlayback.h"
 #include "Snapshot.h"
 #include "DiskContainer.h"
@@ -100,7 +101,6 @@ public:
    bool IsQuickSnapAvailable ();
    bool QuickLoadsnapshot ();
    bool QuickSavesnapshot ();
-   virtual void Accelerate ( bool speed_on);
 
    virtual int GetCurrentProgress();
 
@@ -113,7 +113,26 @@ public:
    {
       current_settings_ = new_settings;
       UpdateComputer();
+      ApplyPeripherals();
    }
+   // Plug the devices the machine settings name (section [Peripherals]), and give every device the settings it
+   // declares (section [<device id>])
+   void ApplyPeripherals();
+   // A setting a device declares (IDevice::Setting), to every device with this identifier. A File setting : the path
+   // is relative to the ROM directory (as the upper ROMs) or absolute, "" removes the file ; the engine reads the file
+   // and hands its content to the device. False for an unknown device or key, a value refused, a file not read.
+   bool SetDeviceSetting(const std::string& id, const std::string& key, const std::string& value);
+   // The settings of every device now, written into the machine settings (kept as the default of the machine once
+   // they are saved)
+   void StoreDeviceSettings();
+   // Device definition files (DeviceDefinition.h) : every *.json of the folder, in name order, added to the expansion
+   // catalogue. Init reads the folder DEVICES of the base directory. Returns one message per file not taken.
+   std::vector<std::string> LoadDeviceDefinitions(const std::string& folder);
+   // A button a device declares (IDevice::Button) : pressed on every device with this identifier, by the emulation
+   // thread before its next instructions (HandleActions). False for an unknown device or button.
+   bool PressDeviceButton(const std::string& id, const std::string& key);
+   // A ROM file in a socket of the ROM board : SetDeviceSetting("rom_board", "Socket_<n>", path)
+   bool LoadRomBoardSocket(int socket, const std::string& path);
 
 
    KeyboardHandler* GetKeyboardHandler () { return &keyboardhandler_;}
@@ -125,7 +144,6 @@ public:
    }
 
    void UpdateComputer(bool no_cart_reload = false);
-   void UpdateEmulator();
 
    virtual bool Init (IDisplay* display, ISoundFactory* sound);
    virtual bool InitSound ( ISound* sound);
@@ -164,8 +182,6 @@ public:
    void RunUntilBReakpoint(int nb_opcode_to_run);
 
    void Resync ();
-   void StartPrecise(unsigned int nb_cycles);
-   void UpdateExternalDevices();
    // The GX4000 has no keyboard, only a Pause button and two joystick ports, so
    // the matrix wiring follows the machine type (see KeyboardHandler).
    void SetMachineType(int type) {
@@ -213,7 +229,6 @@ public:
    void OnOff ();
 
 
-   void GunSet(int x, int y, int button) { GetCRTC()->GunSet ( x, y, button); };
 
    // Disk and tape
    void InsertBlankDisk ( unsigned int drive_number, IDisk::DiskType );
@@ -221,7 +236,6 @@ public:
 
 #ifndef MINIMUM_DEPENDENCIES
    DataContainer* CanLoad(const char* file, std::vector<MediaManager::MediaType>list_of_types = { MediaManager::MEDIA_DISK, MediaManager::MEDIA_SNA, MediaManager::MEDIA_SNR, MediaManager::MEDIA_TAPE, MediaManager::MEDIA_BIN,MediaManager::MEDIA_CPR,MediaManager::MEDIA_XPR });
-   void ReleaseContainer(DataContainer* container);
 
    int LoadMedia(DataContainer* container);
    int LoadDisk ( DataContainer* container, unsigned int drive_number = 0, bool differential_load = true);
@@ -258,11 +272,9 @@ public:
    
 
    // Multiface II
-   void MultifaceStop (){multiface_stop_ = true;}
-   void MultifaceToggleVisible (){multiface2_.Visible(multiface2_.IsVisible()?false:true);};
-   bool IsMultifaceIIVisible () { return multiface2_.IsVisible();};
+   // STOP button of the card (taken between two instructions, by HandleActions)
    // Data
-   IPrinterPort* GetPrinter () { return motherboard_.GetPrinter();};
+   PrinterPort* GetPrinterPort () { return motherboard_.GetPrinterPort();};
    Memory* GetMem () { return motherboard_.GetMem();};
    Asic* GetAsic() { return motherboard_.GetAsic(); }
 
@@ -299,10 +311,11 @@ public:
    unsigned int counter_ ;
 
    // Expansion available
-   MultifaceII multiface2_;
    KeyboardHandler keyboardhandler_;
 
-   bool multiface_stop_;
+   // Device buttons pressed, not yet handled (identifier, key) : written by the frontends, read by HandleActions
+   std::mutex device_buttons_lock_;
+   std::vector<std::pair<std::string, std::string>> device_buttons_;
 
    bool LoadBinInt(unsigned char* buffer, unsigned int size);
    bool LoadBinInt(const char* path_file);

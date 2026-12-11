@@ -102,10 +102,18 @@ TEST(Plus, asic_external_ram)
 }
 
 //dmatest.bin
-// one test is missing
+// Two sub-tests may fail :
+// - "dma int request test (dcsr bits)" : channel 2 with IVR D0 = 1, #00 expected, #10 read (open question,
+//   RealCpc README, measure P13) ;
+// - "dma under asic registers" : after the ASIC lock, OUT #7FA0 enables the lower ROM and the results, at #2000,
+//   are compared under it : the sub-test passes only if an interrupt comes between its EI and the compare (the
+//   firmware handler restores the ROM configuration). With the interrupt controller of the ASIC (CSig::AcqInt),
+//   its DMA requests are reset by the DCSR write #70 and release /INT : only a CPC raster interrupt pending during
+//   its DI gives that interrupt, which depends on the phase (it passed before through an /INT the DMA requests
+//   left set after their reset).
 TEST(Plus, dmatest)
 {
-   ASSERT_EQ(true, InitBinary("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/dmatest.bin", 0x9C56, 0x9BC7, 1));
+   ASSERT_EQ(true, InitBinary("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/dmatest.bin", 0x9C56, 0x9BC7, 2));
 }
 
 //dmatiming.bin

@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "MachineSettings.h"
 
-MachineSettings::MachineSettings() :configuration_manager_(nullptr), loaded_(false)
+MachineSettings::MachineSettings() :loaded_(false), configuration_manager_(nullptr)
 {
    // Default configuration:
    // The default conf is "6128 PLUS FR"
@@ -16,6 +16,15 @@ MachineSettings::MachineSettings() :configuration_manager_(nullptr), loaded_(fal
    tape_present_ = true;
    pal_present_ = true;
    type_crtc_ = CRTC::AMS40226;
+   printer_device_ = "idle_printer";
+   joystick_device_[0] = "joystick";
+}
+
+namespace
+{
+// "none" in the file : nothing plugged (an empty value cannot be told from a missing key)
+std::string DeviceFromFile(const char* value) { return (strcmp(value, "none") == 0) ? std::string() : std::string(value); }
+const char* DeviceToFile(const std::string& id) { return id.empty() ? "none" : id.c_str(); }
 }
 
 MachineSettings::~MachineSettings()
@@ -59,7 +68,7 @@ bool MachineSettings::SetFile(const char* path)
    if (configuration_manager_ == nullptr) return false;
 
    // File is correct if a CRTC conf exist
-   if (configuration_manager_->GetConfigurationInt("Hardware", "Type_CRTC", -1, path) == -1)
+   if (configuration_manager_->GetConfigurationInt("Hardware", "Type_CRTC", -1, path) == ~0u)
       return false;
 
    // A path is set : Try to load standard elements :
@@ -120,6 +129,34 @@ bool MachineSettings::Load(bool force_reload)
    configuration_manager_->GetConfiguration("Keyboard", "Type", "", buffer, 1024, file_path_.c_str());
    keyboard_config_ = buffer;
 
+   // Peripherals
+   configuration_manager_->GetConfiguration("Peripherals", "Expansion", "none", buffer, sizeof buffer, file_path_.c_str());
+   expansion_chain_.clear();
+   {
+      std::string chain = DeviceFromFile(buffer);
+      size_t start = 0;
+      while (start < chain.size())
+      {
+         size_t end = chain.find(',', start);
+         if (end == std::string::npos) end = chain.size();
+         std::string id = chain.substr(start, end - start);
+         id.erase(0, id.find_first_not_of(' '));
+         id.erase(id.find_last_not_of(' ') + 1);
+         if (!id.empty()) expansion_chain_.push_back(id);
+         start = end + 1;
+      }
+   }
+   configuration_manager_->GetConfiguration("Peripherals", "Printer", "idle_printer", buffer, sizeof buffer, file_path_.c_str());
+   printer_device_ = DeviceFromFile(buffer);
+   configuration_manager_->GetConfiguration("Peripherals", "Joystick1", "joystick", buffer, sizeof buffer, file_path_.c_str());
+   joystick_device_[0] = DeviceFromFile(buffer);
+   configuration_manager_->GetConfiguration("Peripherals", "Joystick2", "none", buffer, sizeof buffer, file_path_.c_str());
+   joystick_device_[1] = DeviceFromFile(buffer);
+   configuration_manager_->GetConfiguration("Peripherals", "Aux", "none", buffer, sizeof buffer, file_path_.c_str());
+   aux_device_ = DeviceFromFile(buffer);
+   // Device settings : read from the file when asked (GetDeviceSetting), the ones set before are dropped
+   device_settings_.clear();
+
    return true;
 }
 
@@ -158,9 +195,37 @@ bool MachineSettings::Save(const char* new_name)
    // Keyboard
    configuration_manager_->SetConfiguration("Keyboard", "Type", keyboard_config_.c_str(), file_path_.c_str());
 
+   // Peripherals
+   std::string chain;
+   for (const std::string& id : expansion_chain_)
+      chain += (chain.empty() ? "" : ",") + id;
+   configuration_manager_->SetConfiguration("Peripherals", "Expansion", DeviceToFile(chain), file_path_.c_str());
+   configuration_manager_->SetConfiguration("Peripherals", "Printer", DeviceToFile(printer_device_), file_path_.c_str());
+   configuration_manager_->SetConfiguration("Peripherals", "Joystick1", DeviceToFile(joystick_device_[0]), file_path_.c_str());
+   configuration_manager_->SetConfiguration("Peripherals", "Joystick2", DeviceToFile(joystick_device_[1]), file_path_.c_str());
+   configuration_manager_->SetConfiguration("Peripherals", "Aux", DeviceToFile(aux_device_), file_path_.c_str());
+   for (const auto& device : device_settings_)
+      for (const auto& setting : device.second)
+         configuration_manager_->SetConfiguration(device.first.c_str(), setting.first.c_str(), setting.second.c_str(), file_path_.c_str());
+
    // The values are only in memory until the file is written
    configuration_manager_->CloseFile();
    return true;
+}
+
+std::string MachineSettings::GetDeviceSetting(const std::string& id, const std::string& key, const std::string& default_value) const
+{
+   const auto device = device_settings_.find(id);
+   if (device != device_settings_.end())
+   {
+      const auto setting = device->second.find(key);
+      if (setting != device->second.end()) return setting->second;
+   }
+   if (configuration_manager_ == nullptr || file_path_.empty())
+      return default_value;
+   char buffer[MAX_PATH] = {};
+   configuration_manager_->GetConfiguration(id.c_str(), key.c_str(), default_value.c_str(), buffer, sizeof buffer, file_path_.c_str());
+   return buffer;
 }
 
 MachineSettings::RamCfg MachineSettings::GetRamCfg() const

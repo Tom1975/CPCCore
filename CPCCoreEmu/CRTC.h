@@ -44,7 +44,6 @@ public:
    void ClockCharacter();
    void SetCursorLine(IClockable * cursor_line) {cursor_line_ = cursor_line;};
 
-   void GunSet(int x, int y, int button) { gun_x_ = x; gun_y_ = y; gun_button_ = button; };
 
    unsigned char In ( unsigned short address );
 
@@ -52,9 +51,6 @@ public:
 
    TypeCRTC type_crtc_;
 
-   int gun_x_;
-   int gun_y_;
-   int gun_button_;
 
    unsigned short ma_;
    unsigned char vlc_;          // Raster counter
@@ -199,6 +195,8 @@ public:
    void WriteBus(unsigned short address, unsigned char data, unsigned int t_state);
    bool HSyncPinFollowsComparators() const;
    unsigned int HSyncPinEdge(bool rise, unsigned int t_state) const;
+   // CRTC 3, 4 : the CRTC is a part of the chip that holds the interrupt counter (ASIC, pre-ASIC)
+   bool InTheGateArrayChip() const { return type_crtc_ == AMS40489 || type_crtc_ == AMS40226; }
    unsigned int VSyncPinEdge() const;
    unsigned int VSyncBlackEndDelay() const;
    void HSyncStartComparatorChanged(unsigned int t_state);
@@ -224,6 +222,8 @@ public:
    bool DispEn(int half = 0) const;
    bool VSyncPin() const { return ff4_ && !vsync_ghost_; }
    unsigned char ReadRegister();
+   // LPSTB (pin 3) rising edge : the refresh address in R16 / R17 (LPEN of the expansion connector, pin 47)
+   void LightPenStrobe();
    bool C9EqualsR9() const;
    bool InterlaceOn() const { return (registers_list_[8] & 0x01) != 0; }
    bool InterlaceVideo() const { return (registers_list_[8] & 0x03) == 0x03; }

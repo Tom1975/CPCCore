@@ -37,6 +37,9 @@ public:
    void SetHorizontalHold(double pixels_per_line) { horizontal_hold_ = pixels_per_line; }
    void SetVGA(GateArray * vga);
    void SetKeyboard(IKeyboardHandler* keyboard){keyboard_ = keyboard;}
+   // Light sensors in front of the screen (light pen, light guns) : told when the beam lights the point they look at
+   static constexpr int kMaxLightSensors = 8;
+   void AddLightSensor(class ILightSensor* sensor) { if (nb_light_sensors_ < kMaxLightSensors) light_sensors_[nb_light_sensors_++] = sensor; }
 
    void SetScreen ( IDisplay* screen) {screen_ = screen;video_buffer_ = screen_->GetVideoBuffer (0); };
    // Paces each frame before it is handed to the screen (nullptr : no pacing)
@@ -79,6 +82,15 @@ public:
    double flyback_phase_;
    double horizontal_hold_;
    double LinePeriod() const;
+   // Charge of the comparator for a position 'u' (AfcCharge) : a pure function of 'u', costly (tanh, exp).
+   // Once locked, the loop comes back to the same positions, to the bit, line after line : the result
+   // is kept for each exact value of 'u', and is the same as computed again. Direct mapped : the bits of
+   // 'u' are mixed by a multiplication (Fibonacci hashing).
+   double AfcChargeAt(double u);
+   static const unsigned int kAfcCacheBits = 10;
+   static const unsigned int kAfcCacheSize = 1u << kAfcCacheBits;
+   unsigned long long afc_cache_key_[kAfcCacheSize];
+   double afc_cache_value_[kAfcCacheSize];
    MonitorState horizontal_state_;
    int horizontal_position_;
    int horizontal_hold_count_;
@@ -93,6 +105,8 @@ public:
    // Screen implementation1  
    int horizontal_total_;
    int* video_buffer_;
+   class ILightSensor* light_sensors_[kMaxLightSensors] = {};
+   int nb_light_sensors_ = 0;
 
    IDisplay*   screen_;
    FramePacer* frame_pacer_;

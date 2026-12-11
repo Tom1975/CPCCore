@@ -52,6 +52,12 @@ public:
    }
    void SetPAL (bool bPAL) { pal_present_ = bPAL ; }
    void SetPlus(bool plus) { plus_ = plus; }
+   // Colour of a hardware colour (0-31) written through INKR to a pen (entry 0-15) or the border (entry 16). The
+   // ASIC of a CPC+ holds the Gate Array function : the strobe of INKR writes its palette RAM (12 bits entry, through
+   // its translation table of the 32 hardware colours) and the video DAC only ever reads this RAM, so the colour
+   // shown is the one of the palette entry. On a CPC, the resistor network of the Gate Array (table ListeColors).
+   // The ASIC palette entry is written on both machines (it is not seen on a CPC).
+   unsigned int InkColour(unsigned char entry, unsigned char hardware_colour);
    // Initialisation et branchement des pins
    void SetMonitor(Monitor* monitor);
    void SetBus (Bus* address, Bus* data);
@@ -68,7 +74,7 @@ public:
    void HandleDMA();
    unsigned short GetSSA() { return ssa_; }
 
-   const bool IsAsicLocked() { return unlocked_ == false; }
+   bool IsAsicLocked() { return unlocked_ == false; }
    void Unlock(bool unlock)
    {
       unlocked_ = unlock;
@@ -117,6 +123,8 @@ public:
    // on the 2nd one in the other modes ; a divider shifts it every 1, 2 or 4 pixels (Mode 2, 1, 0 / 3),
    // zeros come in. A new mode reaches the decoder on the pixel 5 of the block, the divider on the 6th.
    void ShiftRegisterBlock(int* buffer);
+   // The same block when nothing changes during it (GATE ARRAY, mode settled, no ink pending)
+   template<unsigned char mode> void ShiftRegisterBlockSettled(int* buffer);
    unsigned char sr_;                // shift register
    unsigned char sr_div_;            // pixels since the last shift
    unsigned char sr_mode_;           // mode of the decoder

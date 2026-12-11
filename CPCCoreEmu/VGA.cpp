@@ -14,24 +14,6 @@ extern unsigned char Mode0Lut[0x100][0x10];
 extern unsigned char Mode1Lut[0x100][0x10];
 extern unsigned char Mode2Lut[0x100][0x10];
 
-#ifdef _DEBUG
-//#define PROF
-#endif
-
-#ifdef PROF
-#define START_CHRONO  QueryPerformanceFrequency((LARGE_INTEGER*)&freq);;QueryPerformanceCounter ((LARGE_INTEGER*)&s1);
-#define STOP_CHRONO   QueryPerformanceCounter ((LARGE_INTEGER*)&s2);t=(DWORD)(((s2 - s1) * 1000000) / freq);
-#define PROF_DISPLAY _stprintf(s, _T("Duree displays Frame: %d us\n"), t);OutputDebugString (s);
-
-static __int64 s1, s2, freq;
-static DWORD t;
-static char s[1024];
-#else
-#define START_CHRONO
-#define STOP_CHRONO
-#define PROF_DISPLAY
-#endif
-
 
 unsigned int ListeColorsIndexConvert[32] =
 {
@@ -78,7 +60,7 @@ unsigned int ListeColors[] =
 };
 
 
-GateArray::GateArray(void) : unlocked_(false), plus_(false), dma_list_(nullptr), prev_col_ (0)
+GateArray::GateArray(void) : unlocked_(false), plus_(false), prev_col_ (0), dma_list_(nullptr)
 {
    dispen_buffered_ = false;
    dispen_buffered_h_ = false;
@@ -135,7 +117,6 @@ GateArray::GateArray(void) : unlocked_(false), plus_(false), dma_list_(nullptr),
    Reset();
    type_gate_array_ = GA_40010;
 
-   START_CHRONO
 }
 
 
@@ -198,25 +179,34 @@ void GateArray::Reset()
 // start of the microsecond (TickSignals).
 // - INT : the HSYNC pin clocks the ripple counter R52 (40010-simplified, sheet VSync, U801, U815 to U835) ; its clear at
 //   52 (U807, U816, U831) or the bit 5 going down clocks U836, which pulls INT_n down. No clock samples this path :
-//   INT_n falls a few gate delays after the HSYNC pin.
+//   INT_n falls after the propagation through the counter, the comparator of 52, its clear and U836 : 3 to 4 pixels
+//   (190 to 250 ns) after the HSYNC pin on the 40010, which takes the pin of a CRTC 0, 1, 2 from another package
+//   (kIntPathDelay). The black follows the pin without this path. On the ASIC and the pre-ASIC (CRTC 3, 4), the
+//   counter is in the chip of the CRTC : the 2 pixels of HSyncPinEdge are the whole delay.
 // - The pin falls on the pixel given by the CRTC (HSyncPinEdge) : in this microsecond for an end on the clock (0 to 3
 //   for the CRTC 0, 1, 2 ; ASIC : the register of 1 us, then 2 pixels), in the previous one for an end by an R3 write.
 // - The Z80A samples INT on the rising edge of its clock that starts the last T-state of an instruction (Zilog UM0080,
 //   27.7.2). The T-state t of the microsecond spans the pixels 4t-4 to 4t (an I/O on the T-state t acts on the pixel
 //   4t, see HSyncPinEdge) : it sees INT if it starts strictly after the pin edge.
-// On CRTC 0, 1, 2 (pixel 4, 5) the T-state 2 starts on the edge and misses INT, the T-state 3 sees it : the last T-state
-// of DEC DE misses it, the one of ADD HL,DE or CP (HL) sees it (27.7.2, SHAKER #02E3). On CRTC 3, 4 (pixel 2), DEC DE sees
-// it.
+// CRTC 0, 2 : INT_n on the pixel 7 (4 + 3), the T-state 3 (start 8) sees it, the T-state 2 misses it : the last T-state
+// of DEC DE misses it, the one of ADD HL,DE or CP (HL) sees it (27.7.2, SHAKER #02E3, INTREP on CRTC 2).
+// CRTC 1 : INT_n on the pixel 8 (5 + 3), the T-state 3 starts on it and misses it : an instruction that ends with a
+// memory read (last T-state 3 : LD A,(HL), CP (HL), LD A,(nn), ADD A,(IX+d)) takes INT one instruction later than on
+// CRTC 0, 2, at one alignment (RealCpc README part 0, INT CRTC 1 : intack, 2 runs ; INTREP ; SHAKER #02E5 #0759). The
+// delay is set by these two : CRTC 1 needs 5 + d >= 8, CRTC 2 (and #02E3) 4 + d < 8.
+// CRTC 3, 4 (pixel 2), DEC DE sees it.
 unsigned char GateArray::InterruptVisibleTState() const
 {
-   int pixel = crtc_->HSyncPinEdge(false, 0);
+   // Pixels from the HSYNC pin to INT_n at the Z80A (see above)
+   const int kIntPathDelay = crtc_->InTheGateArrayChip() ? 0 : 3;
+   int pixel = crtc_->HSyncPinEdge(false, 0) + kIntPathDelay;
    const unsigned char quarters = crtc_->hsync_quarters_previous_;
    for (unsigned int q = 1; q < 4; ++q)
    {
       // Pin high on the quarter q-1 and low on the quarter q of the previous microsecond : ended by an R3 write
       if (((quarters >> (q - 1)) & 1) != 0 && ((quarters >> q) & 1) == 0)
       {
-         pixel = static_cast<int>(crtc_->HSyncPinEdge(false, q)) - 16;
+         pixel = static_cast<int>(crtc_->HSyncPinEdge(false, q)) + kIntPathDelay - 16;
          break;
       }
    }
@@ -312,7 +302,9 @@ void GateArray::FinalizeBlock()
 {
    const unsigned char quarters = crtc_->hsync_quarters_previous_;
    bool pin = hsync_pin_last_;
-   for (unsigned int q = 0; q < 4; ++q)
+   // The 4 quarters at the level of the pin : no edge in this character
+   const unsigned char steady = pin ? 0x0F : 0x00;
+   for (unsigned int q = ((quarters & 0x0F) == steady) ? 4 : 0; q < 4; ++q)
    {
       const bool level = ((quarters >> q) & 1) != 0;
       if (level != pin && nb_black_edges_ < 8)
@@ -343,6 +335,13 @@ void GateArray::FinalizeBlock()
    // CRTC VSYNC
    const int vsync_rise = vsync_rise_in_block_ ? (int)crtc_->VSyncPinEdge() : -1;
    vsync_rise_in_block_ = false;
+   // Most blocks have no edge, no VSYNC rise, no count running : every pixel keeps the same black level
+   if (nb_black_edges_ == 0 && vsync_rise < 0 && vsync_black_end_in_ < 0 && chsync_countdown_ < 0 && !chsync_)
+   {
+      if ((cblack_hsync_ || cblack_vsync_) && last_block_ != nullptr)
+         for (int p = 0; p < 16; ++p) last_block_[p] = 0xFF000000;
+      return;
+   }
    unsigned char next = 0;
    for (int p = 0; p < 16; ++p)
    {
@@ -422,6 +421,58 @@ unsigned char PenOfRegister(unsigned char mode, unsigned char r)
    }
 }
 const unsigned char kShiftPeriod[4] = { 4, 2, 1, 4 };
+
+// The decoder of each mode as a table : pen of each value of the register
+struct PenDecoder
+{
+   unsigned char pen[4][256];
+   PenDecoder()
+   {
+      for (unsigned int m = 0; m < 4; ++m)
+         for (unsigned int r = 0; r < 256; ++r)
+            pen[m][r] = PenOfRegister((unsigned char)m, (unsigned char)r);
+   }
+};
+const PenDecoder kPenDecoder;
+}
+
+// ShiftRegisterBlock with the mode of the decoder and of the divider both equal to the one taken by
+// the latch, no ink pending, on a GATE ARRAY : the same register, loads and shifts, with no change to
+// look for during the block.
+template<unsigned char mode>
+void GateArray::ShiftRegisterBlockSettled(int* buffer)
+{
+   const unsigned char bytes[2] = { display_short_.byte.l, display_short_.byte.h };
+   const bool shown[2] = { dispen_buffered_, dispen_buffered_h_ };
+   const unsigned char* pens = kPenDecoder.pen[mode];
+   const unsigned int* inks = ink_list_;
+   const int border = video_border_[0];
+   int* __restrict out = buffer;
+   // The register in locals : the pixels written cannot change it
+   unsigned char sr = sr_, div = sr_div_;
+   bool sr_shown = sr_shown_;
+   for (int half = 0; half < 2; ++half)
+   {
+      for (int q = 0; q < 8; ++q)
+      {
+         if ((mode == 2) ? (q == 0) : (q == 1))
+         {
+            sr = bytes[half];
+            div = 0;
+            sr_shown = shown[half];
+         }
+         else if (++div >= kShiftPeriod[mode])
+         {
+            sr <<= 1;
+            div = 0;
+         }
+         if (out != nullptr)
+            out[half * 8 + q] = sr_shown ? inks[pens[sr]] : border;
+      }
+   }
+   sr_ = sr;
+   sr_div_ = div;
+   sr_shown_ = sr_shown;
 }
 
 // GATE ARRAY 40007, 40008, 40010 and ASIC 40226 (9.1, 9.2.2, 9.3.4) : one block of 16 Mode 2 pixels
@@ -439,6 +490,16 @@ void GateArray::ShiftRegisterBlock(int* buffer)
    const bool shown[2] = { dispen_buffered_, dispen_buffered_h_ };
    const unsigned char target = buffered_screen_mode_ & 3;
    const bool asic_40226 = (crtc_->type_crtc_ == CRTC::AMS40226);
+   if (!asic_40226 && !buffered_ink_available_ && sr_mode_ == target && sr_div_mode_ == target)
+   {
+      switch (target)
+      {
+      case 0: ShiftRegisterBlockSettled<0>(buffer); return;
+      case 1: ShiftRegisterBlockSettled<1>(buffer); return;
+      case 2: ShiftRegisterBlockSettled<2>(buffer); return;
+      default: ShiftRegisterBlockSettled<3>(buffer); return;
+      }
+   }
    bool loaded = false;
    for (int p = 0; p < 16; ++p)
    {
@@ -833,6 +894,7 @@ unsigned int GateArray::TickVideo()
                   END_OF_DISPLAY
                }
             }
+            [[fallthrough]];
             case 1:
 
                if (plus_)
@@ -901,7 +963,7 @@ unsigned int GateArray::TickVideo()
                   // next byte
                   END_OF_DISPLAY
                }
-
+            [[fallthrough]];
 
             case 2:
             {
@@ -985,6 +1047,12 @@ unsigned int GateArray::TickVideo()
 }
 
 
+unsigned int GateArray::InkColour(unsigned char entry, unsigned char hardware_colour)
+{
+   const unsigned int asic_colour = memory_->UpdateAsicPalette(entry, hardware_colour & 0x1F, false);
+   return plus_ ? asic_colour : ListeColorsIndex[(hardware_colour & 0x1F) | 0x40];
+}
+
 void GateArray::TickIO()
 {
    // Something on IO Port ?
@@ -1016,21 +1084,20 @@ void GateArray::TickIO()
             // A colour still pending (written out of the screen, or twice in the microsecond) first
             if (buffered_ink_available_) { monitor_->RecomputeColors(); }
             const bool border = (pen_r_ & 0x10) == 0x10;
-            memory_->UpdateAsicPalette(border ? 17 : pen_r_, data - 0x40, false);
             buffered_pen_     = border ? 0x10 : pen_r_;
-            buffered_ink_     = ListeColorsIndex[data & 0x5F];
+            buffered_ink_     = InkColour(border ? 16 : pen_r_, data & 0x1F);
             buffered_ink_reg_ = data & 0x5F;
             buffered_ink_available_ = true;
          }
          else if ((pen_r_ & 0x10) == 0x10)
          {
-            for (int i = 0; i < NB_BYTE_BORDER; i++)video_border_[i] = ListeColorsIndex[data & 0x5F];
+            const unsigned int colour = InkColour(16, data & 0x1F);
+            for (int i = 0; i < NB_BYTE_BORDER; i++)video_border_[i] = colour;
             border_reg_ = data & 0x5F;
-            memory_->UpdateAsicPalette(17, data - 0x40);
          }
          else
          {
-            ink_list_[pen_r_] = ListeColorsIndex[data & 0x5F];
+            ink_list_[pen_r_] = InkColour(pen_r_, data & 0x1F);
             ink_regs_[pen_r_] = data & 0x5F;
          }
 
@@ -1058,6 +1125,9 @@ void GateArray::TickIO()
                sig_handler_->req_int_ = false;
                sig_handler_->int_delay_ = 0;
                sig_handler_->int_ = false;
+               // The raster request flip-flop is reset (Arnold V 2.7) ; a DMA request of the ASIC still drives /INT
+               // (CSig::Propagate)
+               sig_handler_->int_is_raster_ = false;
                //m_Sig->AcqInt ();
 
                interrupt_raised_ = false;

@@ -9,22 +9,54 @@
 
 #include "YMZ294.h"
 #include "Z84C30.h"
-#include "IExpansion.h"
+#include "IExpansionDevice.h"
+#include "ExpansionPort.h"
 
-class PlayCity : public IExpansion
+// PlayCity : a Z84C30 CTC and two YMZ294 on the expansion connector.
+// - CTC channel 0 clocks the YMZ294s, its trigger is the 4 MHz clock ;
+// - channel 1 : trigger from CURSOR (CRTC), output on /NMI ;
+// - channel 2 cascades into channel 3 ;
+// - the interrupts of the four channels go to /INT, the CTC answers the acknowledge with its vector.
+class PlayCity : public IExpansionDevice
 {
    friend class MachineState;
 
 public:
-   PlayCity(IClockable* int_line, IClockable* nmi_line, /*SoundMixer *mixer, */SoundMixer *sound_hub);
+   explicit PlayCity(SoundMixer *sound_hub);
    virtual ~PlayCity(void);
 
-   virtual unsigned int Tick();
-   virtual void Out( unsigned short address, unsigned char data);
-   virtual void In(unsigned char* data, unsigned short address);
+   const char* Id() const override { return "playcity"; }
+   const char* Name() const override { return "PlayCity"; }
+   const char* Description() const override { return "2 x YMZ294 and a Z84C30 CTC (#F880-#F98x) : 6 more sound channels"; }
+   Category GetCategory() const override { return Category::Sound; }
+   int IoRanges(const IoRange** ranges) const override;
+
+   void PowerOn() override;
+   void Reset() override;
+   unsigned int Tick() override;
+   void IoWrite(unsigned short address, unsigned char data) override;
+   bool IoRead(unsigned short address, unsigned char& data) override;
+   bool InterruptAcknowledge(unsigned char& vector) override;
+   void Cursor() override;
 
    Z84C30* GetCtc() {return &z84c30_;}
-   virtual void Reset();
+
+   // /INT follows the interrupt pending flip-flops of the CTC
+   class IntLine : public IClockable
+   {
+   public:
+      explicit IntLine(PlayCity* playcity) : playcity_(playcity) {}
+      unsigned int Tick() override { playcity_->UpdateInt(); return 1; }
+      PlayCity* playcity_;
+   };
+   // ZC/TO1 is wired to /NMI
+   class NmiLine : public IClockable
+   {
+   public:
+      explicit NmiLine(PlayCity* playcity) : playcity_(playcity) {}
+      unsigned int Tick() override { if (playcity_->port_ != nullptr) playcity_->port_->PulseNmi(); return 1; }
+      PlayCity* playcity_;
+   };
 
    class TRG0 : public IClockable
    {
@@ -43,7 +75,11 @@ protected:
    YMZ294 ymz294_1_;
    YMZ294 ymz294_2_;
 
+   void UpdateInt();
+
    TRG0 trg0_;
+   IntLine int_line_;
+   NmiLine nmi_line_;
    bool trg0_update_;
    // ClockLine : 
    // z84 -> both clk of ymz294
