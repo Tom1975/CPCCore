@@ -17,7 +17,8 @@ struct CartridgeRun
    DirectoriesImp dir; CDisplay display; Log log; SoundFactory sound; ConfigurationManager conf;
    EmulatorEngine* machine = nullptr;
 
-   explicit CartridgeRun(const char* cartridge)
+   explicit CartridgeRun(const char* cartridge) : CartridgeRun(std::string("./res/plus/roudoudou/") + cartridge + ".cpr", 0) {}
+   CartridgeRun(const std::string& path, int)
    {
       machine = new EmulatorEngine();
       display.Init(false);
@@ -30,7 +31,7 @@ struct CartridgeRun
       machine->LoadConfiguration("6128PLUS", TestWorkspace::Fixture("./TestConf.ini").c_str());
       machine->Reinit();
       machine->SetFixedSpeed(true);
-      loaded = machine->LoadCpr(TestWorkspace::Fixture(std::string("./res/plus/roudoudou/") + cartridge + ".cpr").c_str()) == 0;
+      loaded = machine->LoadCpr(TestWorkspace::Fixture(path).c_str()) == 0;
       machine->Reinit();
    }
    ~CartridgeRun() { delete machine; }
@@ -97,4 +98,24 @@ TEST(RoudoudouCpr, SplitAsOnTheRealPlus)
       found = run.display.IsScreenshotFound();
    }
    EXPECT_TRUE(found);
+}
+
+// RealCpc P31 (RealCpc/plusd.cpr) on Sugarbox : the values to compare with the photo of the real 6128 Plus
+TEST(RoudoudouCpr, DISABLED_RealCpcP31)
+{
+   CartridgeRun run("./RealCpc/plusd.cpr", 0);
+   ASSERT_TRUE(run.loaded);
+   run.Run(9000);
+   const std::filesystem::path out = TestWorkspace::WorkRoot() / "roudoudou";
+   std::filesystem::create_directories(out);
+   run.Save(out / "p31.png");
+   const unsigned char* ram = run.machine->GetMem()->GetRamBuffer();
+   auto r = [&](int c, int d) { return ram[0x9000 + 2 * (96 * c + d)] | (ram[0x9000 + 2 * (96 * c + d) + 1] << 8); };
+   printf("R0(d=0) = %d\n", r(0, 0));
+   for (int c = 1; c < 10; ++c)
+   {
+      printf("case %d : ", c);
+      for (int d = 0; d < 96; ++d) printf("%d ", r(0, d) - r(c, d));
+      printf("\n");
+   }
 }
