@@ -746,7 +746,7 @@ TEST(AuxPort, TrojanPhazerOnThePlus)
    {
       for (int x = 200; x < 900; x++)
       {
-         const unsigned int pixel = static_cast<unsigned int>(display.GetVideoBuffer(y)[x]);
+         const unsigned int pixel = static_cast<unsigned int>(display.VideoRows(y)[x]);
          if ((pixel & 0xFF) >= 0x80 || ((pixel >> 8) & 0xFF) >= 0x80 || ((pixel >> 16) & 0xFF) >= 0x80)
          {
             aim_x = x;

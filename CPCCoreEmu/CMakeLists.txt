@@ -71,6 +71,23 @@ IF(MSVC)
    # the link with /LTCG and says so. INTERFACE hands the option to every
    # consumer (unit tests, Sugarbox frontends).
    target_link_options(CPCCoreEmu INTERFACE $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:/LTCG>)
+ELSE()
+   # The same whole program optimisation with GCC / Clang (link-time optimisation) : the components call each
+   # other on every clock (CRTC -> GATE ARRAY -> monitor, signals), across source files. The objects of the
+   # library hold the intermediate code only : every executable that links it links with -flto (INTERFACE).
+   include(CheckIPOSupported)
+   check_ipo_supported(RESULT cpccore_ipo OUTPUT cpccore_ipo_output LANGUAGES CXX)
+   if (cpccore_ipo)
+      set_property(TARGET CPCCoreEmu PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+      set_property(TARGET CPCCoreEmu PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE)
+      if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+         target_link_options(CPCCoreEmu INTERFACE $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-flto=auto>)
+      else()
+         target_link_options(CPCCoreEmu INTERFACE $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-flto>)
+      endif()
+   else()
+      message(STATUS "CPCCoreEmu : no link-time optimisation (${cpccore_ipo_output})")
+   endif()
 ENDIF(MSVC)
 
 
