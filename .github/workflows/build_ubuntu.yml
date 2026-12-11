@@ -41,7 +41,12 @@ jobs:
         echo 'Generating makefile'
         mkdir build
         cd build
-        cmake .. -DCMAKE_BUILD_TYPE=Release -DGENERATE_UNITTESTS=TRUE -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+        # Profile guided optimisation (CPCCORE_PGO, CPCCoreEmu/CMakeLists.txt) : an instrumented build, the
+        # PerfBench run writes the profile, then the build that uses it
+        cmake .. -DCMAKE_BUILD_TYPE=Release -DGENERATE_UNITTESTS=TRUE -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCPCCORE_PGO=GENERATE
+        make -j $(nproc) unitTests
+        (cd ${{github.workspace}}/UnitTests && CPCCORE_TEST_PATHS="FIXTURES=${{github.workspace}}/build/UnitTests/fixtures|FIXTURES_EXTRA=${{github.workspace}}/UnitTests|WORK=${{github.workspace}}/build/UnitTests/test-work" xvfb-run --auto-servernum ${{github.workspace}}/build/UnitTests/unitTests --gtest_also_run_disabled_tests --gtest_filter="PerfBench.*")
+        cmake . -DCPCCORE_PGO=USE
         make -j $(nproc) all
         ls -l
 
