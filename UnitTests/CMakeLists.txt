@@ -42,6 +42,7 @@ add_executable( unitTests
 						   Test.cpp 
                      TestAutorun.cpp 
                      TestPerfBench.cpp
+                     TestRoudoudouCpr.cpp
                      TestContainers.cpp 
                      TestCprLoader.cpp
                      Test_Dumps.cpp 

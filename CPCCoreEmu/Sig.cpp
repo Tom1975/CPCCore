@@ -319,7 +319,16 @@ void CSig::In (unsigned char* a, unsigned char b, unsigned char c, bool int_mode
    if (int_mode_0 == false)
       expansion_port_->IoRead(address_, *a);
    else
-      *a &= expansion_vector_;   // IM 0 : the instruction the cards put on the bus during the acknowledge
+   {
+      // IM 0 : the Z80A executes the byte on the data bus during the acknowledge (/M1 and /IORQ low). The ASIC of
+      // the Plus drives its vector byte there on every acknowledge, whatever the interrupt mode it does not know
+      // (AcqInt : IVR with the source bits, #00 while it is locked) : a NOP after a reset, not the RST #38 of the
+      // pull-ups of the CPC (Roudoudou atboot.cpr : "Testing Interrupt Mode IM 00" on a real 6128 Plus). The
+      // cards of the expansion connector pull it low too.
+      if (plus_)
+         *a = interrupt_io_data_;
+      *a &= expansion_vector_;
+   }
 
    // Traces
    if (!found)
