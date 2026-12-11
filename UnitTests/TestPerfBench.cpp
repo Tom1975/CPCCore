@@ -62,7 +62,7 @@ struct Bench
          const auto t0 = std::chrono::steady_clock::now();
          machine->RunTimeSlice();
          seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-         frames.Add(display.GetVideoBuffer(0), 1024 * 624 * sizeof(int));
+         frames.Add(display.VideoRows(0), 1024 * 624 * sizeof(int));
       }
    }
 

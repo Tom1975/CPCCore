@@ -477,6 +477,7 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
    next_cycle = 0;
 
    int old_counter = next_cycle;
+   const bool fdc_present = signals_.fdc_present_;
    running_ = true;
    while (run_ && nb_opcodes > 0)
    {
@@ -486,7 +487,9 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
       }
       RUN_COMPOSANT_N(tape_, elapsed_time_tape);
       RUN_COMPOSANT_N(crtc_, elapsed_time_crtc);
-      RUN_COMPOSANT_N(fdc_, elapsed_time_fdc);
+      // No FDC (CPC 464 without DDI-1) : nothing decodes its ports, it is not clocked (as in StartOptimizedPlus)
+      if (fdc_present)
+         RUN_COMPOSANT_N(fdc_, elapsed_time_fdc);
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
       if (expansion_reset_pending_) ApplyExpansionReset();
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
@@ -542,7 +545,7 @@ int Motherboard::DebugOpcodes( unsigned int& nb_opcodes )
    component_elapsed_time_[index++] = elapsed_time_z80 - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_tape - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_crtc - next_cycle;
-   component_elapsed_time_[index++] = elapsed_time_fdc - next_cycle;
+   component_elapsed_time_[index++] = (fdc_present || elapsed_time_fdc > next_cycle) ? elapsed_time_fdc - next_cycle : 0;
    RebaseDevices(next_cycle);
 
    if (run_ &&  step_)
@@ -606,6 +609,7 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
    next_cycle = 0;
 
    int old_counter = next_cycle;
+   const bool fdc_present = signals_.fdc_present_;
 
    running_ = true;
    while (run_ && next_cycle < nb_cycles)
@@ -616,7 +620,9 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
       }
       RUN_COMPOSANT_N(tape_, elapsed_time_tape);
       RUN_COMPOSANT_N(crtc_, elapsed_time_crtc);
-      RUN_COMPOSANT_N(fdc_, elapsed_time_fdc);
+      // No FDC (CPC 464 without DDI-1) : nothing decodes its ports, it is not clocked (as in StartOptimizedPlus)
+      if (fdc_present)
+         RUN_COMPOSANT_N(fdc_, elapsed_time_fdc);
       RUN_COMPOSANT_N(z80_, elapsed_time_z80);
       if (expansion_reset_pending_) ApplyExpansionReset();
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
@@ -683,7 +689,7 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
    component_elapsed_time_[index++] = elapsed_time_z80 - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_tape - next_cycle;
    component_elapsed_time_[index++] = elapsed_time_crtc - next_cycle;
-   component_elapsed_time_[index++] = elapsed_time_fdc - next_cycle;
+   component_elapsed_time_[index++] = (fdc_present || elapsed_time_fdc > next_cycle) ? elapsed_time_fdc - next_cycle : 0;
    RebaseDevices(next_cycle);
 
    if (run_ &&  step_)

@@ -335,12 +335,17 @@ Monitor::~Monitor(void)
 }
 
 // Line period of the oscillator for a voltage of pin 1, in pixels
-double Monitor::LinePeriod() const
+static inline double OscillatorPeriod(double horizontal_hold, double pin1)
 {
-   double period = kNominalLine + horizontal_hold_ + kOscillatorGain * afc_pin1_;
+   double period = kNominalLine + horizontal_hold + kOscillatorGain * pin1;
    if (period < kNominalLine - kLockRange) period = kNominalLine - kLockRange;
    if (period > kNominalLine + kLockRange) period = kNominalLine + kLockRange;
    return period;
+}
+
+double Monitor::LinePeriod() const
+{
+   return OscillatorPeriod(horizontal_hold_, afc_pin1_);
 }
 
 void Monitor::Tick( )
@@ -370,7 +375,7 @@ void Monitor::Tick( )
 
    // AFC loop, on the C-HSYNC of the GATE ARRAY (16.2.2)
    const unsigned short chsync_mask = gate_array_->chsync_mask_;
-   const double block_ramp = NBPIXELADDED / LinePeriod();
+   const double block_ramp = NBPIXELADDED / OscillatorPeriod(horizontal_hold_, afc_pin1_);
    if (chsync_mask == 0 && oscillator_ramp_ + block_ramp < 0.999)
    {
       // No C-HSYNC and no end of ramp in these pixels : the filter and the ramp in one step
@@ -392,7 +397,7 @@ void Monitor::Tick( )
          const double pin1 = kFilterPixel.m[0][0] * afc_pin1_ + kFilterPixel.m[0][1] * afc_c414_;
          afc_c414_ = kFilterPixel.m[1][0] * afc_pin1_ + kFilterPixel.m[1][1] * afc_c414_;
          afc_pin1_ = pin1;
-         const double period = LinePeriod();
+         const double period = OscillatorPeriod(horizontal_hold_, afc_pin1_);
          oscillator_ramp_ += 1.0 / period;
          ++line_position_;
          if (oscillator_ramp_ >= 1.0)

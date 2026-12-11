@@ -302,7 +302,9 @@ void GateArray::FinalizeBlock()
 {
    const unsigned char quarters = crtc_->hsync_quarters_previous_;
    bool pin = hsync_pin_last_;
-   for (unsigned int q = 0; q < 4; ++q)
+   // The 4 quarters at the level of the pin : no edge in this character
+   const unsigned char steady = pin ? 0x0F : 0x00;
+   for (unsigned int q = ((quarters & 0x0F) == steady) ? 4 : 0; q < 4; ++q)
    {
       const bool level = ((quarters >> q) & 1) != 0;
       if (level != pin && nb_black_edges_ < 8)
