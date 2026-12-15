@@ -88,16 +88,16 @@ public:
       } inner_control;
    }inner_control_;
 
-   bool tape_write_data_level_;
+   bool tape_write_data_level_ = false;
 
-   ILog* log_;
-   CTape* tape_;
+   ILog* log_ = nullptr;
+   CTape* tape_ = nullptr;   // no data recorder until SetTape
 
    // Signaux;
-   CSig* sig_;
+   CSig* sig_ = nullptr;
 
    // Connected to PSG
-   Ay8912 * psg_;
+   Ay8912 * psg_ = nullptr;
    unsigned char tape_level_;
 
    // GX4000 wiring: no cassette, no printer.
