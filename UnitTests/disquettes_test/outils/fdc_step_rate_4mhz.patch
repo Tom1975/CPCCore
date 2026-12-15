@@ -1,0 +1,19 @@
+diff --git a/CPCCoreEmu/FDC.cpp b/CPCCoreEmu/FDC.cpp
+index 958754c..d6f2df2 100644
+--- a/CPCCoreEmu/FDC.cpp
++++ b/CPCCoreEmu/FDC.cpp
+@@ -1708,9 +1708,12 @@ void FDC::ReadSectorTick ()   // 6
+ // cSpecifySPDDMA
+ void FDC::SpecifySpdDma()
+ {
+-   // b 4..7 : steprate (16-n)*2ms
++   // b 4..7 : step rate time SRT. The uPD765 datasheet gives 16 - n ms for an 8 MHz clock ; its internal timer runs on
++   // the clock, the CPC feeds it 4 MHz : 2 x (16 - n) ms (as HUT, kHutEdges). Measured on a real CPC (disquettes de test
++   // SEEKJIT4, 2026-11-19) : SEEK of 1 to 32 tracks, about 14.3 ms per track with the SRT of the program, 2.04 times what
++   // Sugarbox gave with 16 - n.
+    unsigned char n = parameters_[0] >> 4;
+-   step_rate_ = (16-n);
++   step_rate_ = 2 * (16-n);
+    hut_ = parameters_[0] & 0x0F;
+    dma_disable_ = parameters_[1]&0x1;
+ 
