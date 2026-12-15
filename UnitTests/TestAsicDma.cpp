@@ -335,3 +335,64 @@ TEST(AsicDma, WithoutAutomaticClearTheRequestInterruptsUntilTheDcsrWrite)
    EXPECT_LE(m.Served().size(), served + 1);
    EXPECT_EQ(0x00, m.Dcsr() & 0x70);
 }
+
+namespace
+{
+
+// P35 (RealCpc README, plusp35.cpr, real 6128 Plus 2026-12-14) : up to which microsecond does a write of DCSR start
+// the channel on an HSYNC ? DCSR written k us after the microsecond of an HSYNC rise (k < 0 : before the next one),
+// channel 2 alone, INT|STOP : HSYNC rises seen after the write before its INT flag (0 : it started on the rise
+// before the write), and microseconds from that rise to the flag.
+struct DcsrStart { int rises; int delay; };
+DcsrStart StartAfterDcsrWrite(int k)
+{
+   PlusMachine m;
+   m.Program(2, { kInt | kStop });
+   m.ToNextHsync();
+   m.Step(k < 0 ? 64 + k : k);
+   m.Write(0x6C0F, 0x04);
+   int rises = 0, since = k < 0 ? 0 : k;
+   for (int us = 0; us < 300; ++us)
+   {
+      if (m.Dcsr() & 0x10)
+         return { rises, since };
+      if (m.Step())
+      {
+         ++rises;
+         since = 0;
+      }
+      else
+      {
+         ++since;
+      }
+   }
+   return { -1, -1 };
+}
+
+}
+
+// The request flip-flop of a channel samples DCSR 2 us after the HSYNC rise (VGA.cpp, GateArray::LatchDMARequests) :
+// a write in the microsecond of the rise or in the next one still starts the channel on it (P35 : 2 us later than
+// a sampling on the rise ; Sonic GX bonus stage). The fetch and the execution keep their microseconds : the INT
+// flag 3 us after the rise.
+TEST(AsicDma, DcsrWrittenUpToTwoMicrosecondsAfterTheHsyncRiseStartsTheChannelOnIt)
+{
+   for (int k : { -10, -3, -2, -1 })
+   {
+      const DcsrStart s = StartAfterDcsrWrite(k);
+      EXPECT_EQ(1, s.rises) << "k = " << k;
+      EXPECT_EQ(3, s.delay) << "k = " << k;
+   }
+   for (int k : { 0, 1 })
+   {
+      const DcsrStart s = StartAfterDcsrWrite(k);
+      EXPECT_EQ(0, s.rises) << "k = " << k;
+      EXPECT_EQ(3, s.delay) << "k = " << k;
+   }
+   for (int k : { 2, 3, 10, 40 })
+   {
+      const DcsrStart s = StartAfterDcsrWrite(k);
+      EXPECT_EQ(1, s.rises) << "k = " << k;
+      EXPECT_EQ(3, s.delay) << "k = " << k;
+   }
+}

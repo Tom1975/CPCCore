@@ -72,6 +72,7 @@ public:
    void ComputeSpritePerColumn(int sprite_number);
    void DrawSprites(int * buffer_display);
    void HandleDMA();
+   void LatchDMARequests();
    unsigned short GetSSA() { return ssa_; }
 
    bool IsAsicLocked() { return unlocked_ == false; }
@@ -96,6 +97,9 @@ public:
    unsigned char interrupt_counter_;   // 6 bits counter
    bool interrupt_raised_;
    bool r52_reset_held_;              // R52 reset through RMR during this microsecond (27.2)
+   int dma_request_in_;               // microseconds to the request latch of the DMA sequencer (0 : none) (P35)
+   unsigned char dma_ticked_;         // channels whose pause logic was clocked by the HSYNC rise (bit c)
+   unsigned char dma_ask_;            // of them, the ones out of PAUSE after that clock (bit c)
    unsigned char wait_for_hsync_ ;
 
    // Sync is already devided into two usable signals

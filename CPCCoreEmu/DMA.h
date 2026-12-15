@@ -45,6 +45,7 @@ public:
    bool HsyncTick();
    void ClearPrescalarWrite();
    void Schedule(int fetch_in, int exec_in) { fetch_in_ = fetch_in; exec_in_ = exec_in; }
+   bool Paused() const { return dma_cycle_ == PAUSE; }
    void Clock();
    void Fetch();
    void Execute();

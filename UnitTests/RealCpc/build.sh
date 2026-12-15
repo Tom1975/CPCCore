@@ -9,3 +9,11 @@ for f in menu crtc ga moniteur fdc plus; do "$RASM" $f.asm -eo; done
 "$RASM" plusc.asm -o plusc
 # 6128 Plus cartridge : P31 (DMA and Z80A waits), plusd.cpr
 "$RASM" plusd.asm -o plusd
+# 6128 Plus cartridge : P32 (DMA list durations, Sonic GX bonus stage), plusp32.cpr
+"$RASM" plusp32.asm -o plusp32
+# 6128 Plus cartridge : P33 (DMA lists across the VSYNC and the frame end, Sonic GX), plusp33.cpr
+"$RASM" plusp33.asm -o plusp33
+# 6128 Plus cartridge : P34 (Z80 side of the Sonic GX bonus stage loop), plusp34.cpr
+"$RASM" plusp34.asm -o plusp34
+# 6128 Plus cartridge : P35 (when the ASIC samples DCSR before the HSYNC, Sonic GX), plusp35.cpr
+"$RASM" plusp35.asm -o plusp35
