@@ -3,8 +3,8 @@
 #include "Bus.h"
 #include "PPI.h"
 #include "FDC.h"
-#include "IExpansion.h"
-#include "IPrinterPort.h"
+#include "ExpansionPort.h"
+#include "PrinterPort.h"
 
 #define CPCCOREEMU_API 
 
@@ -39,9 +39,6 @@ public:
 
    void AcqInt ();
 
-   // Expansion slots
-   int PlugExpansionModule ( IExpansion* exp);
-   void UnpluggExpnsionModule (IExpansion* exp);
 
    // From Z80
    // From GAte Array
@@ -107,12 +104,19 @@ public:
    bool int_is_raster_;
    bool int_is_gate_array_;
 
-   IPrinterPort* printer_port_;
-   // Expansion
-   IExpansion* exp_list_[8];
-   int nb_expansion_;
+   PrinterPort* printer_port_;
+   // Expansion connector
+   ExpansionPort* expansion_port_;
+   // /WAIT of the expansion connector, held by a card
+   bool ExpansionWait() const;
+   // T2 of an I/O read, for the cards of the expansion connector
+   void InStart(unsigned short address);
+   // Byte the cards put on the data bus during the last interrupt acknowledge (#FF : none)
+   unsigned char expansion_vector_;
 
 protected:
+   // Connector with no card, until the board connects its own
+   ExpansionPort no_card_port_;
    bool plus_;
    ILog* log_ ;
    unsigned short address_;

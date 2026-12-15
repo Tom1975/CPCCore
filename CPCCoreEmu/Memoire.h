@@ -3,7 +3,7 @@
 #include <vector>
 #include <memory.h>
 #include <string.h>
-#include "IExpansion.h"
+#include "IExpansionDevice.h"
 #include "DMAStop.h"
 
 
@@ -40,8 +40,8 @@ public:
    void SetPlus(bool plus) { plus_ = plus; }
 
    bool ExtendedPAL () { return extended_pal_;}
-   void RomDis (bool set);
-   void RamDis (bool set);
+   // ROMDIS / RAMDIS of the expansion connector, page by page (ExpansionPort::UpdateMemory)
+   void SetExpansionWindows(const IExpansionDevice::MemoryWindow windows[4]);
 
    void ClearRom(int rom_number);
    bool LoadROM (unsigned char rom_number, unsigned char* rom_from, unsigned int size);
@@ -80,8 +80,8 @@ public:
    unsigned short GetWordWrite(unsigned short i) {return ((GetWrite ( i+1 )<<8) | (GetWrite(i)));};
 
    void WriteAsicRegister(unsigned short addr, unsigned char data);
-   // Palette of the ASIC for a hardware colour ; a pen is also given to the displayed inks unless
-   // to_inks is false. Returns the colour of the pen.
+   // Palette of the ASIC for a hardware colour (entry 0-15 pen, 16 or more the border) ; the entry is also given to
+   // the displayed inks (or border) unless to_inks is false. Returns the colour of the entry.
    unsigned int UpdateAsicPalette(unsigned char color_index, unsigned char hardware_color, bool to_inks = true);
    // Colour of an entry of the ASIC palette (0-15 pens, 16 border, 17-31 sprite inks), in the
    // format of the display, like the colours of the Gate Array
@@ -96,7 +96,8 @@ public:
       }
 
       last_address_write_[(index_addr_write_++)&0x3] = addr;
-      if ( !ram_dis_ || !expansion_ || expansion_->CanWrite (addr))
+      // Below write_from_, the page belongs to a card that has ROM there (RAMDIS)
+      if ((addr & 0x3FFF) >= write_from_[addr >> 14])
          (*ram_write_[addr>>14])[addr & 0x3FFF] = data;
    };
    void SetWord ( unsigned short addr, unsigned short data )
@@ -406,14 +407,16 @@ public:
    unsigned short last_address_write_[4];
    unsigned int index_addr_read_;
    unsigned int index_addr_write_;
-   IExpansion* expansion_;
+   // Expansion connector : what the cards assert on each page, and where their writes start
+   IExpansionDevice::MemoryWindow expansion_windows_[4];
+   unsigned short write_from_[4];
+   // Writes nobody receives (RAMDIS asserted by a card without RAM on the page)
+   RamBank write_sink_;
 
 protected:
    bool LoadROM(unsigned char* rom, unsigned char* rom_from, unsigned int size);
 
    // Memoires disponibles :
-   bool ram_dis_ ;
-   bool rom_dis_ ;
 
    unsigned char connected_bank_;
    bool inf_rom_connected_;

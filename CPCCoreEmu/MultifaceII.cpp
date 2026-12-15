@@ -1,153 +1,173 @@
 #include "stdafx.h"
 #include "MultifaceII.h"
-#include "Sig.h"
+#include "ExpansionPort.h"
+
+#include <cstring>
 
 #include "Multiface Two (Romantic Robot) (8D) (AmsDOS v05)_rom.h"
 
-
-MultifaceII::MultifaceII(void) : nmi_enabled_(false)
+namespace
 {
-   sig_ = NULL;
-   visible_ = false;
-   ram_zone_ = &rom_ram_[0];
-   memset(rom_ram_, 0, sizeof(rom_ram_));
+// Paging ports, then the snooped registers of the CPC
+const IExpansionDevice::IoRange kMultifaceRanges[] = {
+   { 0xFFFC, 0xFEE8 },   // #FEE8 / #FEE9 : page in, #FEEA / #FEEB : page out (A1)
+   { 0xFF00, 0x7F00 },   // Gate Array
+   { 0xFF00, 0xBC00 },   // CRTC register selection
+   { 0xFF00, 0xBD00 },   // CRTC register write
+   { 0xFF00, 0xF700 },   // PPI control
+   { 0xFF00, 0xDF00 },   // upper ROM selection
+};
+
+// Where the card keeps the snooped registers (offsets in its #0000-#3FFF window, read by its ROM)
+constexpr unsigned short kPpiControl = 0x37FF;
+constexpr unsigned short kRomSelect = 0x3AAC;
+constexpr unsigned short kCrtcSelect = 0x3CFF;
+constexpr unsigned short kCrtcRegisters = 0x3DB0;
+constexpr unsigned short kGaPen = 0x3FCF;
+constexpr unsigned short kGaColours = 0x3F90;   // pens 0-15, border (pen bit 4) at #3FD0
+constexpr unsigned short kGaRomConfig = 0x3FEF;
+constexpr unsigned short kRamConfig = 0x3FFF;
 }
 
-
-MultifaceII::~MultifaceII(void)
+MultifaceII::MultifaceII() : paged_in_(false), stop_pending_(false)
 {
+   memset(memory_, 0, sizeof(memory_));
+   memcpy(memory_, MultiROMV05, sizeof(MultiROMV05));
 }
 
-void MultifaceII::Init (CSig* sig)
+int MultifaceII::IoRanges(const IoRange** ranges) const
 {
-   sig_ = sig;
-   sig_ ->memory_->expansion_ = this;
-
-   // Init m_ROMRAM
-   memcpy(rom_ram_, MultiROMV05, sizeof(MultiROMV05));
+   *ranges = kMultifaceRanges;
+   return static_cast<int>(sizeof(kMultifaceRanges) / sizeof(kMultifaceRanges[0]));
 }
 
-unsigned int MultifaceII::Tick ()
+void MultifaceII::PowerOn()
 {
-   return 1000000;
+   memset(&memory_[kRamStart], 0, kMemorySize - kRamStart);
+   stop_pending_ = false;
+   SetPagedIn(false);
 }
 
-   // Out
-void MultifaceII::Out (unsigned short Addr_P, unsigned char Data_P )
+void MultifaceII::Reset()
 {
-   if (visible_)
+   // The RAM keeps its content
+   stop_pending_ = false;
+   SetPagedIn(false);
+}
+
+void MultifaceII::SetState(bool paged_in, bool stop_pending)
+{
+   stop_pending_ = stop_pending;
+   paged_in_ = !paged_in;
+   SetPagedIn(paged_in);
+}
+
+void MultifaceII::SetPagedIn(bool paged_in)
+{
+   if (paged_in_ == paged_in)
+      return;
+   paged_in_ = paged_in;
+   if (port_ != nullptr)
+      port_->UpdateMemory();
+}
+
+bool MultifaceII::GetMemoryWindow(int page, MemoryWindow& window) const
+{
+   if (!paged_in_ || page != 0)
+      return false;
+
+   window.rom_dis = true;
+   window.ram_dis = true;
+   window.read = const_cast<unsigned char*>(memory_);
+   window.write = const_cast<unsigned char*>(memory_);
+   window.write_from = kRamStart;
+   return true;
+}
+
+namespace
+{
+   const IDevice::Button kMultifaceButtons[] = {
+      { "Stop", "STOP", "Freezes the running program in the menu of the Multiface II (NMI)" },
+   };
+}
+
+int MultifaceII::Buttons(const Button** buttons) const
+{
+   *buttons = kMultifaceButtons;
+   return static_cast<int>(sizeof kMultifaceButtons / sizeof kMultifaceButtons[0]);
+}
+
+bool MultifaceII::PressButton(const std::string& key)
+{
+   return key == "Stop" && Stop();
+}
+
+bool MultifaceII::Stop()
+{
+   if (port_ == nullptr || paged_in_)
+      return false;
+   stop_pending_ = true;
+   port_->PulseNmi();
+   return true;
+}
+
+void MultifaceII::NmiAcknowledge()
+{
+   if (stop_pending_)
    {
-      if ( (Addr_P & 0xFFFE) ==  0xFEE8)
+      stop_pending_ = false;
+      SetPagedIn(true);
+   }
+}
+
+void MultifaceII::IoWrite(unsigned short address, unsigned char data)
+{
+   switch (address >> 8)
+   {
+   case 0xFE:
+      if ((address & 0xFFFC) == 0xFEE8)
+         SetPagedIn((address & 0x0002) == 0);
+      break;
+
+   case 0x7F:
+      // Gate Array : the function is in bits 7-6 of the data
+      switch (data & 0xC0)
       {
-         // Enable ROM/RAM
-         sig_->memory_->RomDis(true);
-         sig_->memory_->RamDis(true);
-
-      }
-      else if ( (Addr_P & 0xFFFE) ==  0xFEEA)
+      case 0x00:
+         memory_[kGaPen] = data;
+         break;
+      case 0x40:
       {
-         // Disable ROM/RAM
-         sig_->memory_->RomDis(false);
-         sig_->memory_->RamDis(false);
+         const unsigned char pen = memory_[kGaPen];
+         memory_[kGaColours | ((pen & 0x10) << 2) | (pen & 0x0F)] = data;
+         break;
       }
-   }
-
-   // Get the IO for every component when it occurs
-   // 0xF7xx - PPI
-   if ((Addr_P & 0xFF00) == 0xF700)
-   {
-      ram_zone_[0x37FF] = Data_P;
-   }
-   // 0xBCxx - CRTC
-   if ((Addr_P & 0xFF00) == 0xBC00)
-   {
-      ram_zone_[0x3CFF] = Data_P;
-   }
-
-   // Register of CRTC
-   if ((Addr_P & 0xFF00) == 0xBD00)
-   {
-      ram_zone_[0x3DB0 +(ram_zone_[0x3CFF]&0xF)] = Data_P;
-   }
-
-   // Gate Array
-   if ((Addr_P & 0xFF00) == 0x7F00)
-   {
-      // Color palette
-      if ((Data_P & 0xC0) == 0x40)
-      {
-         if (ram_zone_[0x3FCF] < 0x10)
-         {
-            ram_zone_[0x3F10 + ram_zone_[0x3FCF]] = Data_P&0x1F;
-            ram_zone_[0x3F90 + ram_zone_[0x3FCF]] = Data_P&0x1F;
-         }
-         else
-         {
-            // Border
-            ram_zone_[0x3FD0 ] = Data_P&0x1F;
-         }
+      case 0x80:
+         memory_[kGaRomConfig] = data;
+         break;
+      default:
+         memory_[kRamConfig] = data;
+         break;
       }
+      break;
 
-      // PENR 0x7F
-      if ((Data_P & 0xC0) == 0x00)
-      {
-         ram_zone_[0x3FCF] = Data_P;
-      }
+   case 0xBC:
+      memory_[kCrtcSelect] = data;
+      break;
 
-      // ROM from GA (RMR)
-      if ((Data_P & 0xC0) == 0x80)
-      {
-         ram_zone_[0x3FEF] = Data_P/*&0x3F*/;
-      }
-      // RAM from GA (MMR)
-      if ((Data_P & 0xC0) == 0xC0)
-      {
-         ram_zone_[0x3FFF] = Data_P/*&0x3F*/;
-      }
-   }
+   case 0xBD:
+      memory_[kCrtcRegisters + (memory_[kCrtcSelect] & 0x0F)] = data;
+      break;
 
+   case 0xF7:
+      memory_[kPpiControl] = data;
+      break;
 
+   case 0xDF:
+      memory_[kRomSelect] = data;
+      break;
 
-
-}
-
-   // In
-void MultifaceII::In (unsigned char* data, unsigned short address)
-{
-}
-
-unsigned char*  MultifaceII::GetROM()
-{
-   return rom_ram_;
-}
-
-void MultifaceII::Reset ()
-{
-   if ( sig_ != NULL)
-   {
-      sig_ ->Reset ();
-   }
-}
-
-void MultifaceII::M1 ()
-{
-   // NMI ACK => ROMDIS
-   if (nmi_enabled_ )
-   {
-      sig_->memory_->RomDis(true);
-      sig_->memory_->RamDis(true);
-      nmi_enabled_ = false;
-   }
-
-}
-
-void MultifaceII::Stop ()
-{
-   // NMI
-   // Sure ???
-   //if (m_bVisible)
-   {
-      sig_->nmi_ = true;
-      nmi_enabled_ = true;
+   default:
+      break;
    }
 }

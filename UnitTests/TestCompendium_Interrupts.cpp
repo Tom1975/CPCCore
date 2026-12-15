@@ -485,20 +485,23 @@ int AcknowledgeOnAChainOf(CRTC::TypeCRTC type, const char* config, const std::ve
 }
 }
 
-// 27.7.2 : INT falls a few gate delays after the HSYNC pin (GateArray::InterruptVisibleTState) and the Z80A samples it at
-// the start of the last T-state of an instruction. On CRTC 0, 1, 2 the pin falls on the start of the last T-state of
-// DEC DE (T6) : DEC DE misses the interrupt and the next one takes it, 2 us later ; the last T-state of CP (HL) and
-// ADD HL,DE (T3) starts after and sees it. On CRTC 3, 4 the pin is 1 us later, 2 pixels into the microsecond : DEC DE sees
-// it, the others take it 1 us later. SHAKER #02E3 gives #59 on CRTC 0, 1, 2 and #58 on CRTC 3, 4. The positions are given
-// for every alignment of the chain with the HSYNC : the Z80 starts it on any microsecond.
+// 27.7.2 : INT falls after the HSYNC pin, the propagation through the interrupt counter of the 40010 (3 to 4 pixels,
+// GateArray::InterruptVisibleTState), and the Z80A samples it at the start of the last T-state of an instruction. On
+// CRTC 0, 2 INT falls on the pixel 7 : the last T-state of DEC DE (T-state 2 of the microsecond, start 4) misses it
+// and the next instruction takes it, 2 us later ; the last T-state of CP (HL) and ADD HL,DE (T-state 3, start 8) sees
+// it. On CRTC 1 its HSYNC pin is 1 pixel later, INT falls on the pixel 8 : the T-state 3 misses it too, CP (HL) and
+// ADD HL,DE take it one instruction later at one alignment (intack, RealCpc README part 0). On CRTC 3, 4 the pin is
+// 1 us later, 2 pixels into the microsecond, in the chip of the counter : DEC DE sees it, the others take it 1 us
+// later. SHAKER #02E3 gives #59 on CRTC 0, 1, 2 and #58 on CRTC 3, 4. The positions are given for every alignment of
+// the chain with the HSYNC : the Z80 starts it on any microsecond.
 TEST(Compendium_27, InterruptOnTheLastTCycleOfEachInstruction)
 {
-   struct Ops { const char* name; std::vector<unsigned char> op; std::set<int> crtc012; std::set<int> crtc34; };
+   struct Ops { const char* name; std::vector<unsigned char> op; std::set<int> crtc02; std::set<int> crtc1; std::set<int> crtc34; };
    const Ops ops[] = {
-      { "NOP", { 0x00 }, { 2 }, { 3 } },
-      { "DEC DE", { 0x1B }, { 2, 3 }, { 2, 3 } },
-      { "CP (HL)", { 0xBE }, { 2, 3 }, { 3, 4 } },
-      { "ADD HL,DE", { 0x19 }, { 2, 3, 4 }, { 3, 4, 5 } },
+      { "NOP", { 0x00 }, { 2 }, { 2 }, { 3 } },
+      { "DEC DE", { 0x1B }, { 2, 3 }, { 2, 3 }, { 2, 3 } },
+      { "CP (HL)", { 0xBE }, { 2, 3 }, { 3, 4 }, { 3, 4 } },
+      { "ADD HL,DE", { 0x19 }, { 2, 3, 4 }, { 3, 4, 5 }, { 3, 4, 5 } },
    };
    const struct { CRTC::TypeCRTC type; const char* config; } machines[] = {
       { CRTC::HD6845S, "6128" }, { CRTC::UM6845R, "6128" }, { CRTC::MC6845, "6128" },
@@ -511,19 +514,19 @@ TEST(Compendium_27, InterruptOnTheLastTCycleOfEachInstruction)
          std::set<int> positions;
          for (int nops = 0; nops < 4; ++nops) positions.insert(AcknowledgeOnAChainOf(k.type, k.config, o.op, nops));
          const bool asic = (k.type == CRTC::AMS40489 || k.type == CRTC::AMS40226);
-         EXPECT_EQ(asic ? o.crtc34 : o.crtc012, positions);
+         EXPECT_EQ(asic ? o.crtc34 : (k.type == CRTC::UM6845R ? o.crtc1 : o.crtc02), positions);
       }
 }
 
 // Disquettes de test (CLAUDESTRAD, 2026-11-19), photos of real CPCs : INTPOS, INTPOS2, INTPOS3, INTREP, HALTPOS. On a
 // CRTC 1 (with or without M4), a chain of LD A,(nn) misses the interrupt at one of its 4 alignments, which the CRTC 2
-// takes : INTREP "LD A,(nn)" 64 65 66 67 on CRTC 1, 64 65 66 63 on CRTC 2. INC HL, LD (HL),A, LD A,R, NOP, EX (SP),HL :
-// the same on both, and as here. Sugarbox gives 2 3 4 5 on CRTC 0, 1, 2 ; the CRTC 1 needs 3 4 5 6 (the alignment of
-// C0 = 2 takes the interrupt one instruction, 4 us, later). Its HSYNC pin falls 1 pixel later than on CRTC 0, 2
-// (HSyncPinEdge) : that is enough only if the last read of LD A,(nn) samples INT between the pixels 4 and 5, while CP (HL)
-// and DEC DE (#02E3) sample on the T-state starts. No model explains both : not forced, measures asked (RealCpc README,
-// part 0, "INT CRTC 1"). CRTC 0 : only photos with an M4 (it delays INT), which give 3 4 5 6 too.
-TEST(Compendium_27, DISABLED_Crtc1LdANnMissesTheInterruptAtOneAlignment)
+// takes : INTREP "LD A,(nn)" 64 65 66 67 on CRTC 1, 64 65 66 63 on CRTC 2 (C0 = 3 4 5 6 against 2 3 4 5 here). INC HL,
+// LD (HL),A, LD A,R, NOP, EX (SP),HL : the same on both. intack (RealCpc, CRTC 1, 2026-12-02, 2 runs) : every instruction
+// that ends with a memory read (LD A,(nn), LD HL,(nn), LD A,(HL), CP (HL), LD A,(DE), ADD A,(IX+0)) misses it at one
+// alignment ; INC HL and NOP do not. Its last T-state is the T-state 3 of the microsecond, which starts on INT_n on
+// CRTC 1 only : the HSYNC pin 1 pixel later (HSyncPinEdge) plus the INT path of the 40010 (InterruptVisibleTState).
+// CRTC 0 : only photos with an M4 (it delays INT), which give 3 4 5 6 too.
+TEST(Compendium_27, Crtc1LdANnMissesTheInterruptAtOneAlignment)
 {
    const std::vector<unsigned char> ld_a_nn = { 0x3A, 0x00, 0x80 };
    std::set<int> crtc1, crtc2;

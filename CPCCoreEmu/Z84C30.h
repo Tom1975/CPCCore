@@ -39,6 +39,15 @@ public:
    void Init(ChannelId channel, IClockable* out_line, IClockable* int_line);
    IClockable* GetCounter(ChannelId channel);
 
+   // Interrupt : a channel with interrupts enabled that reaches zero sets its pending flip-flop and pulls /INT low
+   // (its int_line is pulsed to tell the board). The CTC holds /INT until the Z80A acknowledges it.
+   bool InterruptPending() const;
+   // Interrupt acknowledge (/M1 and /IORQ low) : the pending channel of highest priority (channel 0 first, the
+   // daisy chain inside the CTC) puts its vector on the bus (bits 7-3 written by the program, bits 2-1 the channel,
+   // bit 0 = 0) and its flip-flop is cleared. PROVISIONAL : the "under service" state that holds the lower priority
+   // channels until RETI is not modelled.
+   bool InterruptAcknowledge(unsigned char& vector);
+
 public:
    class CTCCounter : public IClockable
    {
@@ -78,10 +87,14 @@ public:
       bool reload_;
       IClockable* output_;
       IClockable* interrupt_;
+      // The CTC and the number of this channel, for its interrupt pending flip-flop
+      Z84C30* ctc_ = nullptr;
+      int index_ = 0;
    };
 
    unsigned char interrupt_vector_;
    
 
    CTCCounter channel_[4];
+   bool int_pending_[4] = { false, false, false, false };
 };

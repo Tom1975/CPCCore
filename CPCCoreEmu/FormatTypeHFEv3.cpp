@@ -106,8 +106,7 @@ bool FormatTypeHFEv3::CanLoad(const char* file_path)
       // Check for type of file from header
       unsigned char header[0x8] = {0};
       // check the 22 first char
-      fread(header, 1, 0x8, file);
-      if (memcmp(header, "HXCHFEV3", 8) == 0)
+      if (fread(header, 1, 0x8, file) == 0x8 && memcmp(header, "HXCHFEV3", 8) == 0)
       {
          can_load = true;
       }
@@ -149,14 +148,15 @@ int FormatTypeHFEv3::LoadDisk(const char* file_path, IDisk*& created_disk, ILoad
 }
 
 int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& created_disk,
-                            ILoadingProgress* loading_progress)
+                            ILoadingProgress* /*loading_progress*/)
 {
-   if (memcmp(buffer, "HXCHFEV3", 8) == 0)
+   // The header block is 0x200 bytes; anything shorter is not an HFE file.
+   if (buffer != nullptr && size >= 0x200 && memcmp(buffer, "HXCHFEV3", 8) == 0)
    {
       IDisk* new_disk = new IDisk();
 
       // Header
-      int index_buffer = 0;
+      size_t index_buffer = 0;
 
       Picfileformatheader header;
       //fread(&header, 1, sizeof(header), file);
@@ -165,6 +165,7 @@ int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& 
 
       // Number of sides
       new_disk->nb_sides_ = header.number_of_side;
+      if (new_disk->nb_sides_ > 2) new_disk->nb_sides_ = 2;
 
       for (int side = 0; side < new_disk->nb_sides_; side++)
       {
@@ -176,10 +177,11 @@ int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& 
       //fseek(file, 0x200, SEEK_SET);
       index_buffer = 0x200;
 
-      Pictrack* pck_trk = new Pictrack[header.number_of_track];
-      //fread(pck_trk, 1, sizeof(pck_trk) * header.number_of_track, file);
-      memcpy(pck_trk, &buffer[index_buffer], sizeof(Pictrack) * header.number_of_track);
-      index_buffer += sizeof(pck_trk) * header.number_of_track;
+      // Track LUT: the entries the file does not hold stay empty (offset 0, length 0)
+      Pictrack* pck_trk = new Pictrack[header.number_of_track]();
+      const size_t lut_size = sizeof(Pictrack) * header.number_of_track;
+      const size_t lut_available = (size - index_buffer < lut_size) ? size - index_buffer : lut_size;
+      memcpy(pck_trk, &buffer[index_buffer], lut_available);
 
       // Second part : (up to 1024 bytes) : Track offset LUT
       unsigned char* buffer1;
@@ -188,20 +190,23 @@ int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& 
       {
          // Track data
          //fseek(file, 0x200 * pck_trk[track].offset, SEEK_SET);
-         index_buffer = 0x200 * pck_trk[track].offset;
+         size_t track_index = 0x200 * static_cast<size_t>(pck_trk[track].offset);
 
-         // Read bytes
-         buffer1 = new unsigned char[pck_trk[track].track_len / 2];
-         buffer2 = new unsigned char[pck_trk[track].track_len / 2];
+         // Read bytes (an odd length leaves a last half byte, read as zeroes)
+         buffer1 = new unsigned char[(pck_trk[track].track_len + 1) / 2]();
+         buffer2 = new unsigned char[(pck_trk[track].track_len + 1) / 2]();
 
          int byte_to_read = pck_trk[track].track_len / 2;
          unsigned char buf[0x200];
          int index = 0;
          while (byte_to_read > 0)
          {
-            //fread(buf, 1, 0x200, file);
-            memcpy(buf, &buffer[index_buffer], 0x200);
-            index_buffer += 0x200;
+            // Blocks past the end of the file read as zeroes
+            const size_t block_available = (track_index < size) ? size - track_index : 0;
+            const size_t block_copied = (block_available < 0x200) ? block_available : 0x200;
+            if (block_copied > 0) memcpy(buf, &buffer[track_index], block_copied);
+            memset(buf + block_copied, 0, 0x200 - block_copied);
+            track_index += 0x200;
 
             unsigned int cnt = (byte_to_read < 0x100) ? byte_to_read : 0x100;
 
@@ -216,8 +221,9 @@ int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& 
          for (int side = 0; side < new_disk->nb_sides_; side++)
          {
             new_disk->side_[side].tracks[track].size = pck_trk[track].track_len * 4;
+            // Zeroed: SETINDEX and RAND set flags on top of the bit already there
             new_disk->side_[side].tracks[track].bitfield = new unsigned char[new_disk->side_[side].
-               tracks[track].size];
+               tracks[track].size]();
 
             // TODO : Multiple side
             unsigned char* buffer_in = ((side == 0) ? buffer1 : buffer2);
@@ -247,6 +253,12 @@ int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& 
                         break;
                      case SKIPBITS_OPCODE:
                         {
+                        // Its two operands must be in the track data
+                        if (buffer_in_counter + 2 >= (unsigned int)(pck_trk[track].track_len / 2))
+                        {
+                           buffer_in_counter += 3;
+                           break;
+                        }
                         unsigned int nb_bit_to_skip = buffer_in[buffer_in_counter+1];
                         for (int i = nb_bit_to_skip; i < 8; i++)
                            new_disk->side_[side].tracks[track].bitfield[buffer_out_counter++] = buffer_in[buffer_in_counter+2] >> ((i & 7)) & 1;
@@ -262,7 +274,10 @@ int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& 
                         break;
                      default:
                      {
-                        int dbg = 1;
+                        // Not an opcode (0x1F, 0x3F...): a plain data byte
+                        for (int i = 0; i < 8; i++)
+                           new_disk->side_[side].tracks[track].bitfield[buffer_out_counter++] = buffer_in[buffer_in_counter] >> ((i & 7)) & 1;
+                        buffer_in_counter++;
                         break;
                      }
                   }
@@ -291,7 +306,7 @@ int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& 
    }
 }
 
-int FormatTypeHFEv3::SaveDisk(const char* file_path, IDisk* disk, ILoadingProgress* loading_progress) const
+int FormatTypeHFEv3::SaveDisk(const char* file_path, IDisk* disk, ILoadingProgress* /*loading_progress*/) const
 {
    int ret = 1;
 
@@ -304,7 +319,7 @@ int FormatTypeHFEv3::SaveDisk(const char* file_path, IDisk* disk, ILoadingProgre
       unsigned char buffer[0x200];
       memset(buffer, 0xFF, sizeof(buffer));
 
-      Picfileformatheader header = {0xFF};
+      Picfileformatheader header = {};
       memcpy(header.header_signature, "HXCHFEV3", sizeof(header.header_signature));
       header.formatrevision = 0;
       header.number_of_track = disk->side_[0].nb_tracks;

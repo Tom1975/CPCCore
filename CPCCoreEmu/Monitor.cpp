@@ -1,25 +1,12 @@
 #include "stdafx.h"
 #include "Monitor.h"
+#include "LightPen.h"
 
 #include "VGA.h"
 
 
 #include <cmath>
-
-//#define PROF
-#ifdef PROF
-#define START_CHRONO  if(countLoop==0){QueryPerformanceFrequency((LARGE_INTEGER*)&freq);;QueryPerformanceCounter ((LARGE_INTEGER*)&s1);}
-#define STOP_CHRONO   if(countLoop==100000000){QueryPerformanceCounter ((LARGE_INTEGER*)&s2);totalcount++;total+=(DWORD)(((s2 - s1) * 1000000) / freq);t=total/totalcount;countLoop=0;_stprintf_s(s, 1024, _T("%s: %d us\n"),TXT_OUT_PROF, t);OutputDebugString (s);}else{countLoop++;}
-
-static __int64 s1, s2, freq, total = 0;
-static DWORD t = 0;
-static char s[1024];
-static int countLoop = 0;
-static int totalcount = 0;
-#else
-#define START_CHRONO
-#define STOP_CHRONO
-#endif
+#include <cstring>
 
 #define NBPIXELADDED 16
 
@@ -102,6 +89,19 @@ static double AfcCharge(double u)
    return current * std::exp((ramp - kNominalLine) / kRampMemory) * norm;
 }
 
+double Monitor::AfcChargeAt(double u)
+{
+   unsigned long long bits;
+   memcpy(&bits, &u, sizeof(bits));
+   const unsigned int index = (unsigned int)((bits * 0x9E3779B97F4A7C15ull) >> (64 - kAfcCacheBits));
+   if (afc_cache_key_[index] != bits)
+   {
+      afc_cache_key_[index] = bits;
+      afc_cache_value_[index] = AfcCharge(u);
+   }
+   return afc_cache_value_[index];
+}
+
 // Loop filter over 'pixels' pixels : exponential of the matrix of the network (C413, R418 + C414, R417)
 struct AfcFilterStep
 {
@@ -130,7 +130,7 @@ struct AfcFilterStep
 static const AfcFilterStep kFilterPixel(1.0);
 static const AfcFilterStep kFilterBlock(NBPIXELADDED);
 
-Monitor::Monitor(void) : memory_(0), playback_sync_(false),keyboard_(nullptr), horizontal_position_(0), horizontal_hold_(kStandardHorizontalHold)
+Monitor::Monitor(void) : horizontal_hold_(kStandardHorizontalHold), horizontal_position_(0),memory_(0), keyboard_(nullptr), playback_sync_(false)
 {
    playback_ = nullptr;
    int i, b;
@@ -140,6 +140,8 @@ Monitor::Monitor(void) : memory_(0), playback_sync_(false),keyboard_(nullptr), h
    screen_ = nullptr;
    frame_pacer_ = nullptr;
    elapsed_us_ = 0;
+   // No position has these bits (a NaN) : every entry starts empty
+   for (unsigned int k = 0; k < kAfcCacheSize; ++k) afc_cache_key_[k] = ~0ull;
 
 
    // Look up table
@@ -333,18 +335,37 @@ Monitor::~Monitor(void)
 }
 
 // Line period of the oscillator for a voltage of pin 1, in pixels
-double Monitor::LinePeriod() const
+static inline double OscillatorPeriod(double horizontal_hold, double pin1)
 {
-   double period = kNominalLine + horizontal_hold_ + kOscillatorGain * afc_pin1_;
+   double period = kNominalLine + horizontal_hold + kOscillatorGain * pin1;
    if (period < kNominalLine - kLockRange) period = kNominalLine - kLockRange;
    if (period > kNominalLine + kLockRange) period = kNominalLine + kLockRange;
    return period;
 }
 
+double Monitor::LinePeriod() const
+{
+   return OscillatorPeriod(horizontal_hold_, afc_pin1_);
+}
+
 void Monitor::Tick( )
 {
+   // Light sensors : the 16 pixels the GATE ARRAY just drew at the beam position (x_, line y_)
+   for (int i = 0; i < nb_light_sensors_; i++)
+   {
+      ILightSensor* sensor = light_sensors_[i];
+      if (sensor->AimY() != y_) continue;
+      const int aim_x = sensor->AimX();
+      if (aim_x >= x_ && aim_x < x_ + NBPIXELADDED && x_ < 1024 - 16 && video_buffer_ != nullptr)
+      {
+         const unsigned int pixel = static_cast<unsigned int>(video_buffer_[aim_x - x_ - NBPIXELADDED]);
+         unsigned int brightness = pixel & 0xFF;
+         if (((pixel >> 8) & 0xFF) > brightness) brightness = (pixel >> 8) & 0xFF;
+         if (((pixel >> 16) & 0xFF) > brightness) brightness = (pixel >> 16) & 0xFF;
+         sensor->Beam(brightness);
+      }
+   }
 
-   START_CHRONO
 
       ///////////////////////////////////
       // Display : Monitor Part
@@ -354,7 +375,7 @@ void Monitor::Tick( )
 
    // AFC loop, on the C-HSYNC of the GATE ARRAY (16.2.2)
    const unsigned short chsync_mask = gate_array_->chsync_mask_;
-   const double block_ramp = NBPIXELADDED / LinePeriod();
+   const double block_ramp = NBPIXELADDED / OscillatorPeriod(horizontal_hold_, afc_pin1_);
    if (chsync_mask == 0 && oscillator_ramp_ + block_ramp < 0.999)
    {
       // No C-HSYNC and no end of ramp in these pixels : the filter and the ramp in one step
@@ -371,12 +392,12 @@ void Monitor::Tick( )
          if ((chsync_mask >> pixel) & 1)
          {
             // Comparator : the true flyback start is 'flyback_phase_' pixels before the pixel 0 of the line
-            afc_pin1_ += AfcCharge(line_position_ + 0.5 + flyback_phase_ - horizontal_position_);
+            afc_pin1_ += AfcChargeAt(line_position_ + 0.5 + flyback_phase_ - horizontal_position_);
          }
          const double pin1 = kFilterPixel.m[0][0] * afc_pin1_ + kFilterPixel.m[0][1] * afc_c414_;
          afc_c414_ = kFilterPixel.m[1][0] * afc_pin1_ + kFilterPixel.m[1][1] * afc_c414_;
          afc_pin1_ = pin1;
-         const double period = LinePeriod();
+         const double period = OscillatorPeriod(horizontal_hold_, afc_pin1_);
          oscillator_ramp_ += 1.0 / period;
          ++line_position_;
          if (oscillator_ramp_ >= 1.0)
@@ -494,6 +515,8 @@ void Monitor::Tick( )
                   }
                   break;
                }
+               default:
+                  break;
             }
 
             int y = (((y_) % (RESY)));
@@ -533,13 +556,11 @@ void Monitor::Tick( )
 
    if (!playback_sync_)
    {
-      START_CHRONO
 
       // SNR value !
       if (playback_)playback_->Playback();
       playback_sync_ = true;
 
-      STOP_CHRONO
    }
 
    

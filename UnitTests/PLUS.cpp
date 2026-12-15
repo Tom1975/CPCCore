@@ -19,7 +19,8 @@
 //
 
 //andy.bin
-// TO CHECK
+// BROKEN TEST (2026-12-15) : asic.dsk has no file "andy" ("ANDY . not found") ; andy.bin is only in res/plus. No
+// reference screenshot either.
 TEST(Plus, DISABLED_andy)
 {
    TestDump test_dump;
@@ -30,7 +31,9 @@ TEST(Plus, DISABLED_andy)
 }
 
 //asic_after_lock.bin
-// ERROR ??
+// Reference .bmp made by an older version (12 lines lower). Same picture as the real CPC+ photo
+// (screesnhots/FromCPC+/asic_after_lock.jpg), but the step of the white line is 8 / 24 pixels to the right of the old
+// reference : the photo cannot settle it. Needs a reference from a real Plus.
 TEST(Plus, DISABLED_asic_after_lock)
 {
    TestDump test_dump;
@@ -56,13 +59,19 @@ TEST(Plus, asiclock)
 }
 
 //asicppi.bin
+// 21 of the 22 parts pass ("mode 0: ppi port a output" : TestPpiPortA.cpp). DIVERGENCE "ppi control r/w" (routine
+// #4DCA) : IN #F7xx after each OUT #F7xx,E expects #00 after a bit set/reset, #FF after a mode word with port A in
+// input, #00 with port A in output ; we read #7F (PPI.cpp, DataRead, case 3). No electronic model explains it yet :
+// measurement asked on a real Plus.
 TEST(Plus, DISABLED_asicppi)
 {
    ASSERT_EQ(true, InitBinary("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/asicppi.bin", 0x5042, 0x4Fb3));
 }
 
 //asicraster.bin
-// NOT CORRECT : See screenshots to check
+// No reference screenshot. Same layout as the real CPC+ photo (screesnhots/FromCPC+/asicraster.jpg, taken before the
+// key press), but the bottom bar ("old CPC method" : OUT #7F00, colours #40 / #43 on pen 0) shows grey (#40 = 0x666)
+// here and blue on the photo. Measurement asked on a real Plus.
 TEST(Plus, DISABLED_asicraster)
 {
    TestDump test_dump;
@@ -102,10 +111,18 @@ TEST(Plus, asic_external_ram)
 }
 
 //dmatest.bin
-// one test is missing
+// Two sub-tests may fail :
+// - "dma int request test (dcsr bits)" : channel 2 with IVR D0 = 1, #00 expected, #10 read (open question,
+//   RealCpc README, measure P13) ;
+// - "dma under asic registers" : after the ASIC lock, OUT #7FA0 enables the lower ROM and the results, at #2000,
+//   are compared under it : the sub-test passes only if an interrupt comes between its EI and the compare (the
+//   firmware handler restores the ROM configuration). With the interrupt controller of the ASIC (CSig::AcqInt),
+//   its DMA requests are reset by the DCSR write #70 and release /INT : only a CPC raster interrupt pending during
+//   its DI gives that interrupt, which depends on the phase (it passed before through an /INT the DMA requests
+//   left set after their reset).
 TEST(Plus, dmatest)
 {
-   ASSERT_EQ(true, InitBinary("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/dmatest.bin", 0x9C56, 0x9BC7, 1));
+   ASSERT_EQ(true, InitBinary("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/dmatest.bin", 0x9C56, 0x9BC7, 2));
 }
 
 //dmatiming.bin

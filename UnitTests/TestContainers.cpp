@@ -165,3 +165,167 @@ TEST(MediaContainer_Multiple_Zipped, test_multiple_zip)
    FAIL();
 }
 */
+/////////////////////////////////////////////////////////////
+/// Loaders fed with short or inconsistent buffers: they stay inside the
+/// buffer and either refuse it or load what it holds.
+#include <cstring>
+#include <fstream>
+#include <vector>
+#include "FormatTypeDSK.h"
+#include "FormatTypeHFE.h"
+#include "FormatTypeHFEv3.h"
+#include "Tape.h"
+
+namespace
+{
+   std::vector<unsigned char> DskHeader(unsigned char nb_tracks, unsigned char nb_sides, unsigned short track_size)
+   {
+      std::vector<unsigned char> buffer(0x100, 0);
+      memcpy(buffer.data(), "MV - CPCEMU Disk-File\r\nDisk-Info\r\n", 34);
+      buffer[0x30] = nb_tracks;
+      buffer[0x31] = nb_sides;
+      buffer[0x32] = track_size & 0xFF;
+      buffer[0x33] = track_size >> 8;
+      return buffer;
+   }
+
+   std::vector<unsigned char> HfeHeader(const char* signature, unsigned char nb_tracks, unsigned char nb_sides)
+   {
+      std::vector<unsigned char> buffer(0x200, 0xFF);
+      memcpy(buffer.data(), signature, 8);
+      buffer[8] = 0;            // format revision
+      buffer[9] = nb_tracks;
+      buffer[10] = nb_sides;
+      buffer[18] = 1;           // track list at 0x200
+      buffer[19] = 0;
+      return buffer;
+   }
+}
+
+TEST(LoaderBounds, DskShorterThanItsHeaderIsRefused)
+{
+   FormatTypeDSK dsk;
+   IDisk* disk = nullptr;
+   std::vector<unsigned char> buffer = DskHeader(40, 1, 0x1300);
+   EXPECT_NE(0, dsk.LoadDisk(buffer.data(), 0x80, disk, nullptr));
+   EXPECT_EQ(nullptr, disk);
+}
+
+TEST(LoaderBounds, DskTruncatedFileLoadsTheTracksItHolds)
+{
+   // 40 tracks announced, one track header present, its data cut short.
+   std::vector<unsigned char> buffer = DskHeader(40, 1, 0x1300);
+   std::vector<unsigned char> track(0x100, 0);
+   memcpy(track.data(), "Track-Info\r\n", 12);
+   track[0x10] = 0;     // track
+   track[0x11] = 0;     // side
+   track[0x14] = 2;     // N = 2 : 512 bytes
+   track[0x15] = 0xFF;  // more sectors than the header can describe
+   for (int k = 0; k < 29; k++)
+   {
+      track[0x18 + k * 8 + 2] = static_cast<unsigned char>(0xC1 + k);
+      track[0x18 + k * 8 + 3] = 2;
+   }
+   buffer.insert(buffer.end(), track.begin(), track.end());
+   buffer.insert(buffer.end(), 0x200, 0xE5);   // one sector of data only
+
+   FormatTypeDSK dsk;
+   IDisk* disk = nullptr;
+   ASSERT_EQ(0, dsk.LoadDisk(buffer.data(), buffer.size(), disk, nullptr));
+   ASSERT_NE(nullptr, disk);
+   EXPECT_EQ(1, disk->nb_sides_);
+   delete disk;
+}
+
+TEST(LoaderBounds, DskSideNumberAboveTheSideCountStaysOnTheDisk)
+{
+   std::vector<unsigned char> buffer = DskHeader(1, 1, 0x1300);
+   std::vector<unsigned char> track(0x100 + 0x1200, 0);
+   memcpy(track.data(), "Track-Info\r\n", 12);
+   track[0x11] = 7;     // side 7 on a single sided disk
+   track[0x14] = 2;
+   track[0x15] = 9;
+   buffer.insert(buffer.end(), track.begin(), track.end());
+
+   FormatTypeDSK dsk;
+   IDisk* disk = nullptr;
+   ASSERT_EQ(0, dsk.LoadDisk(buffer.data(), buffer.size(), disk, nullptr));
+   delete disk;
+}
+
+TEST(LoaderBounds, HfeShorterThanItsHeaderIsRefused)
+{
+   FormatTypeHFE hfe;
+   IDisk* disk = nullptr;
+   std::vector<unsigned char> buffer = HfeHeader("HXCPICFE", 80, 2);
+   EXPECT_NE(0, hfe.LoadDisk(buffer.data(), 0x40, disk, nullptr));
+   EXPECT_EQ(nullptr, disk);
+}
+
+TEST(LoaderBounds, HfeWithoutTrackListLoadsEmptyTracks)
+{
+   // Header only: the track list and the tracks are past the end of the file.
+   std::vector<unsigned char> buffer = HfeHeader("HXCPICFE", 80, 3);
+   FormatTypeHFE hfe;
+   IDisk* disk = nullptr;
+   ASSERT_EQ(0, hfe.LoadDisk(buffer.data(), buffer.size(), disk, nullptr));
+   ASSERT_NE(nullptr, disk);
+   EXPECT_EQ(2, disk->nb_sides_);
+   delete disk;
+}
+
+TEST(LoaderBounds, HfeTrackPastTheEndOfTheFileReadsAsZeroes)
+{
+   std::vector<unsigned char> buffer = HfeHeader("HXCPICFE", 1, 1);
+   std::vector<unsigned char> lut(0x200, 0);
+   lut[0] = 2; lut[1] = 0;          // track data at 0x400...
+   lut[2] = 0x01; lut[3] = 0x19;    // ...0x1901 bytes long (odd), file ends before
+   buffer.insert(buffer.end(), lut.begin(), lut.end());
+   buffer.insert(buffer.end(), 0x200, 0x55);
+
+   FormatTypeHFE hfe;
+   IDisk* disk = nullptr;
+   ASSERT_EQ(0, hfe.LoadDisk(buffer.data(), buffer.size(), disk, nullptr));
+   ASSERT_NE(nullptr, disk);
+   EXPECT_EQ(0x1901u * 4, disk->side_[0].tracks[0].size);
+   delete disk;
+}
+
+TEST(LoaderBounds, HfeV3UnknownOpcodeIsReadAsData)
+{
+   // 0x1F has the opcode pattern (low nibble 0xF) but is not an opcode; the
+   // loader used to loop on it for ever. A SKIPBITS at the very end lacks its
+   // operands.
+   std::vector<unsigned char> buffer = HfeHeader("HXCHFEV3", 1, 1);
+   std::vector<unsigned char> lut(0x200, 0);
+   lut[0] = 2; lut[1] = 0;
+   lut[2] = 0x00; lut[3] = 0x02;    // 0x200 bytes: 0x100 per side
+   buffer.insert(buffer.end(), lut.begin(), lut.end());
+   std::vector<unsigned char> data(0x200, 0x1F);
+   data[0xFF] = 0xCF;               // SKIPBITS, last byte of side 0
+   buffer.insert(buffer.end(), data.begin(), data.end());
+
+   FormatTypeHFEv3 hfe;
+   IDisk* disk = nullptr;
+   ASSERT_EQ(0, hfe.LoadDisk(buffer.data(), buffer.size(), disk, nullptr));
+   ASSERT_NE(nullptr, disk);
+   // 0x1F, LSB first: 1 1 1 1 1 0 0 0
+   EXPECT_EQ(1, disk->side_[0].tracks[0].bitfield[0] & 1);
+   EXPECT_EQ(0, disk->side_[0].tracks[0].bitfield[5] & 1);
+   delete disk;
+}
+
+TEST(LoaderBounds, EmptyTapFileIsAnError)
+{
+   { std::ofstream empty("empty.tap", std::ios::binary); }
+   CTape tape;
+   tape.InsertTape("empty.tap");
+   EXPECT_NE(0, tape.InsertTapeDelayed());
+}
+
+TEST(LoaderBounds, TapeBufferShorterThanTheHeaderIsUnknown)
+{
+   CTape tape;
+   unsigned char buffer[3] = { 'Z', 'X', 'T' };
+   EXPECT_EQ(-2, tape.InsertTape(buffer, sizeof(buffer)));
+}

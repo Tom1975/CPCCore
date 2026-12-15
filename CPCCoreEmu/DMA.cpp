@@ -158,9 +158,11 @@ void DMA::Execute()
       }
       if ((curent_instr_ & 0x4010) == 0x4010)
       {
-         interrupt_on_ = (memory_->GetIVR() & 0x01);
-         sig_->interrupt_io_data_ = (memory_->GetIVR() & 0xF8) | ((2 - channel_) << 1);
-         sig_->req_int_ = true;
+         // INT : sets the interrupt request flip-flop of the channel, DCSR bit 6 - channel (Arnold V 2.6, 2.7).
+         // It drives /INT and its vector is given by the priority encoder of the ASIC at the acknowledge
+         // (CSig::Propagate, CSig::AcqInt), not here : a request of another source before the acknowledge
+         // does not replace this one.
+         interrupt_on_ = true;
          unsigned char dcsr = memory_->GetDCSR();
          dcsr |= (0x40 >> channel_);
          memory_->SetDCSR(dcsr);

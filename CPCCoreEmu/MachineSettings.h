@@ -12,6 +12,9 @@
 
 
 #include "IConfiguration.h"
+#include <map>
+#include <string>
+#include <vector>
 #include "CRTC.h"
 
 class MachineSettings
@@ -102,6 +105,28 @@ public:
 	const char* GetKeyboardConfig() { return keyboard_config_.c_str(); };
 	void SetKeyboardConfig(const char* key_config) { keyboard_config_ = key_config; };
 
+	// Peripherals (section [Peripherals]) : device identifiers, "" for nothing plugged
+	// - expansion connector : the chain, in order (Expansion=playcity,multiface2)
+	// - printer connector : one device (Printer=dmp2000), a ready printer by default
+	// - joystick connector : COM1 and COM2 (Joystick1=joystick, Joystick2=)
+	const std::vector<std::string>& GetExpansionChain() const { return expansion_chain_; }
+	void SetExpansionChain(const std::vector<std::string>& chain) { expansion_chain_ = chain; }
+	const std::string& GetPrinterDevice() const { return printer_device_; }
+	void SetPrinterDevice(const std::string& id) { printer_device_ = id; }
+	const std::string& GetJoystickDevice(int common) const { return joystick_device_[common & 1]; }
+	// AUX socket of the Plus (Aux=trojan_phazer), nothing by default
+	const std::string& GetAuxDevice() const { return aux_device_; }
+	void SetAuxDevice(const std::string& id) { aux_device_ = id; }
+	void SetJoystickDevice(int common, const std::string& id) { joystick_device_[common & 1] = id; }
+	// Settings the devices declare (IDevice::Setting) : section [<device id>], key <setting key>, the value as a
+	// string ([dmp2000] AutoLineFeed=1, [rom_board] Socket_6=MyRom.rom). A value set here is kept until Save ; one
+	// never set is read from the file, 'default_value' when the file does not have it.
+	std::string GetDeviceSetting(const std::string& id, const std::string& key, const std::string& default_value) const;
+	void SetDeviceSetting(const std::string& id, const std::string& key, const std::string& value)
+	{
+		device_settings_[id][key] = value;
+	}
+
 protected:
 
 	// Keep track of loaded settings
@@ -141,7 +166,14 @@ protected:
 	// Keyboard
 	std::string keyboard_config_;
 
-	// External device default plugged
+	//////////////////////////
+	// Peripherals
+	std::vector<std::string> expansion_chain_;
+	std::string printer_device_;
+	std::string joystick_device_[2];
+	std::string aux_device_;
+	// Device settings set since the file was read : device id -> key -> value
+	std::map<std::string, std::map<std::string, std::string>> device_settings_;
 
 };
 

@@ -76,7 +76,9 @@ public:
    virtual bool IsDeadKey(unsigned int);
 
 
+   // Host input for the joystick plugged on COM1 (joy 0) or COM2 (joy 1) ; nothing plugged there : no effect
    virtual void JoystickAction (unsigned int joy, unsigned int action);
+   void ConnectJoystickPort(JoystickPort* port) override { joystick_port_ = port; }
 
    // A GX4000 is a console: only the Pause button (line 3 bit 3) and the two
    // joysticks (lines 6 and 9) are wired to the matrix, every other line reads
@@ -96,6 +98,7 @@ protected :
    Keymap keyboard_map_;
 
    bool* register_replaced_;
+   JoystickPort* joystick_port_ = nullptr;
 
    // Keyboard definition
    unsigned char keyboard_lines_ [10];

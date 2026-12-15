@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <vector>
 
 #include "IConfiguration.h"
 #include "IComponent.h"
@@ -14,70 +15,59 @@
 
 class PPI8255;
 
-#ifndef NOFILTER
-#include "tcn_tape_to_ppi.h"
-
-class Filter
+// Tape input of the CPC 6128 (EAR, J306 pin 4), from the Amendment Service Manual, "CPC6128 TAPE/SOUND section" :
+//  - EAR -> R312 100 -> C314 100 nF -> node X, biased by R310 18k (to VCC') and R313 10k (to GND), clamped by
+//    D301 (to VCC') and D302 (to GND) -> IC301 (LA6358) pin 7, non-inverting input.
+//  - Pin 6, inverting input : node Y, R311 18k / R314 10k, decoupled by C315 22 uF, and fed back from the output
+//    (pin 8) through R307 47k.
+//  - Pin 8 is CRDDATA, read by the PPI (port B, bit 7).
+// C314 and R310 // R313 make a first order high-pass at 244 Hz. The comparator has no hysteresis : R307 goes to
+// the decoupled reference, so the threshold only follows the mean of the output (22 uF x 5.6k = 0.12 s). Its span,
+// 0.42 V from a low to a high output, centres the threshold on the bias of X for a 50 % duty cycle.
+// The LA6358 is an operational amplifier used open loop, not a comparator : its output moves at 2.pi.GBW.(X - Y),
+// within its slew rate. A few millivolts past the threshold for a few microseconds (noise on a slow edge) do not
+// bring it to the threshold of the PPI.
+// The deck is outside of the model : a WAV of a deck holds the signal it gives on EAR.
+class EarInputStage
 {
 public:
-   Filter(int type_of_filter, bool lpf, double fe, double fc, int order);
-   virtual ~Filter();
-
-   void Init();
+   // frequency : of the samples ; volts_per_unit : volts on EAR for a sample of 1
+   void Prepare(double frequency, double volts_per_unit);
+   // Replaces each sample by what the PPI reads at its time : 1 high, -1 low
    void Filtrer(double* array, unsigned int nb_samples);
 
-protected:
-   volatile short int oldcw_;
-
-   int order_;
-   double *xv_;
-   double *yv_;
-   double gain_;
-   double * coefx_;
-   double * coefy_;
-
-}; 
-
-
-class IGenericFunction
-{
-public :
-   virtual void Filtrer(double* array, unsigned int nb_samples) = 0;
-};
-
-class StandardFilter : public IGenericFunction
-{
-public:
-   StandardFilter(int frequency, int type_of_hp_filter, float fc_hp, int order_hp, int type_of_lp_filter, float fc_lp, int order_lp, float gain);
-   virtual ~StandardFilter();
-
-   virtual void Filtrer(double* array, unsigned int nb_samples);
-
-protected:
-
-   Filter hp_filter_;
-   Filter lp_filter_;
-
-   float gain_;
-};
-
-class TcnFilter : public IGenericFunction
-{
-public:
-   TcnFilter() = default;
-   virtual ~TcnFilter() = default;
-
-   virtual void Filtrer(double* array, unsigned int nb_samples)
-   {
-      std::vector<double> v(array, array + nb_samples);
-      tcn_.Filtrer(v);
-      std::copy(v.begin(), v.end(), array);
-   }
+   // Volts on EAR for the loud blocks of a deck recording (PROVISIONAL : the level the volume of the deck gives
+   // is not known ; 0.3 to 3 V peak read the corpus alike)
+   static constexpr double kPeakVolts = 1.0;
 
 private:
-   TcnTapeToPPI tcn_;
+   static constexpr double kVcc = 5.0;          // VCC' : 5 V through R309 56 ohms, ~1 mA
+   static constexpr double kR312 = 100.0;
+   static constexpr double kRx = 1.0 / (1.0 / 18e3 + 1.0 / 10e3);  // R310 // R313
+   static constexpr double kBias = kVcc * 10.0 / 28.0;            // node X without signal
+   static constexpr double kC314 = 100e-9;
+   static constexpr double kRy = 1.0 / (1.0 / 18e3 + 1.0 / 10e3 + 1.0 / 47e3);  // R311 // R314 // R307
+   static constexpr double kC315 = 22e-6;
+   static constexpr double kDiode = 0.6;
+   static constexpr double kOutHigh = 3.5;      // LA6358 output high, on 5 V : VCC - 1.5 V
+   // PROVISIONAL : the LM358 typical values (the LA6358 is its equivalent)
+   static constexpr double kGbw = 1e6;          // Hz, unity gain bandwidth
+   static constexpr double kSlewRate = 0.3e6;   // V/s
+   static constexpr double kPpiThreshold = 1.4; // V, input of the 8255 (TTL levels)
+   // The EAR signal is taken as linear between two samples, over this number of steps
+   static constexpr unsigned int kSteps = 16;
+   double volts_per_unit_ = 1.0;
+   double decay_x_ = 0.0;         // C314 through R312 + R310 // R313
+   double decay_clamped_ = 0.0;   // C314 through R312, a diode conducting
+   double decay_y_ = 0.0;
+   double gain_step_ = 0.0;
+   double slew_step_ = 0.0;
+   bool started_ = false;
+   double c314_ = 0.0;            // voltage across C314, EAR side minus X side
+   double y_ = 0.0;
+   double output_ = 0.0;          // pin 8
+   double previous_ = 0.0;        // last sample, in volts
 };
-#endif
 
 class CTape : public IComponent, public IExternalSource, public ILoadingProgress
 {
@@ -196,24 +186,12 @@ public:
    virtual void SetProgress(int progress) { load_progress_ = progress; };
    virtual int GetCurrentProgress() { return load_progress_; }
 
-   void Filtre(double* array, unsigned int nb_samples, double frequency, unsigned int cut_frequency, int num_filter);
-   static void Gain(double* array, unsigned int nb_samples, double multiplier);
-   static void Shift(double* array, unsigned int nb_samples, double offset);
-
    int counter_sec_;
-   float filter_gain_;
-   float fc_hp_;
-   float fc_lp_;
-   int filter_order_lp_;
-   int filter_order_hp_;
-   int filter_type_lp_;
-   int filter_type_hp_;
-   bool use_tcn_filter_;
    unsigned int tape_length_;
 
    // Model of the tape input of the CPC, applied to the ideal pulses of a CDT/TZX : the
    // signal goes through an AC coupled amplifier and a comparator (LA6324) before the PPI.
-   // The defaults are those of the filter used for WAV files.
+   // The defaults are those of the filter formerly used for WAV files ; they load the CDT corpus.
    struct InputModel
    {
       bool enabled = true;
@@ -226,6 +204,32 @@ public:
       bool pure_pulses_only = true;
    };
    static void SetInputModel(const InputModel& model) { input_model_ = model; }
+
+   // What a WAV or VOC holds : the line output of a tape deck (through the input stage of the CPC), or the signal
+   // of the PPI (a square, only compared to its middle). Auto tells them from the shape of the signal.
+   enum class WavInput { Auto, Deck, Ppi };
+   static void SetWavInput(WavInput input) { wav_input_ = input; }
+   static WavInput GetWavInput() { return wav_input_; }
+
+   // Below this share of samples between the two levels, the recording is the square the PPI reads
+   static constexpr double kSquareThreshold = 0.12;
+   class SignalShape
+   {
+   public:
+      explicit SignalShape(double frequency);
+      void Add(double value);
+      // Share of the samples, in the 10 ms blocks with a signal, within 25 % of the middle of the block
+      double TransitionRatio() const;
+      // Peak amplitude of the loud blocks (half their span, 95th percentile)
+      double Level() const;
+      bool IsSquare() const;
+   private:
+      struct Block { double span; unsigned int transition; };
+      size_t block_size_;
+      std::vector<double> block_;
+      std::vector<Block> blocks_;
+      double LoudSpan() const;
+   };
 
    // Mechanics of the tape deck : the tape does not reach its speed as soon as the motor
    // is powered. Durations of the linear speed ramps, in ticks (4 MHz) ; 0 gives an
@@ -247,6 +251,7 @@ protected:
    // Moves every edge to the time the PPI sees it, through the input model
    void ApplyInputModel ();
    static InputModel input_model_;
+   static WavInput wav_input_;
    static Mechanics mechanics_;
    // Tape speed, from 0 to 1, and the fraction of tick not yet played
    double speed_ = 0.0;
@@ -271,35 +276,18 @@ protected:
    void AddSample ( unsigned int value,  double frequency , int& lenght);
 
    void HandleVOCData ( bool first, unsigned char* buffer, unsigned int data_length, unsigned char codec_id, double sample_rate, unsigned char nb_channels, unsigned char bit_per_sample
-#ifndef NOFILTER
-      , IGenericFunction* filter
-#endif
-   );
+      , EarInputStage* input_stage);
    int DecodeCSWBloc  ( unsigned char* buffer, unsigned int length, unsigned int sample_rate, unsigned char compress_type, unsigned int num_pulse );
    void DecodeTapBuffer ( unsigned char* tap_buffer, size_t length, unsigned char used_bit_in_last_byte );
    unsigned int DecodeTapBlock (unsigned char* tap_buffer, unsigned int offset, size_t length );
 
    double GetSampleValue ( unsigned char *chunk, unsigned int *offset, int nb_channels, int bit_per_sample );
    int SampleToPPI ( double val );
-   int ConvertSampleArray(bool first_call, double* value_array, int nb_samples, double frequency
-#ifndef NOFILTER
-      , IGenericFunction* filter
-#endif
-   );
-   static bool IsArraySquareWave(double* value_array, int nb_samples);
-   static bool IsArraySquareWave(unsigned char* value_tab, int nb_samples, int nb_channels, int bit_per_sample);
-
-#ifndef NOFILTER
-   void RemoveNoise ( double* array, unsigned int nb_samples, double frequency  );
-   void HighPass ( double* array, unsigned int nb_samples, double frequency );
+   // input_stage : the EAR input the samples go through (a deck recording), nullptr for a square of the PPI
+   int ConvertSampleArray(bool first_call, double* value_array, int nb_samples, double frequency, EarInputStage* input_stage);
+   bool UsePpiConversion(const SignalShape& shape);
 
 
-   void InitFilter(int type_of_filter, bool lpf, double fe, double fc, int order);
-   void Filtrer  ( double* array, unsigned int nb_samples );
-   void FiltrerPb ( double* array, unsigned int nb_samples, int type_of_filter, double fe, double fcb, double fch, int order );
-#endif
-
-   void TraceSamples ( double *chunk,  int nb_samples, double frequency);
 
    // Tape has been changed ?
    bool tape_changed_;

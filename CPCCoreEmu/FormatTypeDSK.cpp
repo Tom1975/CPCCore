@@ -24,8 +24,7 @@ bool FormatTypeDSK::CanLoad(const char* file_path)
       // Check for type of file from header
       unsigned char header[0x8] = {0};
       // check the 22 first char
-      fread(header, 1, 0x8, file);
-      if (memcmp(header, "MV - CPC", 8) == 0)
+      if (fread(header, 1, 0x8, file) == 0x8 && memcmp(header, "MV - CPC", 8) == 0)
       {
          can_load = true;
       }
@@ -67,9 +66,10 @@ int FormatTypeDSK::LoadDisk(const char* file_path, IDisk*& created_disk, ILoadin
 }
 
 int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& created_disk,
-                            ILoadingProgress* loading_progress)
+                            ILoadingProgress* /*loading_progress*/)
 {
-   if (memcmp(buffer, "MV - CPC", 8) == 0)
+   // The disk information block is 0x100 bytes; anything shorter is not a DSK.
+   if (buffer != nullptr && size >= 0x100 && memcmp(buffer, "MV - CPC", 8) == 0)
    {
       IDisk* new_disk = new IDisk();
 
@@ -86,7 +86,7 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
 
       // Size of tracks
       int size_of_track = (buffer[0x32] + ((buffer[0x33]) << 8)) - 0x100;
-      //m_NbSide = m_NbSide;
+      if (size_of_track < 0) size_of_track = 0;
 
       // Format disk on memory
       int i, j;
@@ -100,20 +100,26 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
 
 
       // Read the tracks
-      unsigned char* track_block = new unsigned char[size_of_track];
+      unsigned char* track_block = new unsigned char[size_of_track > 0 ? size_of_track : 1];
 
-      int index_buffer = 0x100;
+      size_t index_buffer = 0x100;
       for (j = 0; j < nb_tracks * new_disk->nb_sides_; j++)
       {
+         // A truncated file stops here: the tracks not read stay unformatted.
+         if (index_buffer + 0x100 > size) break;
+
          const unsigned char* header = &buffer[index_buffer];
          index_buffer += 0x100;
 
-         //fread(header, 0x100, 1, file);
          // Side number
          i = header[0x11];
+         if (i >= new_disk->nb_sides_) i = new_disk->nb_sides_ - 1;
 
-         //fread(TrackBlock, m_SizeOfTrack, 1, file);
-         memcpy(track_block, &buffer[index_buffer], size_of_track);
+         // Track data: what the file holds, zeroes past its end
+         const size_t available = (index_buffer < size) ? size - index_buffer : 0;
+         const size_t to_copy = (available < static_cast<size_t>(size_of_track)) ? available : size_of_track;
+         if (to_copy > 0) memcpy(track_block, &buffer[index_buffer], to_copy);
+         memset(track_block + to_copy, 0, size_of_track - to_copy);
          index_buffer += size_of_track;
          // Track number
          unsigned int tn = header[0x10];
@@ -122,11 +128,19 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
             // bug...
             tn = side_[i].nb_tracks - 1;
          }
+         // A track listed twice: the last one wins
+         if (side_[i].tracks[tn].sectors != nullptr)
+         {
+            for (k = 0; k < side_[i].tracks[tn].nb_sector; k++) delete[] side_[i].tracks[tn].sectors[k].data;
+         }
+         delete[] side_[i].tracks[tn].sectors;
+         side_[i].tracks[tn].sectors = nullptr;
+
+         // N above 8 gives the 0x8000 bytes of N = 8 (and keeps the shift defined)
          unsigned char sector_size = side_[i].tracks[tn].sz = header[0x14];
-         //Sz = sectorSize_L;
-         side_[i].tracks[tn].sector_size = (0x80 << sector_size);
-         // Number of sector
-         side_[i].tracks[tn].nb_sector = header[0x15];
+         side_[i].tracks[tn].sector_size = (0x80 << (sector_size > 8 ? 8 : sector_size));
+         // Number of sector : the sector information list ends with the 0x100 header (29 entries)
+         side_[i].tracks[tn].nb_sector = header[0x15] > 29 ? 29 : header[0x15];
          side_[i].tracks[tn].gap3 = header[0x16];
          side_[i].tracks[tn].gap3_filter = 0x4E; // header [0x17];
          side_[i].tracks[tn].sectors = new Sector[side_[i].tracks[tn].nb_sector];
@@ -147,9 +161,15 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
          unsigned int offset = 0;
          for (k = 0; k < side_[i].tracks[tn].nb_sector; k++)
          {
-            side_[i].tracks[tn].sectors[k].data = new unsigned char[side_[i].tracks[tn].sector_size];
-            memcpy(side_[i].tracks[tn].sectors[k].data, &track_block[offset], side_[i].tracks[tn].sector_size);
-            offset += side_[i].tracks[tn].sector_size;
+            const unsigned int sector_bytes = side_[i].tracks[tn].sector_size;
+            side_[i].tracks[tn].sectors[k].data = new unsigned char[sector_bytes];
+            // Sectors past the track size declared in the header read as zeroes
+            const unsigned int in_track = (offset < static_cast<unsigned int>(size_of_track))
+                                             ? static_cast<unsigned int>(size_of_track) - offset : 0;
+            const unsigned int copied = (in_track < sector_bytes) ? in_track : sector_bytes;
+            if (copied > 0) memcpy(side_[i].tracks[tn].sectors[k].data, &track_block[offset], copied);
+            memset(side_[i].tracks[tn].sectors[k].data + copied, 0, sector_bytes - copied);
+            offset += sector_bytes;
          }
       }
       delete[]track_block;
@@ -204,7 +224,7 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
    return FILE_ERROR;
 }
 
-int FormatTypeDSK::SaveDisk(const char* file_path, IDisk* disk, ILoadingProgress* loading_progress) const
+int FormatTypeDSK::SaveDisk(const char* /*file_path*/, IDisk* /*disk*/, ILoadingProgress* /*loading_progress*/) const
 {
    return NOT_IMPLEMENTED;
 }
@@ -230,7 +250,6 @@ int FormatTypeDSK::FillTrack(unsigned char* track_buffer, int side, int track)
    // GAP 1 : 50 byte with 0x4E value
    for (j = 0; j < 50; j++) load_disk_index = IDisk::AddByteToTrack(track_buffer, load_disk_index, 0x4E);
 
-   unsigned int last_valid_data = 0;
 
    // Then, each sectors :
    for (unsigned int s = 0; s < side_[side].tracks[track].nb_sector; s++)

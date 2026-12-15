@@ -480,8 +480,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01D6": {
-  "verdict": "doute",
-  "why": "zone du haut : texte chez Sugarbox, hexa sur la photo, Amspirit et Amspirit-lite ; corps identique"
+  "verdict": "ok",
+  "why": "capture prise à l'émission du code, pendant le passage du test B au test C : pas comparable à la photo. Page établie (environ 6 s après #01D7) = photo du site et du CRTC 1 de l'utilisateur (hexa en haut, un bloc A00/B00, texte dessous). Le CRTC 1 alterne deux trames une sur deux (parité après R.F.D., modèle P9) : la page scintille aussi sur le vrai CPC (constaté le 2026-12-02)."
  },
  "01D7": {
   "verdict": "ko",

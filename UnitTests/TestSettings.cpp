@@ -145,3 +145,35 @@ TEST(Settings, save_then_load_gives_the_same_configuration)
    EXPECT_STREQ("CART/test.cpr", loaded.GetDefaultCartridge());
    EXPECT_STREQ("SPANISH", loaded.GetKeyboardConfig());
 }
+
+// A machine settings file written on Windows names its cartridge with '\' (CART\plus_en.cpr) : the cartridge is
+// found on every system, as with '/'.
+TEST(Settings, cartridge_path_with_backslashes_loads_the_cartridge)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   std::unique_ptr<EmulatorEngine> machine(new EmulatorEngine());
+   display.Init(false);
+   display.Show(false);
+   machine->SetDirectories(&dirImp);
+   machine->SetLog(&log);
+   machine->SetConfigurationManager(&conf_manager);
+   machine->Init(&display, &soundFactory);
+   machine->GetMem()->Initialisation();
+   machine->LoadConfiguration("CONF/CPC6128PLUSFR.cfg");
+   machine->Reinit();
+   const unsigned int crc_default = machine->GetMem()->GetCartridgeCrc();
+
+   machine->GetSettings()->SetDefaultCartridge("CART/plus_en.cpr");
+   machine->UpdateComputer();
+   const unsigned int crc_slash = machine->GetMem()->GetCartridgeCrc();
+   ASSERT_NE(crc_default, crc_slash);
+
+   machine->GetSettings()->SetDefaultCartridge("CART/AmstradPlus.f4.cpr");
+   machine->UpdateComputer();
+   ASSERT_EQ(crc_default, machine->GetMem()->GetCartridgeCrc());
+
+   machine->GetSettings()->SetDefaultCartridge("CART\\plus_en.cpr");
+   machine->UpdateComputer();
+   EXPECT_EQ(crc_slash, machine->GetMem()->GetCartridgeCrc());
+}

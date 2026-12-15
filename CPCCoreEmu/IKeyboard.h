@@ -1,5 +1,7 @@
 #pragma once
 
+class JoystickPort;
+
 class IKeyboardHandler
 {
 public:
@@ -16,6 +18,8 @@ public:
    virtual unsigned char GetKeyboardMap(int index) = 0;
    virtual void Init(bool* register_replaced) = 0;
    virtual void ForceKeyboardState(unsigned char key_states[10]) = 0;
+   // Joystick connector, whose switches close on rows 9 and 6 of the matrix
+   virtual void ConnectJoystickPort(JoystickPort* /*port*/) {}
 }; 
 
 class IKeyboard 

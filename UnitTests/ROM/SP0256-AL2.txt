@@ -1,0 +1,8 @@
+SP0256-AL2.BIN : internal ROM of the General Instrument SP0256-AL2 speech processor (2 KB, CRC32 B504AC15,
+SHA1 e60fcb5fa16ff3f3b69d36c7a6e955744d3feafc).
+
+Microchip, Inc. holds the copyright to the SP0256-AL2 ROM image and retains the intellectual property rights to the
+algorithms and data it contains. Microchip allowed its distribution with this copyright acknowledged (e-mail of its
+legal department to Joe Zbiciak, 9 August 2007, published on http://spatula-city.org/~im14u2c/sp0256-al2/).
+
+Source : al2.bin from that page, the bits of each byte reversed (the bit order of the MAME dump sp0256-al2.bin).

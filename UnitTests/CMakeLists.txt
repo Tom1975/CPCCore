@@ -41,6 +41,8 @@ add_executable( unitTests
 						   PLUS.cpp
 						   Test.cpp 
                      TestAutorun.cpp 
+                     TestPerfBench.cpp
+                     TestRoudoudouCpr.cpp
                      TestContainers.cpp 
                      TestCprLoader.cpp
                      Test_Dumps.cpp 
@@ -51,6 +53,7 @@ add_executable( unitTests
                      TestFDC.cpp
                      TestGx4000Keyboard.cpp
                      TestGx4000PortB.cpp
+                     TestPpiPortA.cpp
 						   TestSettings.cpp
                      TestZ80.cpp 
 						   TestUtils.h
@@ -61,6 +64,7 @@ add_executable( unitTests
                      TestZ84C30.cpp
                      TestDebugMemory.cpp
                      TestTapeInputModel.cpp
+                     TestTapeWav.cpp
                      TestSnapshot.cpp
                      TestSnapshotMachineType.cpp
                      TestStateDeterminism.cpp
@@ -77,6 +81,17 @@ add_executable( unitTests
                      TestMachineStateRam.cpp
                      TestMachineStateSize.cpp
                      TestMachineStateExpansions.cpp
+                     TestExpansionPort.cpp
+                     TestPrinterPort.cpp
+                     TestJoystickPort.cpp
+                     TestPeripheralsConfig.cpp
+                     TestDeviceDefinitions.cpp
+                     TestHostStorage.cpp
+                     TestFatImageStorage.cpp
+                     TestAlbireo.cpp
+                     TestSpeech.cpp
+                     TestM4Board.cpp
+                     TestSymbiface2.cpp
                      TestReset.cpp
                      TestAsicPalette.cpp
                      TestAsicDma.cpp

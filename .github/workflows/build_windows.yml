@@ -10,6 +10,13 @@ env:
 
 jobs:
   build:
+    # The tests take most of the job : 3 runners share them (ctest -I : every third test, so the long tape dumps
+    # are spread). Each runner builds.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3 ]
+    name: build (${{ matrix.part }})
     runs-on: windows-latest
             
     steps:
@@ -24,23 +31,29 @@ jobs:
 
     - name: Build
       # Build your program with the given configuration
-      run: cmake --build ${{github.workspace}}\build --config ${{env.BUILD_TYPE}}
+      run: cmake --build ${{github.workspace}}\build --config ${{env.BUILD_TYPE}} --parallel
 
     - name: Test
       # The UnitTests directory only: from the build root, ctest also lists the
       # tests of the vendored zlib, which are not built.
       working-directory: ${{github.workspace}}\build\UnitTests
-      # One process per test, so they run in parallel.
-      run: ctest -j %NUMBER_OF_PROCESSORS% -C ${{env.BUILD_TYPE}} --output-on-failure
+      # One process per test, so they run in parallel. The measured durations (UnitTests/ctest_cost.txt)
+      # start the longest tests first.
+      run: |
+        if not exist Testing\Temporary mkdir Testing\Temporary
+        copy /Y ${{github.workspace}}\UnitTests\ctest_cost.txt Testing\Temporary\CTestCostData.txt
+        ctest -j %NUMBER_OF_PROCESSORS% -C ${{env.BUILD_TYPE}} -I ${{ matrix.part }},,3 --output-on-failure
       shell: cmd
 
     - name: Install
+      if: ${{ matrix.part == 1 }}
       # Build your program with the given configuration
       run: |
         cmake --install ${{github.workspace}}\build
         dir ${{github.workspace}}\build\UnitTests\Release
         
     - name: Archive zip
+      if: ${{ matrix.part == 1 }}
       uses: actions/upload-artifact@v4
       with:
           name: CPCCore_Win

@@ -181,7 +181,7 @@ std::vector<int> ScreenAfterOnOff(const char* cfg, bool upset, int ticks_before_
    machine->OnOff();
    for (int i = 0; i < 250; ++i) machine->RunTimeSlice(true);
 
-   const int* buffer = display.GetVideoBuffer(0);
+   const int* buffer = display.VideoRows(0);
    std::vector<int> screen(buffer, buffer + kScreenInts);
    delete machine;
    return screen;
