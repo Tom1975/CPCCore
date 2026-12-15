@@ -1,0 +1,426 @@
+{
+ "INTPOS_0": {
+  "verdict": "doute",
+  "note": "Photo CRTC 0 avec M4 seulement : LD A,(nn) 3284 3285 3286 3283 (Sugarbox 3282 en D=2, comme CLAUDESTRAD). La M4 retarde l'interruption : photo sans M4 à faire."
+ },
+ "INTPOS_1": {
+  "verdict": "ko",
+  "note": "Photos CRTC 1 avec et sans M4 : LD A,(nn) 3284 3285 3286 3283 ; Sugarbox 3282 en D=2 et D=6 (interruption vue un cycle trop tôt sur CRTC 1). EX (SP),HL et NOP conformes."
+ },
+ "INTPOS_2": {
+  "verdict": "ok",
+  "note": "Photos CRTC 2 avec M4 : 3284 3285 3282 3283, identique."
+ },
+ "INTPOS2_0": {
+  "verdict": "doute",
+  "note": "Photo CRTC 0 avec M4 : LD A,(nn) 3276 3273 3274 3275 ; Sugarbox 3272 en D=0. Photo sans M4 à faire."
+ },
+ "INTPOS2_1": {
+  "verdict": "ko",
+  "note": "Photos CRTC 1 sans M4 : LD A,(nn) 3276 3273 3274 3275 ; Sugarbox 3272 en D=0 et D=4. Même cause que INTPOS_1."
+ },
+ "INTPOS2_2": {
+  "verdict": "ok",
+  "note": "Photo CRTC 2 sans M4 : 3272 3273 3274 3275, identique."
+ },
+ "INTPOS3_1": {
+  "verdict": "ko",
+  "note": "Photo CRTC 1 sans M4 : LD A,(nn) 3264 3265 3266 3267 ; Sugarbox 3263 en D=3 et D=7. Même cause."
+ },
+ "INTREP_1": {
+  "verdict": "ko",
+  "note": "Photos CRTC 1 sans M4 (à chaud et à froid) : LD A,(nn) 64 65 66 67 ; Sugarbox 63 en D=3 et D=7. Autres lignes conformes à CLAUDESTRAD."
+ },
+ "INTREP_2": {
+  "verdict": "ok",
+  "note": "Photos CRTC 2 sans M4 : LD A,(nn) 64 65 66 63, identique."
+ },
+ "HALTPOS_1": {
+  "verdict": "ko",
+  "note": "Photo CRTC 1 sans M4 : K=0 3276 3277 3278 3279 ... K=15 3272 3273 3270 3271 (= CLAUDESTRAD) ; Sugarbox décalé d'une frontière (3275 en D=3 dès K=0). Même cause."
+ },
+ "HALTPOS_2": {
+  "verdict": "ok",
+  "note": "Photo CRTC 2 sans M4 : identique (K=15 3272 3269 3270 3271)."
+ },
+ "INTLAT_0": {
+  "verdict": "doute",
+  "note": "11 lignes sur 12 identiques (photo CRTC 0 avec M4). NOP (1re mesure) : vrai 30678, Sugarbox 30718. La 1re mesure varie d'une machine à l'autre (30642 à 30678) et dans CLAUDESTRAD."
+ },
+ "INTLAT_1": {
+  "verdict": "doute",
+  "note": "11 lignes sur 12 identiques (photo CRTC 1 sans M4). NOP : vrai 30656, Sugarbox 30718."
+ },
+ "INTLAT_2": {
+  "verdict": "doute",
+  "note": "11 lignes sur 12 identiques (photo CRTC 2 sans M4). NOP : vrai 30642, Sugarbox 30718."
+ },
+ "VSINT_0": {
+  "verdict": "ok",
+  "note": "Photo CRTC 0 (M4) identique : 3169/3166/3170/3165, 3297 a 3297."
+ },
+ "VSINT_1": {
+  "verdict": "ok",
+  "note": "Photos CRTC 1 sans M4 identiques."
+ },
+ "VSINT_2": {
+  "verdict": "doute",
+  "note": "Réglage demo R2=50 R3=&0D : le vrai CRTC 2 (M4) se bloque et l'image défile (pas de VSYNC : fantôme ?) ; Sugarbox et le compendium (schéma p156) donnent une VSYNC avec R3l=13, Sugarbox se bloque ailleurs, image stable. Test DISABLED_, mesure RUN\"CRTC\" touche 4 (2026-11-20)."
+ },
+ "PPIRACE_0": {
+  "verdict": "doute",
+  "note": "Aléatoire. Vrai (CRTC 0, M4) : 41335 / 3000 / 304, valeurs fausses 00 00 5A 5A 00 5A 00 00 ; Sugarbox 41338 / 3000 / 284, 00 partout."
+ },
+ "PPIRACE_1": {
+  "verdict": "doute",
+  "note": "Aléatoire. Vrai : 41342 / 3000 / 300 ; Sugarbox 41338 / 3000 / 284 (un peu bas)."
+ },
+ "PPIRACE_2": {
+  "verdict": "doute",
+  "note": "Aléatoire. Vrai (sans M4) : 41338 / 3000 / 307 ; Sugarbox 41338 / 3000 / 284."
+ },
+ "PALA14_0": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 (PAL sélectionné par A15 seul) : 16 / 16 / 16 comme la photo CRTC 0."
+ },
+ "PALA14_1": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 : 16 / 0 / 16 comme la photo CRTC 1 (&3FC4 gâché par le CRTC 1 qui lit en même temps, PROVISIONAL P10)."
+ },
+ "PALA14_2": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 : 16 / 16 / 16 comme la photo CRTC 2."
+ },
+ "PALA14B_0": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 : C4, C5 pris quel que soit R15, comme la photo CRTC 0."
+ },
+ "PALA14B_1": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 : C0 avec R15=&00, C4 sinon, comme la photo CRTC 1 (conflit de bus, PROVISIONAL P10)."
+ },
+ "PALA14B_2": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 : comme la photo CRTC 2."
+ },
+ "HSYNCPOS_0": {
+  "verdict": "doute",
+  "note": "Écran dépendant du moniteur (colonnes ondulées). Photos CRTC 0 avec M4 : même structure ; à mesurer comme T5 (donnée pour le modèle AFC)."
+ },
+ "HSYNCPOS_1": {
+  "verdict": "doute",
+  "note": "Photo CRTC 1 sur CTM : colonnes ondulées par bandes comme Sugarbox ; amplitude et forme à mesurer (modèle AFC)."
+ },
+ "HSYNCPOS_2": {
+  "verdict": "doute",
+  "note": "Photos CRTC 2 avec M4 : même structure ; à mesurer."
+ },
+ "CRTCTEST_0": {
+  "verdict": "doute",
+  "note": "&BE00 : vrai CRTC 0 (photo GT65) min 120 max 255 ; vrai CRTC 0 (photo CTM644, kris) 255 fixe = Sugarbox. Deux variantes de CRTC 0 ? Le reste conforme."
+ },
+ "CRTCTEST_1": {
+  "verdict": "ok",
+  "note": "Photo CRTC 1 (ancienne version du programme, sans la partie Comportement) : R12 0, R31 255, &BE00 min 0 max 32, identique."
+ },
+ "CRTCTEST_2": {
+  "verdict": "ok",
+  "note": "Photo CRTC 2 (GT65) : identique, VSYNC 103 contre 102 dans Sugarbox (pas de 10 us), TIME 84."
+ },
+ "R0ZTEST_0": {
+  "verdict": "doute",
+  "note": "Deux vrais CRTC 0 divergent d'une µs : photo GT65 OUTI C0~66 1434, OUT(C),A C0~64 1438 et C0~66 1434 ; photo CTM644 (kris) 1438, 1463, 1438 = Sugarbox. Le reste identique. Puces CRTC 0 à identifier."
+ },
+ "R0ZTEST_1": {
+  "verdict": "ok",
+  "note": "Photos CRTC 1 : colonne mesurée identique (42 640 21 618 1429 362 1424 357)."
+ },
+ "R0ZTEST_2": {
+  "verdict": "ok",
+  "note": "Corrigé (2026-11-20) : R0=0 C4=38 C9=7 donne 1429 / 2496 comme la photo GT65 (DL du CRTC 2 cadencé par le début de ligne seulement, P11)."
+ },
+ "Z80TYPE_1": {
+  "verdict": "ok",
+  "note": "Photos (machine CRTC 1, M4) identiques : NMOS, SCF/CCF 255 x &28, P/V 0 : 50 fois."
+ },
+ "Z80TYPE_2": {
+  "verdict": "ok",
+  "note": "Photos (machine CRTC 2, M4) identiques."
+ },
+ "KUKU_0": {
+  "verdict": "doute",
+  "note": "Photo CRTC 0 : ligne continue ; compendium 18.3.2 et Sugarbox : tirets (comme le CRTC 2 réel). Contradiction photo/compendium : test DISABLED_, puces CRTC 0 à identifier (les deux CRTC 0 divergent aussi sur R0ZTEST)."
+ },
+ "KUKU_1": {
+  "verdict": "ok",
+  "note": "Rien à l'écran, conforme au compendium (pas de photo)."
+ },
+ "KUKU_2": {
+  "verdict": "ok",
+  "note": "Photo CRTC 2 : ligne en tirets, comme Sugarbox."
+ },
+ "VSYNCTST_0": {
+  "verdict": "ok",
+  "note": "Corrigé (2026-11-20) : le moniteur suit la C-VSYNC du Gate Array (fin de la 2e HSYNC, 16.2.3) ; l'image monte d'une rangée au bord rouge comme sur la photo."
+ },
+ "VSYNCTST_1": {
+  "verdict": "ok",
+  "note": "Corrigé (2026-11-20) : le moniteur suit la C-VSYNC du Gate Array (fin de la 2e HSYNC, 16.2.3) ; l'image monte d'une rangée au bord rouge comme sur la photo."
+ },
+ "VSYNCTST_2": {
+  "verdict": "ok",
+  "note": "Corrigé (2026-11-20) : le moniteur suit la C-VSYNC du Gate Array (fin de la 2e HSYNC, 16.2.3) ; l'image monte d'une rangée au bord rouge comme sur la photo."
+ },
+ "FDCRES_1": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 (8e82fbd) : GAP 4B jusqu'à l'index, résultat C, 2^N, SC, N : identique à la photo, 12 lignes sur 12."
+ },
+ "FDCRES_0": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 : comme FDCRES_1."
+ },
+ "FDCRES_2": {
+  "verdict": "ok",
+  "note": "Corrigé 2026-11-19 : comme FDCRES_1."
+ },
+ "READYTST_1": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Photo : READY après 27 28 28 trames, coupure -> 0 trame, READ ID réussi à 31 trames, ST0 48/00. Sugarbox : 8 8 8, 1, 9 : montée du moteur trop courte et READY retombe en 1 trame."
+ },
+ "READYTST_0": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Comme CRTC 1."
+ },
+ "READYTST_2": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Comme CRTC 1."
+ },
+ "SEEKJIT_1": {
+  "verdict": "ko",
+  "note": "Pas corrigé 2026-11-19 : 214 tours (26,5 ms) contre 183/184 (30,3 ms) ; reste la durée de la boucle FDC."
+ },
+ "SEEKJIT2_1": {
+  "verdict": "ok",
+  "note": "Photo identique : 1894, aucun changement, 81 20 02/00."
+ },
+ "SEEKJIT3_1": {
+  "verdict": "ko",
+  "note": "Photo : 1213 tours, 164.9 us ; Sugarbox 1615 / 123.8 us. Résultat de SENSE INTERRUPT prêt trop tôt (~36 us) : mesure demandée (FDCTEST2)."
+ },
+ "SEEKJIT4_1": {
+  "verdict": "ko",
+  "note": "Pas de piste corrigé 2026-11-19 (2 x (16 - SRT) ms, horloge 4 MHz) : en temps, 32 pistes = 439 ms (vrai 456). Reste la durée de la boucle SENSE INTERRUPT (124 contre 165 us) : en tours, 103 214 436 881 1770 3547 contre 97 184 ~350 700 1388 2764."
+ },
+ "HSYNCW_1": {
+  "verdict": "doute",
+  "note": "Écran du moniteur (bandes décalées) : même structure que la photo CRTC 1 ; à mesurer comme T5 (modèle AFC). Bande du bas colorée sur la photo, pas dans Sugarbox."
+ },
+ "CADRAGE_0": {
+  "verdict": "doute",
+  "note": "Grille de cadrage : photos CTM644, GT65, CM14 = zone visible de chaque moniteur. Donnée pour régler la fenêtre visible, pas un défaut."
+ },
+ "CADRAGE_1": {
+  "verdict": "doute",
+  "note": "Comme CADRAGE_0."
+ },
+ "CADRAGE_2": {
+  "verdict": "doute",
+  "note": "Comme CADRAGE_0."
+ },
+ "HALTTEST_0": {
+  "verdict": "doute",
+  "note": "Photo GT65 (CRTC 0) : barres groupées en haut à gauche, Sugarbox (= CLAUDESTRAD) au centre plus bas. Photos marquées v1/v2 : peut-être une autre version du programme. À vérifier."
+ },
+ "HALTTEST_2": {
+  "verdict": "doute",
+  "note": "Comme HALTTEST_0 (photo CRTC 2 GT65)."
+ },
+ "AYLECT_1": {
+  "verdict": "ok",
+  "note": "Photo identique (07 09 0C partout, &38 puis 8 : FF 07)."
+ },
+ "AYSEQ_1": {
+  "verdict": "ok",
+  "note": "Photo identique (séries 1 et 2, 00 en fin)."
+ },
+ "NMICUR_0": {
+  "verdict": "inconnu",
+  "note": "Sugarbox rend FFFF : PlayCity non branchée dans la configuration du banc. CLAUDESTRAD 027F. À relancer avec la PlayCity."
+ },
+ "NMICUR_1": {
+  "verdict": "inconnu",
+  "note": "Comme NMICUR_0."
+ },
+ "NMICUR_2": {
+  "verdict": "inconnu",
+  "note": "Comme NMICUR_0."
+ },
+ "PCSON_0": {
+  "verdict": "inconnu",
+  "note": "Essai sonore (PlayCity) : à juger au son, et PlayCity à brancher dans le banc."
+ },
+ "PCSON_1": {
+  "verdict": "inconnu",
+  "note": "Comme PCSON_0."
+ },
+ "PCSON_2": {
+  "verdict": "inconnu",
+  "note": "Comme PCSON_0."
+ },
+ "PLUSDMA_plus": {
+  "verdict": "ok",
+  "note": "Corrigé (2026-11-20, non commité) : séquenceur DMA (lectures puis exécutions à partir de la 3e µs après la HSYNC) et écriture du prédiviseur mémorisée jusqu'à la HSYNC suivante. Sections A, B et C identiques à la photo (128 valeurs). Avant : 037 partout en A, tableau C décalé d'une ligne."
+ },
+ "PLUSDMA2_plus": {
+  "verdict": "ko",
+  "note": "Rouge (PRI) et vert (DMA canal 0, 3 µs après) comme la photo après correction. Le rectangle jaune (canal 2, 3 canaux) est absent sur la photo, présent dans Sugarbox à +7 µs : non expliqué (RealCpc README P12, vidéo demandée). Mesure P12 (realcpc.dsk, RUN\"PLUS\", touche 1) écrite pour trancher : pause à 1, 2, 3 canaux."
+ },
+ "PLUSIM2_plus": {
+  "verdict": "ok",
+  "note": "Conforme (2026-11-20). Les valeurs dépendent de la phase de départ (synchro VSYNC par boucle de 8 µs, compteur de 10 µs) : sur 10 instants de touche, 2 phases (1504, 1507) donnent les 30 valeurs de la photo, les autres ±1 ici ou là. L'essai ne départage pas à ±1."
+ },
+ "INKBORD_0": {
+  "verdict": "doute",
+  "note": "Écran graphique à lire au pixel (bords des zones noires) : photos CRTC 0 et 2 avec M4 à comparer finement."
+ },
+ "INKBORD_1": {
+  "verdict": "doute",
+  "note": "Comme INKBORD_0."
+ },
+ "INKBORD_2": {
+  "verdict": "doute",
+  "note": "Comme INKBORD_0."
+ },
+ "INKMODE_0": {
+  "verdict": "doute",
+  "note": "Écran graphique à lire au pixel (zone X / Y) : à comparer finement."
+ },
+ "INKMODE_1": {
+  "verdict": "doute",
+  "note": "Comme INKMODE_0."
+ },
+ "INKMODE_2": {
+  "verdict": "doute",
+  "note": "Comme INKMODE_0."
+ },
+ "INKPOINT_0": {
+  "verdict": "doute",
+  "note": "Écran graphique (numéro où s'arrêtent les escaliers) : à lire finement."
+ },
+ "INKPOINT_1": {
+  "verdict": "doute",
+  "note": "Comme INKPOINT_0."
+ },
+ "INKPOINT_2": {
+  "verdict": "doute",
+  "note": "Comme INKPOINT_0."
+ },
+ "INKTEST_0": {
+  "verdict": "doute",
+  "note": "Écran graphique : à comparer finement aux 2 photos."
+ },
+ "INKTEST_1": {
+  "verdict": "doute",
+  "note": "Comme INKTEST_0."
+ },
+ "INKTEST_2": {
+  "verdict": "doute",
+  "note": "Comme INKTEST_0."
+ },
+ "HALTTST2_0": {
+  "verdict": "doute",
+  "note": "Écran graphique, 19 photos dont une vidéo : à comparer finement."
+ },
+ "HALTTST2_1": {
+  "verdict": "doute",
+  "note": "Comme HALTTST2_0."
+ },
+ "HALTTST2_2": {
+  "verdict": "doute",
+  "note": "Comme HALTTST2_0."
+ },
+ "SPINDOWN_1": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Photo : READY après 16/18, puis 22-23 trames quelle que soit la coupure (5 à 150) ; Sugarbox 5, puis 8 : la montée en vitesse est trop courte et ne dépend pas de la vitesse restante."
+ },
+ "SPINDWN2_1": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Photo : coupures de 1 à 5 trames -> READY après 10 à 14 trames ; Sugarbox 1 à 5 (READY revient dès que le moteur est rallumé, au bout de la coupure)."
+ },
+ "ROTATION_1": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Photo : 200 tours = 2050 trames (≈ 293 tr/min) ; Sugarbox 2013 (≈ 298 tr/min, 300 exact = 2003)."
+ },
+ "SPINDOWN_0": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Lecteur indépendant du CRTC : comme SPINDOWN_1."
+ },
+ "SPINDOWN_2": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Comme SPINDOWN_1."
+ },
+ "SPINDWN2_0": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Comme SPINDWN2_1."
+ },
+ "SPINDWN2_2": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Comme SPINDWN2_1."
+ },
+ "ROTATION_0": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Comme ROTATION_1."
+ },
+ "ROTATION_2": {
+  "verdict": "doute",
+  "note": "Photo prise avec un émulateur HxC, pas un lecteur 3\" : READY/index/rotation du HxC. Comme ROTATION_1."
+ },
+ "SEEKJIT_0": {
+  "verdict": "ko",
+  "note": "FDC indépendant du CRTC : comme SEEKJIT_1."
+ },
+ "SEEKJIT_2": {
+  "verdict": "ko",
+  "note": "Comme SEEKJIT_1."
+ },
+ "SEEKJIT3_0": {
+  "verdict": "ko",
+  "note": "Comme SEEKJIT3_1."
+ },
+ "SEEKJIT3_2": {
+  "verdict": "ko",
+  "note": "Comme SEEKJIT3_1."
+ },
+ "SEEKJIT4_0": {
+  "verdict": "ko",
+  "note": "Comme SEEKJIT4_1."
+ },
+ "SEEKJIT4_2": {
+  "verdict": "ko",
+  "note": "Comme SEEKJIT4_1."
+ },
+ "SEEKJIT2_0": {
+  "verdict": "ok",
+  "note": "Sugarbox 1894 comme la photo CRTC 1 (le FDC ne dépend pas du CRTC) ; CLAUDESTRAD 1945."
+ },
+ "SEEKJIT2_2": {
+  "verdict": "ok",
+  "note": "Comme SEEKJIT2_1."
+ },
+ "AYLECT_0": {
+  "verdict": "ok",
+  "note": "PSG indépendant du CRTC : comme AYLECT_1."
+ },
+ "AYLECT_2": {
+  "verdict": "ok",
+  "note": "Comme AYLECT_1."
+ },
+ "AYSEQ_0": {
+  "verdict": "ok",
+  "note": "Comme AYSEQ_1."
+ },
+ "AYSEQ_2": {
+  "verdict": "ok",
+  "note": "Comme AYSEQ_1."
+ }
+}
