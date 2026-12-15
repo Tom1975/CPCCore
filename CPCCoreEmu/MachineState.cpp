@@ -368,6 +368,9 @@ void MachineState::WriteGateArray(Motherboard* board, std::vector<unsigned char>
    out.push_back(ga->sr_shown_ ? 1 : 0);
    out.push_back(ga->r52_reset_held_ ? 1 : 0);        // added later : optional when read
    out.push_back((unsigned char)(ga->vsync_black_end_in_ + 1));   // added later : optional (0 : not ending)
+   out.push_back((unsigned char)ga->dma_request_in_);   // added later : optional when read (DMA request latch, P35)
+   out.push_back(ga->dma_ticked_);
+   out.push_back(ga->dma_ask_);
 
    const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
    out[length_at + 0] = payload_size & 0xFF;
@@ -434,6 +437,9 @@ bool MachineState::ReadGateArray(Motherboard* board, const unsigned char* p, siz
    }
    ga->r52_reset_held_ = (at < size) ? (p[at++] != 0) : false;
    ga->vsync_black_end_in_ = (at < size) ? (int)p[at++] - 1 : -1;
+   ga->dma_request_in_ = (at < size) ? (int)p[at++] : 0;
+   ga->dma_ticked_ = (at < size) ? p[at++] : 0;
+   ga->dma_ask_ = (at < size) ? p[at++] : 0;
 
    return true;
 }

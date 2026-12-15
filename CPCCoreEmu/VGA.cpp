@@ -88,6 +88,8 @@ GateArray::GateArray(void) : unlocked_(false), plus_(false), prev_col_ (0), dma_
    buffered_ink_reg_ = 0;
    buffered_pen_ = 0;
    r52_reset_held_ = false;
+   dma_request_in_ = 0;
+   dma_ticked_ = dma_ask_ = 0;
    mode_window_ = false;
    sr_ = 0;
    sr_div_ = 0;
@@ -748,7 +750,9 @@ void GateArray::TickSignals()
 
    if (plus_)
    {
-      // DMA sequencer : the fetches and executions scheduled at a previous HSYNC rise
+      // DMA sequencer : the request latch, 2 us after the HSYNC rise, then the fetches and executions it scheduled
+      if (dma_request_in_ != 0 && --dma_request_in_ == 0)
+         LatchDMARequests();
       for (int c = 0; c < 3; ++c)
          dma_list_[c].Clock();
    }
@@ -1281,15 +1285,42 @@ void GateArray::DrawSprites(int * buffer_display)
 }
 
 // DMA sequencer of the ASIC, started by the rise of the HSYNC. PROVISIONAL MODEL (no schematic : model of the
-// measures of plusdma on a real 6128 Plus, 2026-11-20, RealCpc README "1 bis", P12). A slot counter clocked
-// by the microsecond, cleared by the HSYNC rise. From its 3rd microsecond, the RAM goes to the channels that
-// asked for it at the HSYNC (channel enabled in DCSR, not in PAUSE), one microsecond each, channel 0 first
-// (priority encoder) : the 2 bytes of the instruction. The instructions are then executed in the same order,
-// one per microsecond, after the last fetch. Measured, section A (DCSR read after d us, synchro on the PRI) :
-// one channel alone, any of the three, sets its INT flag 3 us after the HSYNC rise ; the 3 channels set
-// theirs 5, 6 and 7 us after it (channel 0, 1, 2). PLUSDMA2 : the INT of channel 0 alone comes 3 us
-// after the PRI.
+// measures of plusdma on a real 6128 Plus, 2026-11-20, RealCpc README "1 bis", P12, and of P35, 2026-12-14). A slot
+// counter clocked by the microsecond, cleared by the HSYNC rise.
+// - On the HSYNC rise, the pause logic of each channel enabled in DCSR is clocked (DMA::HsyncTick : prescaler and
+//   pause counters).
+// - On its 3rd microsecond (2 us after the rise), a request flip-flop per channel samples "enabled in DCSR and not in
+//   PAUSE" (LatchDMARequests). P35 (plusp35.cpr) : a write of DCSR (LD (nn),A) up to 2 us after the last one the
+//   rise could see still starts the channel on this HSYNC ; Sonic GX writes DCSR 1 us before the rise in its bonus
+//   stage loop (Bonus.asm, Bonus_MainLoop).
+// - From that microsecond, the RAM goes to the channels whose flip-flop is set, one microsecond each, channel 0 first
+//   (priority encoder) : the 2 bytes of the instruction. The instructions are then executed in the same order, one
+//   per microsecond, after the last fetch. Measured, section A (DCSR read after d us, synchro on the PRI) : one
+//   channel alone, any of the three, sets its INT flag 3 us after the HSYNC rise ; the 3 channels set theirs 5, 6 and
+//   7 us after it (channel 0, 1, 2). PLUSDMA2 : the INT of channel 0 alone comes 3 us after the PRI.
 void GateArray::HandleDMA()
+{
+   const unsigned char dcsr = memory_->GetDCSR();
+   dma_ticked_ = dma_ask_ = 0;
+   for (int c = 0; c < 3; ++c)
+   {
+      if ((dcsr & (1 << c)) == 0)
+      {
+         dma_list_[c].ClearPrescalarWrite();
+      }
+      else
+      {
+         dma_ticked_ |= (1 << c);
+         if (dma_list_[c].HsyncTick())
+            dma_ask_ |= (1 << c);
+      }
+   }
+   dma_request_in_ = 2;
+}
+
+// The request flip-flops of the channels, 2 us after the HSYNC rise (see HandleDMA). A channel enabled after the
+// rise did not have its pause logic clocked : it asks if it is not in PAUSE.
+void GateArray::LatchDMARequests()
 {
    const unsigned char dcsr = memory_->GetDCSR();
    bool fetch[3] = { false, false, false };
@@ -1297,21 +1328,21 @@ void GateArray::HandleDMA()
    for (int c = 0; c < 3; ++c)
    {
       if ((dcsr & (1 << c)) == 0)
-      {
-         dma_list_[c].ClearPrescalarWrite();
-      }
-      else if (dma_list_[c].HsyncTick())
+         continue;
+      const bool ask = (dma_ticked_ & (1 << c)) ? ((dma_ask_ & (1 << c)) != 0) : !dma_list_[c].Paused();
+      if (ask)
       {
          fetch[c] = true;
          ++requests;
       }
    }
+   // The fetch of the first channel is in this microsecond : Clock() runs after this latch
    int slot = 0;
    for (int c = 0; c < 3; ++c)
    {
       if (fetch[c])
       {
-         dma_list_[c].Schedule(2 + slot, 2 + requests + slot);
+         dma_list_[c].Schedule(1 + slot, 1 + requests + slot);
          ++slot;
       }
    }
