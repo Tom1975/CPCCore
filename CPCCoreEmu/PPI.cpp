@@ -308,7 +308,8 @@ void PPI8255::DataWrite(unsigned char* data, unsigned char Adress)
          {
          case 0: // Propagate
          {
-            unsigned char port_a = port_a_;
+            // Port A in input (Plus : the latch is written anyway) : the bus of the PSG is not driven (see TraitePortC)
+            unsigned char port_a = (control_word_.control_word.io_a == 1) ? 0xFF : port_a_;
             psg_->Access(&port_a, (port_c_ >> 6) | 0x4, port_c_ & 0xF);
             break;
          }
@@ -482,8 +483,11 @@ void PPI8255::TraitePortC()
 
    }
 
-   // Si bit 7,8 � 1, on charge l'adresse du PSG a partir a A
-   unsigned char port_a = port_a_;
+   // PSG bus functions (BDIR / BC1 = port C bits 7 / 6) on the bus of port A. Port A in input : its output buffers are
+   // in high impedance, nothing drives the bus and a register select or a write takes #FF (on the Plus the output
+   // latch keeps the value written while in input). Acid asicppi.bin, "mode 0: ppi port a output" (real 6128 Plus) :
+   // register 0 written with port A in input reads back #FF.
+   unsigned char port_a = (control_word_.control_word.io_a == 1) ? 0xFF : port_a_;
    psg_->Access(&port_a, (port_c_ >> 6) | 0x4, port_c_ & 0xF);
 
    if ( control_word_.control_word.io_a == 1)
