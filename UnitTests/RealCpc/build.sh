@@ -27,3 +27,5 @@ for f in menu crtc ga moniteur fdc plus; do "$RASM" $f.asm -eo; done
 "$RASM" plusp38.asm -o plusp38
 # 6128 Plus cartridge : P39 (the white line of asic_after_lock next to a sprite ruler), plusp39.cpr
 "$RASM" plusp39.asm -o plusp39
+# 6128 Plus cartridge : P40 (P39 with a screen-memory ruler next to the sprite ruler), plusp40.cpr
+"$RASM" plusp40.asm -o plusp40
