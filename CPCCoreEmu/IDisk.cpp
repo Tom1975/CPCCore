@@ -2831,6 +2831,9 @@ std::vector<std::string>  IDisk::GetCat(IDisk::AutorunType& autorun_type, int us
    // DATA
    else if ((track_info.list_sector_.at(0).r & 0xC0) == 0xC0)
    {
+      // |CPM boots on the sector &41 of the track 0 : on a DATA disk, it was put there to be booted
+      if (index_cat == 2)
+         autorun_type = IDisk::AUTO_CPM;
       index_cat = 0;
       first_sector = 0xC1;
    }
@@ -2920,7 +2923,40 @@ std::vector<std::string>  IDisk::GetCat(IDisk::AutorunType& autorun_type, int us
       }
       offset += 32;
    }
+   catalogue_.assign(track_data, track_data + total_size);
+   catalogue_track_ = (first_sector == 0x01) ? -1 : index_cat;
+   catalogue_first_sector_ = first_sector;
    delete[]track_data;
 
    return filename_vector;
+}
+
+bool IDisk::GetFileHeader(const std::string& name, unsigned char header[128])
+{
+   if (catalogue_track_ < 0 || name.size() < 11) return false;
+   for (size_t entry = 0; entry + 32 <= catalogue_.size(); entry += 32)
+   {
+      const unsigned char* e = &catalogue_[entry];
+      if (e[0] > 15 || e[12] != 0) continue;   // deleted entry, or not the first extent
+      bool same = true;
+      for (int i = 0; i < 11 && same; i++)
+         same = ((e[1 + i] & 0x7F) == (static_cast<unsigned char>(name[i]) & 0x7F));
+      if (!same || e[16] == 0) continue;
+      // 9 sectors a track, blocks of 1 KB (2 sectors) from the catalogue
+      const unsigned int sector_index = 2u * e[16];
+      const int track = catalogue_track_ + sector_index / 9;
+      const unsigned char r = static_cast<unsigned char>(catalogue_first_sector_ + sector_index % 9);
+      IDisk::Track track_info;
+      GetTrackInfo(0, track, &track_info);
+      for (const auto& sector : track_info.list_sector_)
+      {
+         if (sector.r != r || sector.real_size < 128) continue;
+         unsigned int index = sector.dam_offset + 64;
+         for (int i = 0; i < 128; i++, index += 16)
+            header[i] = GetNextByte(0, track, index);
+         return true;
+      }
+      return false;
+   }
+   return false;
 }

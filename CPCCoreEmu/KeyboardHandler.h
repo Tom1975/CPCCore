@@ -65,6 +65,8 @@ public:
    void SetScanCodeAlternate ( unsigned int line, unsigned int bit, unsigned short scanCode){keyboard_map_[line][bit].scan_code_alt = scanCode ;}
 
    virtual void CharPressed (char c) ;
+   // True if CharPressed types 'c' with SHIFT and the key types another character without it
+   bool CharUsesShift(char c) const;
    virtual void CharReleased (char c) ;
    // Presses or releases the key at (line, bit) of the matrix, whatever the layout
    void KeyAction (unsigned int line, unsigned int bit, bool pressed);

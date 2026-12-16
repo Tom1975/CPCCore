@@ -594,8 +594,6 @@ IDisk::AutorunType DiskGen::GetAutorun(char* buffer, unsigned int /*size_of_buff
 {
    IDisk::AutorunType ret;
    bool end = false;
-   size_t nb_correct_char = 0;
-   bool correct_hidden = 1;
 
    std::vector<std::string> filename_vector = disk_->GetCat(ret);
 
@@ -657,51 +655,63 @@ IDisk::AutorunType DiskGen::GetAutorun(char* buffer, unsigned int /*size_of_buff
       }
    }
 
-   // Other rules
-   bool ext_binbas = false;
+   // A file whose AMSDOS header gives at most 2 bytes holds no program (an empty BASIC program is 2 bytes : 00 00)
+   auto empty_file = [this](const std::string& name)
+   {
+      unsigned char header[128];
+      if (!disk_->GetFileHeader(name, header)) return false;
+      unsigned short checksum = 0;
+      for (int i = 0; i < 67; i++) checksum += header[i];
+      if (checksum != (header[67] | (header[68] << 8))) return false;   // no header
+      return (header[0x18] | (header[0x19] << 8)) <= 2;
+   };
 
+   // A disk that boots with |CPM : a CP/M system disk with a CP/M program (.COM) on it, or a disk with no visible
+   // program (its files hidden : the boot sector loads them)
+   if (end == false && ret == IDisk::AUTO_CPM)
+   {
+      bool cpm_program = false;
+      bool visible_program = false;
+      for (const auto& name : filename_vector)
+      {
+         if (name.size() < 11) continue;
+         char ext[4] = { (char)(name[8] & 0x7F), (char)(name[9] & 0x7F), (char)(name[10] & 0x7F), 0 };
+         if (strnicmp(ext, "com", 3) == 0) cpm_program = true;
+         const bool runnable = strnicmp(ext, "bin", 3) == 0 || strnicmp(ext, "bas", 3) == 0 || strncmp(ext, "   ", 3) == 0;
+         if (runnable && (name[9] & 0x80) == 0 && !empty_file(name)) visible_program = true;
+      }
+      if (cpm_program || !visible_program)
+      {
+         buffer[0] = 0;
+         return IDisk::AUTO_CPM;
+      }
+   }
+
+   // Other rules : among the BASIC, binary and no extension files that hold something, the visible ones first, then
+   // the one whose name shares the most characters with the name of the disk image, then a .BIN or .BAS one ; the
+   // first one of the catalogue on a tie
    if (end == false)
    {
-      for (auto it = filename_vector.begin(); it != filename_vector.end(); it++)
+      int best_score = -1;
+      for (const auto& name : filename_vector)
       {
-         unsigned char filename[16] = {0};
-         memcpy(filename, it->c_str(), 13);
-         filename[9] = filename[9] & 0x7F; // READ ONLY
-         filename[8] = filename[8] & 0x7F; // HIDDEN / SYSTEM
-         bool bnewbinbas = false;
-         if (strnicmp((char*)&filename[8], "bin", 3) == 0
-            || strnicmp((char*)&filename[8], "bas", 3) == 0
-            || strnicmp((char*)&filename[8], "   ", 3) == 0)
+         if (name.size() < 11) continue;
+         char ext[4] = { (char)(name[8] & 0x7F), (char)(name[9] & 0x7F), (char)(name[10] & 0x7F), 0 };
+         const bool binbas = strnicmp(ext, "bin", 3) == 0 || strnicmp(ext, "bas", 3) == 0;
+         if (!binbas && strncmp(ext, "   ", 3) != 0) continue;
+         if (empty_file(name)) continue;
+         const bool visible = (name[9] & 0x80) == 0;
+         const size_t nbcar = NbIdenticalCar(name.c_str(), disk_filename.c_str(), disk_filename.size());
+         const int score = (visible ? 1 << 16 : 0) + (int)(nbcar << 1) + (binbas ? 1 : 0);
+         if (score > best_score)
          {
-            // Priority : If it's call "sav?????.b??", it's less priority thant any other
-            size_t nbcar = NbIdenticalCar(it->c_str(), disk_filename.c_str(), disk_filename.size());
-            if (strncmp(&it->c_str()[8], "BIN", 3) == 0
-               || strncmp(&it->c_str()[8], "BAS", 3) == 0
-            )
-               bnewbinbas = true;
-            if (nbcar > nb_correct_char || nb_correct_char == 0 || (correct_hidden == true && ((it->c_str()[9] & 0x80)
-               == 0)) || (bnewbinbas == true && ext_binbas == false))
+            best_score = score;
+            for (int i = 0; i < 8; i++) buffer[i] = name[i] & 0x7F;
+            buffer[8] = 0;
+            for (int i = 7; i >= 0; i--)
             {
-               if (correct_hidden == false && (it->c_str()[9] & 0x80) == 0x80)
-               {
-               }
-               else if (bnewbinbas == false && ext_binbas == true)
-               {
-               }
-               else
-               {
-                  // Update return;
-                  nb_correct_char = nbcar;
-                  ext_binbas = bnewbinbas;
-
-                  correct_hidden = it->c_str()[9] & 0x80;
-                  memcpy(buffer, it->c_str(), 8);
-                  for (int i = 7; i >= 0; i--)
-                  {
-                     if (buffer[i] == 0x20) buffer[i] = 0x00;
-                     else break;
-                  }
-               }
+               if (buffer[i] == 0x20) buffer[i] = 0x00;
+               else break;
             }
          }
       }

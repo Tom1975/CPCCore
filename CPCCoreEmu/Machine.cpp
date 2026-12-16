@@ -938,7 +938,18 @@ void EmulatorEngine::HandlePaste(bool before)
       if ((paste_size_ > 0) && (paste_available_) && (paste_wait_time_ == 0) && (paste_vkey_ == 0))
       {
          // Press the key
-         paste_vkey_ = paste_buffer_[paste_count_];
+         const char c = paste_buffer_[paste_count_];
+         if (c != 0 && !paste_shift_down_ && GetKeyboardHandler()->CharUsesShift(c))
+         {
+            // The firmware takes SHIFT as it was on its previous keyboard scan (every 20 ms) : a SHIFT pressed with
+            // the key would give the lower character. SHIFT first, as on the keyboard, the key 25 ms later.
+            GetKeyboardHandler()->KeyAction(2, 5, true);
+            paste_shift_down_ = true;
+            paste_wait_time_ = 100000;
+            return;
+         }
+         paste_shift_down_ = false;
+         paste_vkey_ = c;
          if (paste_vkey_ != 0)
          {
             GetKeyboardHandler()->CharPressed(paste_vkey_);

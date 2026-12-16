@@ -117,6 +117,9 @@ public:
    bool IsDiskModified() const { return disk_modified_; };
 
    std::vector<std::string>  GetCat(IDisk::AutorunType& autorun_type, int user=0);
+   // AMSDOS header (the first 128 bytes) of the file 'name' (name and extension, 11 characters, as GetCat gives it)
+   // in the catalogue read by the last GetCat. False if it cannot be read (IBM format, block or sector not found).
+   bool GetFileHeader(const std::string& name, unsigned char header[128]);
 
    ///////////////////////////////////////////////////////////////
    // Usefull generic fonctions
@@ -281,6 +284,10 @@ public:
    unsigned int head_position_;
 
    bool disk_modified_;
+   // Catalogue read by GetCat : its 4 sectors, the track and the first sector of the data area
+   std::vector<unsigned char> catalogue_;
+   int catalogue_track_ = -1;
+   unsigned char catalogue_first_sector_ = 0;
 
    unsigned int GetTrackInfo(MFMTrack* mfm_track, Track* track_buffer);
    unsigned short GetTrackInfo(int side, int track, Track* track_buffer);

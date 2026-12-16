@@ -35,6 +35,7 @@ TEST(Dumps_Tape_Protections, Alkatraz_Emotion_cdt)
 //  - TODO
 TEST(Dumps_Tape_Protections, DISABLED_Ariolasoft_TODO)
 {
+   // No dump of these tapes in res/Tape
    // KO ! Bride of Frankenstein & Werner - Mach hin
 }
 
@@ -115,6 +116,7 @@ TEST(Dumps_Tape_Protections, Custom_Cauldron_II_cdt)
 // The Red Arrows (UK) (1985) [Original] [TAPE].cdt
 TEST(Dumps_Tape_Protections, DISABLED_Custom_musical_The_red_arrow_cdt)
 {
+   // No dump of this tape in res/Tape
    // TODO
 }
 
@@ -123,6 +125,7 @@ TEST(Dumps_Tape_Protections, DISABLED_Custom_musical_The_red_arrow_cdt)
 // TODO KO !!
 TEST(Dumps_Tape_Protections, DISABLED_Digital_Integration_TODO)
 {
+   // No dump in res/Tape
    // TODO
 }
 
@@ -258,6 +261,7 @@ TEST(Dumps_Tape_Protections, LaserLoad_Krypton_Factor_cdt)
 // Tomahawk (UK) (1986) [Original] [TAPE].cdt
 TEST(Dumps_Tape_Protections, DISABLED_Lenslok_Tomahawk_cdt)
 {
+   // The tape and its trace are not in res/Tape
    TestTape test;
    ASSERT_EQ(true, test.Test("464", "./TestConf.ini",
       "./res/Tape/Tomahawk (UK) (1986) [Original] [TAPE].cdt",
