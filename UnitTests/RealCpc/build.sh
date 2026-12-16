@@ -25,3 +25,5 @@ for f in menu crtc ga moniteur fdc plus; do "$RASM" $f.asm -eo; done
 "$RASM" plusandy.asm -o plusandy
 # 6128 Plus cartridge : P38 (does the "old CPC" grey #40 = #666 show blue on the screen ?), plusp38.cpr
 "$RASM" plusp38.asm -o plusp38
+# 6128 Plus cartridge : P39 (the white line of asic_after_lock next to a sprite ruler), plusp39.cpr
+"$RASM" plusp39.asm -o plusp39

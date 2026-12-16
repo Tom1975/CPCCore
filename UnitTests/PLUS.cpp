@@ -23,7 +23,9 @@
 //asic_after_lock.bin
 // Reference .bmp made by an older version (12 lines lower). Same picture as the real CPC+ photo
 // (screesnhots/FromCPC+/asic_after_lock.jpg), but the step of the white line is 8 / 24 pixels to the right of the old
-// reference : the photo cannot settle it. Needs a reference from a real Plus.
+// reference : the photo cannot settle it. Its main loop is JP $ (3 us) : the interrupt is taken 0, 1 or 2 us late
+// depending on the start (Sugarbox : first step at x = 120, 136 or 152), so the photo is one of three phases. RealCpc
+// P39 (plusp39.cpr) : the same line from HALT, next to a sprite ruler.
 TEST(Plus, DISABLED_asic_after_lock)
 {
    TestDump test_dump;

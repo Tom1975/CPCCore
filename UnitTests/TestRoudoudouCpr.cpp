@@ -167,3 +167,14 @@ TEST(RoudoudouCpr, DISABLED_RealCpcP38)
    run.Save(out / "p38.png");
    run.Save(out / "p38b.png");
 }
+
+// RealCpc P39 (RealCpc/plusp39.cpr) on Sugarbox : the white line of asic_after_lock next to a sprite ruler
+TEST(RoudoudouCpr, DISABLED_RealCpcP39)
+{
+   CartridgeRun run("./RealCpc/plusp39.cpr", 0);
+   ASSERT_TRUE(run.loaded);
+   run.Run(200);
+   const std::filesystem::path out = TestWorkspace::WorkRoot() / "roudoudou";
+   std::filesystem::create_directories(out);
+   run.Save(out / "p39.png");
+}
