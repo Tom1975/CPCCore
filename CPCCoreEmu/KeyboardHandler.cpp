@@ -419,6 +419,22 @@ bool KeyboardHandler::FindCharKey(char c, unsigned int& line, unsigned int& bit,
    return false;
 }
 
+bool KeyboardHandler::CharUsesShift(char c) const
+{
+   // Same lookup as CharAction. A key with no lower character of its own (the space bar : its only character is the
+   // upper one) types the same character without SHIFT : false
+   for (int l = 0; l < 10; l++)
+   {
+      for (int b = 0; b < 8; b++)
+      {
+         const Key& k = keyboard_map_[l][b];
+         if (k.c == c || k.c_alt == c) return false;
+         if (k.c_upper == c || k.c_upper_alt == c) return k.c > ' ' && k.c != c;
+      }
+   }
+   return false;
+}
+
 void KeyboardHandler::CharAction (char c, bool bPressed)
 {
    // Lookup table

@@ -706,9 +706,12 @@ bool TestTape::Test(const char* conf, const char* initfile, const char* dump_to_
             }
             else
             {
+               std::cerr << "Trace : byte " << bytecount << " is " << std::string(buffer, 2) << ", expected "
+                         << std::string(readcar, 2) << std::endl;
                fclose(f);
                return false;
             }
+            bytecount++;
             byteinbuffer = 0;
 
             if (nbCar == 15)
@@ -765,6 +768,7 @@ bool TestTape::Test(const char* conf, const char* initfile, const char* dump_to_
          {
             if (count > timeout)
             {
+               std::cerr << "Trace : timeout after " << bytecount << " bytes" << std::endl;
                fclose(f);
                return false;
             }
