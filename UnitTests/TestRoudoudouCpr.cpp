@@ -155,7 +155,8 @@ TEST(RoudoudouCpr, SpritesFollowTheXRewrittenDuringTheLine)
    EXPECT_LE(longest, 240);
 }
 
-// RealCpc P38 (RealCpc/plusp38.cpr) on Sugarbox : the bands to compare with the photo of the real 6128 Plus
+// RealCpc P38 (RealCpc/plusp38.cpr) on Sugarbox : the bands to compare with the photo of the real 6128 Plus, two
+// frames in a row (they must be identical : the bands are timed from the interrupt, not from the VSYNC polling)
 TEST(RoudoudouCpr, DISABLED_RealCpcP38)
 {
    CartridgeRun run("./RealCpc/plusp38.cpr", 0);
@@ -164,4 +165,5 @@ TEST(RoudoudouCpr, DISABLED_RealCpcP38)
    const std::filesystem::path out = TestWorkspace::WorkRoot() / "roudoudou";
    std::filesystem::create_directories(out);
    run.Save(out / "p38.png");
+   run.Save(out / "p38b.png");
 }

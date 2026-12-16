@@ -86,6 +86,10 @@ cart_start:
 
 ; One frame. Every line loop below lasts 64 us (one NOP = 1 us). The bands start on the character rows of their labels
 ; (R4 = 38, R7 = 30 : 72 lines from the VSYNC start to the first displayed line).
+; The polling of the VSYNC (8 us a turn) leaves the frame up to 8 us late, a different amount each frame : the 4 us
+; alternations of the bands would swap from one frame to the next (first version : bands 3, 4, 5 flickered). The
+; frame is timed from the Gate Array interrupt 2 HSYNC after the VSYNC start, taken from HALT : same microsecond
+; every frame.
 frame:
    ld b,#F5
 .novs:
@@ -96,8 +100,12 @@ frame:
    in a,(c)
    rra
    jr nc,.vs
+   ei
+   nop                  ; a request left pending while the interrupts were off is taken here (#0038 : EI, RET)
+   halt                 ; the interrupt 2 HSYNC after the VSYNC start
+   di
    ld bc,#7F00
-   ld e,72+BAND_ROW*8
+   ld e,70+BAND_ROW*8
    call wait_lines
 
    ld a,#40             ; 1 : OUT #40, fixed
