@@ -31,15 +31,6 @@ TEST(Dumps_Tape_Protections, Alkatraz_Emotion_cdt)
 }
 
 ////////////////////////////////////
-// Protection  Ariolasoft K7
-//  - TODO
-TEST(Dumps_Tape_Protections, DISABLED_Ariolasoft_TODO)
-{
-   // No dump of these tapes in res/Tape
-   // KO ! Bride of Frankenstein & Werner - Mach hin
-}
-
-////////////////////////////////////
 // Protection  Bleepload v1
 // Thrust (UK) (1986) (v2) [Original] [TAPE].cdt
 TEST(Dumps_Tape_Protections, Bleepload_v1_Thrust_cdt)
@@ -109,24 +100,6 @@ TEST(Dumps_Tape_Protections, Custom_Cauldron_II_cdt)
    ASSERT_EQ(true, test.Test("464", "./TestConf.ini",
       "./res/Tape/Cauldron II (UK) (1988) (Silverbird) [Original] [TAPE].cdt",
       "./res/Tape/Record/Cauldron II (UK) (1988) (Silverbird) [Original] [TAPE].cdt_1.txt", 0x28BC, 0xC000, "A", 77000, EXECUTE));
-}
-
-////////////////////////////////////
-// Custom musical
-// The Red Arrows (UK) (1985) [Original] [TAPE].cdt
-TEST(Dumps_Tape_Protections, DISABLED_Custom_musical_The_red_arrow_cdt)
-{
-   // No dump of this tape in res/Tape
-   // TODO
-}
-
-////////////////////////////////////
-// Digital Integration
-// TODO KO !!
-TEST(Dumps_Tape_Protections, DISABLED_Digital_Integration_TODO)
-{
-   // No dump in res/Tape
-   // TODO
 }
 
 ////////////////////////////////////
@@ -254,18 +227,6 @@ TEST(Dumps_Tape_Protections, LaserLoad_Krypton_Factor_cdt)
    ASSERT_EQ(true, test.Test("464", "./TestConf.ini",
       "./res/Tape/The Krypton Factor (UK) (1987) [Original] [TAPE].cdt",
       "./res/Tape/Record/The Krypton Factor (UK) (1987) [Original] [TAPE].cdt_1.txt", 0x30DF, 0x1ABC, "L", 51000, EXECUTE));
-}
-
-////////////////////////////////////
-// Protection Lenslok
-// Tomahawk (UK) (1986) [Original] [TAPE].cdt
-TEST(Dumps_Tape_Protections, DISABLED_Lenslok_Tomahawk_cdt)
-{
-   // The tape and its trace are not in res/Tape
-   TestTape test;
-   ASSERT_EQ(true, test.Test("464", "./TestConf.ini",
-      "./res/Tape/Tomahawk (UK) (1986) [Original] [TAPE].cdt",
-      "./res/Tape/Record/Tomahawk (UK) (1986) [Original] [TAPE].cdt_1.txt", 0x30DF, 0x1ABC, "L", 51000, EXECUTE));
 }
 
 ////////////////////////////////////
