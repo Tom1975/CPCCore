@@ -88,9 +88,9 @@ TEST(Autorun, Barbarian2)
    ASSERT_EQ(true, TestAutorun("res/DSK/Barbarian 2 (1989)(Palace Software).dsk", "DISC"));
 }
 
-// A broken copy ("no funciona", no track 1). CP/M system disk with its own boot sector and BASUN.BAS, as Catch 23 and
-// Nemesis, which start by their file : nothing on the disk tells |CPM. Kept until a working dump is found.
-TEST(Autorun, DISABLED_Basun)
+// CP/M system disk with its own boot sector. Its catalogue is a decoy : the first block of BASUN.BAS is on a sector
+// that is not on the disk (tracks 3 and after hold one 4 KB sector &53), AMSDOS cannot load it
+TEST(Autorun, Basun)
 {
    ASSERT_EQ(true, TestAutorun("res/DSK/Basun (UK) (CPM) [Copia] (no funciona).dsk", "|CPM"));
 }

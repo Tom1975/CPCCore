@@ -2931,9 +2931,9 @@ std::vector<std::string>  IDisk::GetCat(IDisk::AutorunType& autorun_type, int us
    return filename_vector;
 }
 
-bool IDisk::GetFileHeader(const std::string& name, unsigned char header[128])
+IDisk::FileHeaderResult IDisk::GetFileHeader(const std::string& name, unsigned char header[128])
 {
-   if (catalogue_track_ < 0 || name.size() < 11) return false;
+   if (catalogue_track_ < 0 || name.size() < 11) return FILE_NOT_IN_CATALOGUE;
    for (size_t entry = 0; entry + 32 <= catalogue_.size(); entry += 32)
    {
       const unsigned char* e = &catalogue_[entry];
@@ -2954,9 +2954,9 @@ bool IDisk::GetFileHeader(const std::string& name, unsigned char header[128])
          unsigned int index = sector.dam_offset + 64;
          for (int i = 0; i < 128; i++, index += 16)
             header[i] = GetNextByte(0, track, index);
-         return true;
+         return FILE_HEADER_READ;
       }
-      return false;
+      return FILE_SECTOR_NOT_FOUND;
    }
-   return false;
+   return FILE_NOT_IN_CATALOGUE;
 }

@@ -655,11 +655,15 @@ IDisk::AutorunType DiskGen::GetAutorun(char* buffer, unsigned int /*size_of_buff
       }
    }
 
-   // A file whose AMSDOS header gives at most 2 bytes holds no program (an empty BASIC program is 2 bytes : 00 00)
+   // A file holds no program when AMSDOS cannot load it (the sector of its first block is not on the disk : a
+   // protected disk whose catalogue is a decoy) or when its AMSDOS header gives at most 2 bytes (an empty BASIC
+   // program is 2 bytes : 00 00)
    auto empty_file = [this](const std::string& name)
    {
       unsigned char header[128];
-      if (!disk_->GetFileHeader(name, header)) return false;
+      const IDisk::FileHeaderResult result = disk_->GetFileHeader(name, header);
+      if (result == IDisk::FILE_SECTOR_NOT_FOUND) return true;
+      if (result != IDisk::FILE_HEADER_READ) return false;
       unsigned short checksum = 0;
       for (int i = 0; i < 67; i++) checksum += header[i];
       if (checksum != (header[67] | (header[68] << 8))) return false;   // no header

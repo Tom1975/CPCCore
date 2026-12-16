@@ -118,8 +118,14 @@ public:
 
    std::vector<std::string>  GetCat(IDisk::AutorunType& autorun_type, int user=0);
    // AMSDOS header (the first 128 bytes) of the file 'name' (name and extension, 11 characters, as GetCat gives it)
-   // in the catalogue read by the last GetCat. False if it cannot be read (IBM format, block or sector not found).
-   bool GetFileHeader(const std::string& name, unsigned char header[128]);
+   // in the catalogue read by the last GetCat.
+   enum FileHeaderResult
+   {
+      FILE_HEADER_READ,          // header filled
+      FILE_NOT_IN_CATALOGUE,     // no catalogue (IBM format) or no such file
+      FILE_SECTOR_NOT_FOUND      // the sector of its first block is not on the disk : AMSDOS cannot load it
+   };
+   FileHeaderResult GetFileHeader(const std::string& name, unsigned char header[128]);
 
    ///////////////////////////////////////////////////////////////
    // Usefull generic fonctions
