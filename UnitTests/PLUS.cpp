@@ -18,23 +18,15 @@
 /////////////////////////////////////////////////////////////
 //
 
-//andy.bin
-// BROKEN TEST (2026-12-15) : asic.dsk has no file "andy" ("ANDY . not found") ; andy.bin is only in res/plus. No
-// reference screenshot either.
-TEST(Plus, DISABLED_andy)
-{
-   TestDump test_dump;
-   CommandList cmd_list;
-   cmd_list.AddCommand(new CommandRunCycles(200));
-   cmd_list.AddCommand(new CommandSaveScreenshot(&test_dump.display, "./res/plus/screesnhots/andy.bmp", SCR_COMPARE));
-   ASSERT_EQ(true, test_dump.Test("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/asic.dsk", "run\"andy\r", &cmd_list));
-}
+//andy.bin : not on asic.dsk ; tested from res/plus/andy.bin in TestAsicDma.cpp (AsicDma.AndyList...)
 
 //asic_after_lock.bin
-// Reference .bmp made by an older version (12 lines lower). Same picture as the real CPC+ photo
-// (screesnhots/FromCPC+/asic_after_lock.jpg), but the step of the white line is 8 / 24 pixels to the right of the old
-// reference : the photo cannot settle it. Needs a reference from a real Plus.
-TEST(Plus, DISABLED_asic_after_lock)
+// Reference : Sugarbox. Same picture as the real CPC+ photo (screesnhots/FromCPC+/asic_after_lock.jpg). Its main loop
+// is JP $ (3 us) : the interrupt is taken 0, 1 or 2 us late depending on the start, the step of the white line moves
+// by 16 pixels. Against the white square of the sprite below it (X = 100 to 115, same columns), the photo starts the
+// step about 12 pixels right of the square centre (+- 3, camera tilt corrected), Sugarbox 9 : the phase 0. The exact
+// position comes from RealCpc P39 to P41 : the ASIC 40489 takes the ink on the Mode 2 pixel 5 (9.2.2), step at X = 117.
+TEST(Plus, asic_after_lock)
 {
    TestDump test_dump;
    CommandList cmd_list;
@@ -59,20 +51,20 @@ TEST(Plus, asiclock)
 }
 
 //asicppi.bin
-// 21 of the 22 parts pass ("mode 0: ppi port a output" : TestPpiPortA.cpp). DIVERGENCE "ppi control r/w" (routine
-// #4DCA) : IN #F7xx after each OUT #F7xx,E expects #00 after a bit set/reset, #FF after a mode word with port A in
-// input, #00 with port A in output ; we read #7F (PPI.cpp, DataRead, case 3). No electronic model explains it yet :
-// measurement asked on a real Plus.
-TEST(Plus, DISABLED_asicppi)
+// The 22 parts pass. "mode 0: ppi port a output" : TestPpiPortA.cpp. "ppi control r/w" (routine #4DCA) : IN #F7xx
+// gives the direction of port A (#00 output, #FF input), measured on a real Plus (RealCpc P36, P37) ; PPI.cpp,
+// DataRead, case 3 (provisional model).
+TEST(Plus, asicppi)
 {
    ASSERT_EQ(true, InitBinary("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/asicppi.bin", 0x5042, 0x4Fb3));
 }
 
 //asicraster.bin
-// No reference screenshot. Same layout as the real CPC+ photo (screesnhots/FromCPC+/asicraster.jpg, taken before the
-// key press), but the bottom bar ("old CPC method" : OUT #7F00, colours #40 / #43 on pen 0) shows grey (#40 = 0x666)
-// here and blue on the photo. Measurement asked on a real Plus.
-TEST(Plus, DISABLED_asicraster)
+// Reference : Sugarbox. Same layout as the real CPC+ photo (screesnhots/FromCPC+/asicraster.jpg, taken before the
+// key press). The bottom bar ("old CPC method" : OUT #7F00, colours #40 / #43 on pen 0) looks blue on the photo :
+// the real Plus shows #666 that way too (RealCpc P36 : #40 gives #666 in the ASIC palette ; P38 : #666 written fixed,
+// by OUT or in the palette, is light blue on its monitor, far from #006). Monitor and camera, not the ASIC.
+TEST(Plus, asicraster)
 {
    TestDump test_dump;
    CommandList cmd_list;

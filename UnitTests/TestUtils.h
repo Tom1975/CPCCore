@@ -1,4 +1,5 @@
-#pragma once 
+#pragma once
+#include <cstdlib> 
 
 #include <iostream>
 #include <functional>
@@ -278,6 +279,15 @@ public:
 
             if (display_->IsScreenshotFound())
                return true;
+         }
+         // CPCCORE_TEST_SAVE_DIR : the picture obtained instead of the reference is saved there, same file name
+         const char* save_dir = std::getenv("CPCCORE_TEST_SAVE_DIR");
+         if (save_dir != nullptr && *save_dir != 0)
+         {
+            const std::filesystem::path got = std::filesystem::path(save_dir) / filename_.filename();
+            display_->TakeScreenshot(got.string().c_str());
+            while (display_->IsScreenshotTaken() == true)
+               machine->RunTimeSlice(false);
          }
          return false;
       }

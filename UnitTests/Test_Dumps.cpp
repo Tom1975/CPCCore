@@ -279,7 +279,7 @@ TEST(Dumps_Disk, Chicago90)
 }
 
 //[CPC] Contamination (1985)(Ere Informatique)(Fr)[RAW].raw
-TEST(Dumps_Disk, DISABLED_Contamination)
+TEST(Dumps_Disk, Contamination)
 {
    TestDump test_dump;
    CommandList cmd_list;
@@ -384,7 +384,7 @@ TEST(Dumps_Disk, DarkSceptre)
 }
 
 //lappend testlist[SingleTest dsk89{ 6128 } {disk} {Despotik Design[MAXIT][SAMdisk388][Original][ALLGAPS].dsk} {run"ere"} {1500} {defaut}]
-TEST(Dumps_Disk, DISABLED_DespotikDesign)
+TEST(Dumps_Disk, DespotikDesign)
 {
    TestDump test_dump;
    CommandList cmd_list;
@@ -413,8 +413,7 @@ TEST(Dumps_Disk, Discologie_DSK)
 }
 
 //Dogfight 2187_Ariolasoft.raw
-// Error on Linux
-TEST(Dumps_Disk, DISABLED_Dogfight)
+TEST(Dumps_Disk, Dogfight)
 {
    TestDump test_dump;
    CommandList cmd_list;
@@ -975,8 +974,7 @@ TEST(Dumps_Disk, OrionPrime)
 }
 
 // OperationThunderbolt
-// Error on Linux
-TEST(Dumps_Disk, DISABLED_OperationThunderbolt)
+TEST(Dumps_Disk, OperationThunderbolt)
 {
    TestDump test_dump;
    CommandList cmd_list;
@@ -1523,8 +1521,7 @@ TEST(Dumps_Disk, ZapPak)
 }
 
 //Zaxx.raw
-// Error on Linux
-TEST(Dumps_Disk, DISABLED_Zaxx)
+TEST(Dumps_Disk, Zaxx)
 {
    TestDump test_dump;
    CommandList cmd_list;

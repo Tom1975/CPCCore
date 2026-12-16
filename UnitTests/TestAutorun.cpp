@@ -52,6 +52,8 @@ bool TestAutorun(const char* dump_to_load, const char* command_to_run)
    int ret = strcmp(command_to_run, command);
    if (ret != 0)
    {
+      std::cerr << "Autorun : expected \"" << command_to_run << "\", found \"" << command << "\" (type "
+                << (int)autorun_type << ")" << std::endl;
       disk_gen.DumpTrack(0, 2);
    }
 
@@ -76,7 +78,7 @@ TEST(Autorun, AnglaisCollege4e3eUK)
    ASSERT_EQ(true, TestAutorun("res/DSK/Anglais College 4e-3e (UK) (Face A) (1988) [Original].dsk", "DEPART"));
 }
 
-TEST(Autorun, DISABLED_BaladeOutreRhin)
+TEST(Autorun, BaladeOutreRhin)
 {
    ASSERT_EQ(true, TestAutorun("res/DSK/Balade Outre-Rhin (F,G) (1986) (CPM) [Original].dsk", "|CPM"));
 }
@@ -86,7 +88,9 @@ TEST(Autorun, Barbarian2)
    ASSERT_EQ(true, TestAutorun("res/DSK/Barbarian 2 (1989)(Palace Software).dsk", "DISC"));
 }
 
-TEST(Autorun, DISABLED_Basun)
+// CP/M system disk with its own boot sector. Its catalogue is a decoy : the first block of BASUN.BAS is on a sector
+// that is not on the disk (tracks 3 and after hold one 4 KB sector &53), AMSDOS cannot load it
+TEST(Autorun, Basun)
 {
    ASSERT_EQ(true, TestAutorun("res/DSK/Basun (UK) (CPM) [Copia] (no funciona).dsk", "|CPM"));
 }
@@ -111,7 +115,7 @@ TEST(Autorun, Hercule2)
    ASSERT_EQ(true, TestAutorun("res/DSK/Hercule2.scp", "ESAT"));
 }
 
-TEST(Autorun, DISABLED_LaBosseDesMath)
+TEST(Autorun, LaBosseDesMath)
 {
    ASSERT_EQ(true, TestAutorun("res/DSK/La Bosse Des Maths 3eme (F) (128K) (Face A) (1987) (CPM) [Original].dsk", "|CPM"));
 }
@@ -161,7 +165,7 @@ TEST(Autorun, Ulysse)
    ASSERT_EQ(true, TestAutorun("res/DSK/Ulysse (F) (1988) [Original] [UTILITAIRE].dsk", "ESAT"));
 }
 
-TEST(Autorun, DISABLED_UniqueMegademo)
+TEST(Autorun, UniqueMegademo)
 {
    ASSERT_EQ(true, TestAutorun("res/DSK/Unique Megademo (UK) (128K) (Face A) (1997) (CPM) [CPC CPC+] [Original] [DEMO].dsk", "|CPM"));
 }
@@ -171,7 +175,7 @@ TEST(Autorun, WildStreet)
    ASSERT_EQ(true, TestAutorun("res/DSK/Wild Streets [MAXIT][SAMdisk38][Original][GAPS].dsk", "WILD"));
 }
 
-TEST(Autorun, DISABLED_Zombi)
+TEST(Autorun, Zombi)
 {
    ASSERT_EQ(true, TestAutorun("res/DSK/Zombi (1986)(Ubi Soft)(Fr)(Disk 1 of 2).dsk", "ZOMB"));
 }
