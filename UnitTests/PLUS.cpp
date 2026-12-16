@@ -58,10 +58,11 @@ TEST(Plus, asicppi)
 }
 
 //asicraster.bin
-// No reference screenshot. Same layout as the real CPC+ photo (screesnhots/FromCPC+/asicraster.jpg, taken before the
-// key press), but the bottom bar ("old CPC method" : OUT #7F00, colours #40 / #43 on pen 0) shows grey (#40 = 0x666)
-// here and blue on the photo. Measurement asked on a real Plus.
-TEST(Plus, DISABLED_asicraster)
+// Reference : Sugarbox. Same layout as the real CPC+ photo (screesnhots/FromCPC+/asicraster.jpg, taken before the
+// key press). The bottom bar ("old CPC method" : OUT #7F00, colours #40 / #43 on pen 0) looks blue on the photo :
+// the real Plus shows #666 that way too (RealCpc P36 : #40 gives #666 in the ASIC palette ; P38 : #666 written fixed,
+// by OUT or in the palette, is light blue on its monitor, far from #006). Monitor and camera, not the ASIC.
+TEST(Plus, asicraster)
 {
    TestDump test_dump;
    CommandList cmd_list;
