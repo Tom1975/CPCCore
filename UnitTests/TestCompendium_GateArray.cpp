@@ -237,7 +237,7 @@ TEST(Compendium_9, BorderTakenLikeTheInksOnEveryInstructionModeAndType)
          for (InkInstruction instruction : instructions)
          {
             SCOPED_TRACE(testing::Message() << "CRTC type " << (int)m.type << ", mode " << mode << ", instruction " << (int)instruction);
-            const int expected = (m.type == CRTC::AMS40226 && mode == 2) ? 7 : 8;
+            const int expected = (m.type == CRTC::AMS40489) ? 5 : (m.type == CRTC::AMS40226 && mode == 2) ? 7 : 8;
             EXPECT_EQ(expected, FirstPixelWithTheNewColour(m.type, m.config, mode, instruction, 0x10, kBorderLine));
          }
 }
@@ -256,14 +256,17 @@ TEST(Compendium_9, InkTakenOnTheSecondByteOfTheIoMicrosecond)
    }
 }
 
-// 9.2.2 : CRTC 3 (ASIC 40489) : same position, whatever the mode.
-TEST(Compendium_9, InkTakenOnTheSecondByteOfTheIoMicrosecondOnTheCpcPlus)
+// 9.2.2 : CRTC 3 (ASIC 40489) : same position whatever the mode, 3 Mode 2 pixels before the 2nd byte (schematics
+// CRTC 3 / ASIC 40489 : Mode 2 pixel 117 for OUT (C),r8 and OUT (n),A, 149 for OUTI, cutting the Mode 0 pixel 29 and
+// the Mode 1 pixel 58 ; measured on a real 6128 Plus : RealCpc P40, P41).
+TEST(Compendium_9, InkTakenOnThePixelFiveOfTheIoMicrosecondOnTheCpcPlus)
 {
    for (int mode : { 0, 1, 2 })
    {
       SCOPED_TRACE(testing::Message() << "mode " << mode);
-      EXPECT_EQ(8, FirstPixelWithTheNewInk(CRTC::AMS40489, "6128PLUS", mode, InkInstruction::kOutCR8));
-      EXPECT_EQ(8, FirstPixelWithTheNewInk(CRTC::AMS40489, "6128PLUS", mode, InkInstruction::kOuti));
+      EXPECT_EQ(5, FirstPixelWithTheNewInk(CRTC::AMS40489, "6128PLUS", mode, InkInstruction::kOutCR8));
+      EXPECT_EQ(5, FirstPixelWithTheNewInk(CRTC::AMS40489, "6128PLUS", mode, InkInstruction::kOutNA));
+      EXPECT_EQ(5, FirstPixelWithTheNewInk(CRTC::AMS40489, "6128PLUS", mode, InkInstruction::kOuti));
    }
 }
 
@@ -276,7 +279,7 @@ TEST(Compendium_9, InkOnePixelEarlierInMode2OnTheAsic40226)
 
 // 9.2.2 : the three schematics of each GATE ARRAY (OUTI, OUT (C),r8, OUT (n),A), every mode (0 to 3), every
 // type : the new colour is drawn from the 2nd byte of the I/O microsecond ; CRTC 4 (ASIC 40226) one Mode 2
-// pixel earlier in mode 2 only.
+// pixel earlier in mode 2 only ; CRTC 3 (ASIC 40489) on the Mode 2 pixel 5 in every mode.
 TEST(Compendium_9, InkTakenOnEveryInstructionModeAndType)
 {
    const struct { CRTC::TypeCRTC type; const char* config; } machines[] = {
@@ -289,7 +292,7 @@ TEST(Compendium_9, InkTakenOnEveryInstructionModeAndType)
          for (InkInstruction instruction : instructions)
          {
             SCOPED_TRACE(testing::Message() << "CRTC type " << (int)m.type << ", mode " << mode << ", instruction " << (int)instruction);
-            const int expected = (m.type == CRTC::AMS40226 && mode == 2) ? 7 : 8;
+            const int expected = (m.type == CRTC::AMS40489) ? 5 : (m.type == CRTC::AMS40226 && mode == 2) ? 7 : 8;
             EXPECT_EQ(expected, FirstPixelWithTheNewInk(m.type, m.config, mode, instruction));
          }
 }

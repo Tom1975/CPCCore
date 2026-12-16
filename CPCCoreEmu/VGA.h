@@ -116,6 +116,7 @@ public:
    bool dispen_buffered_h_;   // DISPEN for the second byte (half microsecond) of the character
    bool half_border_;         // only one of the two bytes is displayed
    void ApplyHalfBorder(int* buffer);
+   void PlusBorderBlock(int* buffer);
 
    // HSYNC black (CBLACK_HSYNC, Compendium 16.2.3). A block is drawn on the tick of its character, but
    // the HSYNC pin of that character is final only at the next tick (an I/O can move an edge inside the
