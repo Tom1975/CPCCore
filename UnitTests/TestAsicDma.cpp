@@ -1,9 +1,12 @@
 #include "gtest/gtest.h"
 
 #include "TestUtils.h"
+#include "TestWorkspace.h"
 #include "Motherboard.h"
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <sstream>
 #include <vector>
 
@@ -394,5 +397,49 @@ TEST(AsicDma, DcsrWrittenUpToTwoMicrosecondsAfterTheHsyncRiseStartsTheChannelOnI
       const DcsrStart s = StartAfterDcsrWrite(k);
       EXPECT_EQ(1, s.rises) << "k = " << k;
       EXPECT_EQ(3, s.delay) << "k = " << k;
+   }
+}
+
+// andy.bin (res/plus ; not on asic.dsk : real 6128 Plus run from the cartridge RealCpc/plusandy.cpr, video
+// RealCpc/PXL_20261216_085101248.mp4). PRI on line 1 starts channel 0 once ; its list is REPEAT 291 / LOOP, INT,
+// PAUSE 2, INT, PAUSE 4, INT, PAUSE 8, INT, STOP and each DMA interrupt (handler #2099) rotates the border colour.
+// The handler of the 4th INT rewrites SAR0 before the channel reaches its STOP : the list runs again, 310 lines a
+// pass in a 312-line frame. Real Plus : one group of red bands (pink 5 lines, red 9) that climbs the border, back at
+// the same place every 3.1 s (2 lines a frame : 156 frames).
+TEST(AsicDma, AndyListRestartsBeforeItsStopAndClimbsTwoLinesAFrame)
+{
+   PlusMachine m;
+   std::ifstream file(TestWorkspace::Fixture("./res/plus/andy.bin"), std::ios::binary);
+   ASSERT_TRUE(file.good());
+   std::vector<unsigned char> bin((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+   ASSERT_GT(bin.size(), 128u);
+   for (size_t i = 128; i < bin.size(); ++i)
+      m.Write(static_cast<unsigned short>(0x2000 + i - 128), bin[i]);
+   // As the cartridge : LD BC,#7F8C / OUT (C),C (lower ROM off) / JP #2000
+   const unsigned char trampoline[] = { 0x01, 0x8C, 0x7F, 0xED, 0x49, 0xC3, 0x00, 0x20 };
+   for (size_t i = 0; i < sizeof(trampoline); ++i)
+      m.Write(static_cast<unsigned short>(0x8800 + i), trampoline[i]);
+   m.machine->GetProc()->PrepareForFetch(0x8800);
+
+   // Line of the frame (R9 = 7) each time the Z80 enters the DMA handler
+   CRTC* crtc = m.machine->GetCRTC();
+   std::vector<int> lines;
+   bool in_handler = false;
+   for (int us = 0; us < 64 * 312 * 40 && lines.size() < 16; ++us)
+   {
+      m.Step();
+      const bool at = m.machine->GetProc()->GetPC() == 0x2099;
+      if (at && !in_handler)
+         lines.push_back(crtc->vcc_ * 8 + crtc->vlc_);
+      in_handler = at;
+   }
+   ASSERT_EQ(16u, lines.size());
+   for (size_t g = 0; g < 4; ++g)
+   {
+      EXPECT_EQ(3, lines[4 * g + 1] - lines[4 * g]) << "group " << g;
+      EXPECT_EQ(5, lines[4 * g + 2] - lines[4 * g + 1]) << "group " << g;
+      EXPECT_EQ(9, lines[4 * g + 3] - lines[4 * g + 2]) << "group " << g;
+      if (g > 0)
+         EXPECT_EQ(310, (lines[4 * g] - lines[4 * (g - 1)] + 312) % 312) << "group " << g;   // 2 lines higher
    }
 }
