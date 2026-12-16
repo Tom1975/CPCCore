@@ -187,3 +187,32 @@ TEST(RoudoudouCpr, DISABLED_RealCpcP39)
    run41.Run(200);
    run41.Save(out / "p41.png");
 }
+
+// RealCpc P41 (RealCpc/plusp41.cpr, photo PXL_20261216_132356615.MP.jpg) : on the ASIC 40489, an ink written by OUT
+// is taken on the Mode 2 pixel 5 of the block (9.2.2, schematics CRTC 3 / ASIC 40489). Pen 0 dots on X % 8 = k (5 groups, k = 3 to 7), blue
+// before the change and yellow after, 6 around the start and 6 around the end of a 7 us window : the real 6128 Plus
+// shows 3 3 4 4 4 yellow dots at the start, 3 3 2 2 2 at the end, one group after the other from the top.
+TEST(RoudoudouCpr, RealCpcP41PenColourTakenOnPixelFive)
+{
+   CartridgeRun run("./RealCpc/plusp41.cpr", 0);
+   ASSERT_TRUE(run.loaded);
+   run.Run(200);
+   const int width = 1024, height = 624;   // CDisplay framebuffer (UnitTests/Display.cpp)
+   const int* screen = run.display.VideoRows(0);
+   // Each framebuffer row with dots : its 12 dots, B (one bright channel) or Y (two), left to right
+   std::vector<std::string> rows;
+   for (int y = 0; y < height; ++y)
+   {
+      std::string dots;
+      for (int x = 0; x < width; ++x)
+      {
+         const unsigned int v = static_cast<unsigned int>(screen[y * width + x]);
+         const int bright = ((v & 0xFF) > 0x80) + (((v >> 8) & 0xFF) > 0x80) + (((v >> 16) & 0xFF) > 0x80);
+         if (bright == 1) dots += 'B';
+         else if (bright == 2) dots += 'Y';
+      }
+      if (dots.size() == 12 && (rows.empty() || rows.back() != dots)) rows.push_back(dots);
+   }
+   const std::vector<std::string> expected = { "BBBYYYYYYBBB", "BBYYYYYYBBBB" };
+   EXPECT_EQ(expected, rows);
+}

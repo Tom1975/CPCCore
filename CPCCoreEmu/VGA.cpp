@@ -288,6 +288,19 @@ void GateArray::PreciseTick()
 }
 
 // Border on the byte of the character whose DISPEN half is off
+// ASIC 40489 (CPC Plus) : a block of border. An ink written by OUT is taken on the Mode 2 pixel 5 of the block of
+// the microsecond, 3 pixels before the 2nd byte where the GATE ARRAY 40010 takes it, whatever the mode (9.2.2,
+// schematics CRTC 3 / ASIC 40489 : Mode 2 pixel 117 instead of 120 ; measured on a real 6128 Plus : RealCpc P40,
+// P41). The latch and the clock edge inside the ASIC that give this position are not known.
+void GateArray::PlusBorderBlock(int* buffer)
+{
+   const unsigned int before = video_border_[0];
+   for (int i = 0; i < 5; ++i) buffer[i] = before;
+   if (buffered_ink_available_) { monitor_->RecomputeColors(); }
+   const unsigned int after = video_border_[0];
+   for (int i = 5; i < 16; ++i) buffer[i] = after;
+}
+
 void GateArray::ApplyHalfBorder(int* buffer)
 {
    if (!half_border_ || buffer == nullptr) return;
@@ -876,8 +889,16 @@ unsigned int GateArray::TickVideo()
                         buffer_to_display[i*4+3] = col;
 
                      PUTPIXEL(0);
-                     PUTPIXEL(1);
-                     if (buffered_ink_available_) { monitor_->RecomputeColors(); }
+                     // Mode 0 pixel 1 (Mode 2 pixels 4-7) : the written ink is taken on the Mode 2 pixel 5
+                     {
+                        const unsigned int pen = (c1 >> (16 - 8)) & pen_mask;
+                        buffer_to_display[4] = ink_list_[pen];
+                        if (buffered_ink_available_) { monitor_->RecomputeColors(); }
+                        col = ink_list_[pen];
+                        buffer_to_display[5] = col;
+                        buffer_to_display[6] = col;
+                        buffer_to_display[7] = col;
+                     }
                      PUTPIXEL(2);
                      PUTPIXEL(3);
                      // Sprite
@@ -886,11 +907,7 @@ unsigned int GateArray::TickVideo()
                   }
                   else
                   {
-                     memcpy(buffer_to_display, video_border_, 4 * NB_BYTE_BORDER);
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER], video_border_, 4 * NB_BYTE_BORDER);
-                     if (buffered_ink_available_) { monitor_->RecomputeColors(); }
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER * 2], video_border_, 4 * NB_BYTE_BORDER);
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER * 3], video_border_, 4 * NB_BYTE_BORDER);
+                     PlusBorderBlock(buffer_to_display);
 
                   }
                   // next byte
@@ -940,15 +957,12 @@ unsigned int GateArray::TickVideo()
                         c = (c02 >> 1) + (c01 << 1);*/
 
                         buffer_to_display[i * 2] = ink_list_[c];
-                        buffer_to_display[i * 2 + 1] = ink_list_[c];
-
-                        //pBufferToDisplay[i * 2] = m_InkList[(c1 >> (16-((i+1)*2))) & 0x3];
-                        //pBufferToDisplay[i * 2+1] = m_InkList[(c1 >> (16 - ((i+1) * 2 ))) & 0x3];
-
-                        if (i == 3 && buffered_ink_available_)
+                        // The written ink is taken on the Mode 2 pixel 5 : 2nd half of the Mode 1 pixel 2
+                        if (i == 2 && buffered_ink_available_)
                         {
-                           monitor_->RecomputeColors(); 
+                           monitor_->RecomputeColors();
                         }
+                        buffer_to_display[i * 2 + 1] = ink_list_[c];
                      }
                      // Sprite
                      if ((sprite_lines_[((crtc_->vcc_) << 3) + crtc_->vlc_] & sprite_column_[crtc_->hcc_ - 1]) != 0)
@@ -957,11 +971,7 @@ unsigned int GateArray::TickVideo()
                   }
                   else
                   {
-                     memcpy(buffer_to_display, video_border_, 4 * NB_BYTE_BORDER);
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER], video_border_, 4 * NB_BYTE_BORDER);
-                     if (buffered_ink_available_) { monitor_->RecomputeColors(); }
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER * 2], video_border_, 4 * NB_BYTE_BORDER);
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER * 3], video_border_, 4 * NB_BYTE_BORDER);
+                     PlusBorderBlock(buffer_to_display);
 
                   }
                   // next byte
@@ -1001,10 +1011,11 @@ unsigned int GateArray::TickVideo()
                      buffer_to_display[2] = ink_list_[(c1 >> (16 - (2 + 1))) & 0x1];
                      buffer_to_display[3] = ink_list_[(c1 >> (16 - (3 + 1))) & 0x1];
                      buffer_to_display[4] = ink_list_[(c1 >> (16 - (4 + 1))) & 0x1];
+                     // The written ink is taken on the Mode 2 pixel 5
+                     if (buffered_ink_available_) { monitor_->RecomputeColors(); }
                      buffer_to_display[5] = ink_list_[(c1 >> (16 - (5 + 1))) & 0x1];
                      buffer_to_display[6] = ink_list_[(c1 >> (16 - (6 + 1))) & 0x1];
                      buffer_to_display[7] = ink_list_[(c1 >> (16 - (7 + 1))) & 0x1];
-                     if (buffered_ink_available_) { monitor_->RecomputeColors(); }
                      buffer_to_display[0 + 8] = ink_list_[(c1 >> (8 - (0 + 1))) & 0x1];
                      buffer_to_display[1 + 8] = ink_list_[(c1 >> (8 - (1 + 1))) & 0x1];
                      buffer_to_display[2 + 8] = ink_list_[(c1 >> (8 - (2 + 1))) & 0x1];
@@ -1020,11 +1031,7 @@ unsigned int GateArray::TickVideo()
                   }
                   else
                   {
-                     memcpy(buffer_to_display, video_border_, 4 * NB_BYTE_BORDER);
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER], video_border_, 4 * NB_BYTE_BORDER);
-                     if (buffered_ink_available_) { monitor_->RecomputeColors(); }
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER * 2], video_border_, 4 * NB_BYTE_BORDER);
-                     memcpy(&buffer_to_display[NB_BYTE_BORDER * 3], video_border_, 4 * NB_BYTE_BORDER);
+                     PlusBorderBlock(buffer_to_display);
 
                   }
 
@@ -1037,11 +1044,7 @@ unsigned int GateArray::TickVideo()
          }
          else
          {
-            memcpy(buffer_to_display, video_border_, 4 * NB_BYTE_BORDER);
-            memcpy(&buffer_to_display[NB_BYTE_BORDER], video_border_, 4 * NB_BYTE_BORDER);
-            if (buffered_ink_available_) { monitor_->RecomputeColors(); }
-            memcpy(&buffer_to_display[NB_BYTE_BORDER * 2], video_border_, 4 * NB_BYTE_BORDER);
-            memcpy(&buffer_to_display[NB_BYTE_BORDER * 3], video_border_, 4 * NB_BYTE_BORDER);
+            PlusBorderBlock(buffer_to_display);
             END_OF_DISPLAY
          }
       }
@@ -1084,7 +1087,8 @@ void GateArray::TickIO()
          if (monitor_->screen_->IsDisplayed())
          {
             // The new colour is displayed from the 2nd byte of the character of this microsecond
-            // (9.2.2) : the colours are changed when the block is drawn, the palette of the ASIC now.
+            // (9.2.2) : the colours are changed when the block is drawn, the palette of the ASIC now. On the ASIC
+            // 40489, from the Mode 2 pixel 5 of the block (9.2.2, RealCpc P41 : see PlusBorderBlock)
             // A colour still pending (written out of the screen, or twice in the microsecond) first
             if (buffered_ink_available_) { monitor_->RecomputeColors(); }
             const bool border = (pen_r_ & 0x10) == 0x10;
