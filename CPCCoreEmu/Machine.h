@@ -373,6 +373,7 @@ protected:
    bool paste_available_;
    int paste_wait_time_;
    unsigned int paste_vkey_ ;
+   bool paste_shift_down_ = false;   // SHIFT pressed ahead of the pasted character
 
    // Settings handler
    MachineSettings * current_settings_;
