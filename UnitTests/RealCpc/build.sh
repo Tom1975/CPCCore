@@ -29,3 +29,5 @@ for f in menu crtc ga moniteur fdc plus; do "$RASM" $f.asm -eo; done
 "$RASM" plusp39.asm -o plusp39
 # 6128 Plus cartridge : P40 (P39 with a screen-memory ruler next to the sprite ruler), plusp40.cpr
 "$RASM" plusp40.asm -o plusp40
+# 6128 Plus cartridge : P41 (pen 0 colour taken on the pixel 5 or 6 of the block ?), plusp41.cpr
+"$RASM" plusp41.asm -o plusp41

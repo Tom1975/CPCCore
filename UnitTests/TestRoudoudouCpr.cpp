@@ -169,7 +169,7 @@ TEST(RoudoudouCpr, DISABLED_RealCpcP38)
 }
 
 // RealCpc P39 / P40 (RealCpc/plusp39.cpr, plusp40.cpr) on Sugarbox : the white line of asic_after_lock next to a
-// sprite ruler (and a screen ruler for P40)
+// sprite ruler (and a screen ruler for P40) ; P41 (plusp41.cpr) : pen 0 dots, blue before the colour change, yellow after
 TEST(RoudoudouCpr, DISABLED_RealCpcP39)
 {
    CartridgeRun run("./RealCpc/plusp39.cpr", 0);
@@ -182,4 +182,8 @@ TEST(RoudoudouCpr, DISABLED_RealCpcP39)
    ASSERT_TRUE(run40.loaded);
    run40.Run(200);
    run40.Save(out / "p40.png");
+   CartridgeRun run41("./RealCpc/plusp41.cpr", 0);
+   ASSERT_TRUE(run41.loaded);
+   run41.Run(200);
+   run41.Save(out / "p41.png");
 }
