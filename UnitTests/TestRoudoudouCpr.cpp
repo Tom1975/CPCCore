@@ -154,3 +154,14 @@ TEST(RoudoudouCpr, SpritesFollowTheXRewrittenDuringTheLine)
    EXPECT_GE(longest, 208);
    EXPECT_LE(longest, 240);
 }
+
+// RealCpc P38 (RealCpc/plusp38.cpr) on Sugarbox : the bands to compare with the photo of the real 6128 Plus
+TEST(RoudoudouCpr, DISABLED_RealCpcP38)
+{
+   CartridgeRun run("./RealCpc/plusp38.cpr", 0);
+   ASSERT_TRUE(run.loaded);
+   run.Run(200);
+   const std::filesystem::path out = TestWorkspace::WorkRoot() / "roudoudou";
+   std::filesystem::create_directories(out);
+   run.Save(out / "p38.png");
+}

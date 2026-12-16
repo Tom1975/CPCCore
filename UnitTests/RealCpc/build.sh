@@ -23,3 +23,5 @@ for f in menu crtc ga moniteur fdc plus; do "$RASM" $f.asm -eo; done
 "$RASM" plusp37.asm -o plusp37
 # 6128 Plus cartridge : res/plus/andy.bin (Plus.DISABLED_andy) without a disc drive, plusandy.cpr
 "$RASM" plusandy.asm -o plusandy
+# 6128 Plus cartridge : P38 (does the "old CPC" grey #40 = #666 show blue on the screen ?), plusp38.cpr
+"$RASM" plusp38.asm -o plusp38
