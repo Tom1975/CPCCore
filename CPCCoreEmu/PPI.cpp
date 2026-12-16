@@ -105,8 +105,12 @@ void PPI8255::DataRead(unsigned char* data, unsigned char Adress)
             case 0: // Propagate
                if ( control_word_.control_word.io_a)
                {
-                  psg_->Access(&port_a_, (port_c_ >> 6) | 0x4, port_c_ & 0xF);
-                  *data = port_a_;
+                  // Input : the input buffers put the pins (the PSG bus) on the data bus ; the output latch is a
+                  // separate register and keeps its value. Real 6128 Plus, RealCpc P37 case 10 : #5A written in
+                  // input, read #FF in input, then #5A on port A once back in output.
+                  unsigned char pins = port_a_;
+                  psg_->Access(&pins, (port_c_ >> 6) | 0x4, port_c_ & 0xF);
+                  *data = pins;
                }
                else
                {
@@ -282,9 +286,21 @@ void PPI8255::DataRead(unsigned char* data, unsigned char Adress)
          // 0x07f in type 2 and type 1 cpc6128 and cpc664
          // 0x0ff in type 0 cpc6128..depends on last value written though ? ? ?
          // 0x01a on kcc
-         // 0xff in plus
          // todo : Add specific
-         *data = 0x7F;
+         if (plus_)
+         {
+            // PROVISIONAL MODEL (RealCpc README, 1 bis, P37). The PPI of the ASIC has no full control register :
+            // port B is always in input, port C always in output, and the only stored direction is that of port A
+            // (control bit 4). A read at A9 A8 = 11 puts that flip-flop on the 8 data lines : #FF with port A in
+            // input, #00 in output, whatever the latches hold and whether the last write was a mode word or a bit
+            // set/reset. Real 6128 Plus : RealCpc P36 (15 writes) and P37 (port A latch at #00 #5A #A5 #FF #01 #80 :
+            // always #00 in output) ; acid asicppi.bin, "ppi control r/w".
+            *data = control_word_.control_word.io_a ? 0xFF : 0x00;
+         }
+         else
+         {
+            *data = 0x7F;
+         }
          break;
    }
 }
@@ -489,9 +505,7 @@ void PPI8255::TraitePortC()
    // register 0 written with port A in input reads back #FF.
    unsigned char port_a = (control_word_.control_word.io_a == 1) ? 0xFF : port_a_;
    psg_->Access(&port_a, (port_c_ >> 6) | 0x4, port_c_ & 0xF);
-
-   if ( control_word_.control_word.io_a == 1)
-      port_a_ = port_a;
+   // A PSG read leaves the output latch as it is (see DataRead, port A in input).
 }
 
 void PPI8255::SetDataRecorderR ( bool set )

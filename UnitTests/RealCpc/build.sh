@@ -17,3 +17,9 @@ for f in menu crtc ga moniteur fdc plus; do "$RASM" $f.asm -eo; done
 "$RASM" plusp34.asm -o plusp34
 # 6128 Plus cartridge : P35 (when the ASIC samples DCSR before the HSYNC, Sonic GX), plusp35.cpr
 "$RASM" plusp35.asm -o plusp35
+# 6128 Plus cartridge : P36 (Gate Array colours in the ASIC palette, PPI control port read), plusp36.cpr
+"$RASM" plusp36.asm -o plusp36
+# 6128 Plus cartridge : P37 (what IN #F7xx reads), plusp37.cpr
+"$RASM" plusp37.asm -o plusp37
+# 6128 Plus cartridge : res/plus/andy.bin (Plus.DISABLED_andy) without a disc drive, plusandy.cpr
+"$RASM" plusandy.asm -o plusandy

@@ -128,3 +128,55 @@ TEST(PpiPortA, InOutputTheLatchDrivesThePsg)
    b.Out(kPortC, kInactive);
    EXPECT_EQ(0x3C, b.psg.GetRegisterAdress());
 }
+
+// Real 6128 Plus, RealCpc P37 : IN #F4 / IN #F7 after each case (port C = 0 : PSG inactive). IN #F7 gives the
+// direction of port A on the 8 lines (#00 output, #FF input), never the latch ; the latch written in input is kept
+// through a read in input and comes back in output (case 10) ; a mode word does not clear it (case 8).
+TEST(PpiPortA, PlusP37ControlReadIsThePortADirection)
+{
+   Bench b(true);
+   const unsigned char values[] = { 0x00, 0x5A, 0xA5, 0xFF, 0x01, 0x80 };
+   for (unsigned char v : values)                   // cases 1 to 6
+   {
+      b.Out(kControl, 0x82);
+      b.Out(kPortA, v);
+      EXPECT_EQ(v, b.In(kPortA)) << "v " << (int)v;
+      EXPECT_EQ(0x00, b.In(kControl)) << "v " << (int)v;
+   }
+   b.Out(kControl, 0x82);                           // case 7
+   b.Out(kPortA, 0x5A);
+   b.Out(kControl, 0x07);
+   b.Out(kControl, 0x06);
+   EXPECT_EQ(0x5A, b.In(kPortA));
+   EXPECT_EQ(0x00, b.In(kControl));
+   b.Out(kControl, 0x82);                           // case 8
+   b.Out(kPortA, 0x5A);
+   b.Out(kControl, 0x82);
+   EXPECT_EQ(0x5A, b.In(kPortA));
+   EXPECT_EQ(0x00, b.In(kControl));
+   b.Out(kControl, 0x92);                           // case 9
+   b.Out(kPortA, 0x5A);
+   EXPECT_EQ(0xFF, b.In(kPortA));
+   EXPECT_EQ(0xFF, b.In(kControl));
+   b.Out(kControl, 0x82);                           // case 10
+   EXPECT_EQ(0x5A, b.In(kPortA));
+   EXPECT_EQ(0x00, b.In(kControl));
+}
+
+// Real 6128 Plus, RealCpc P36 : each write to #F7 then IN #F7 (twice, same value)
+TEST(PpiPortA, PlusP36ControlReadAfterEachWrite)
+{
+   Bench b(true);
+   b.Out(kControl, 0x82);
+   const unsigned char writes[] = { 0x82, 0x00, 0x01, 0x82, 0x92, 0x00, 0x01, 0x92, 0x07, 0x06, 0x09, 0x08, 0x83, 0x93,
+                                    0x82 };
+   const unsigned char reads[] = { 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0xFF,
+                                   0x00 };
+   EXPECT_EQ(0x00, b.In(kControl));
+   for (size_t i = 0; i < sizeof(writes); i++)
+   {
+      b.Out(kControl, writes[i]);
+      EXPECT_EQ(reads[i], b.In(kControl)) << "write " << std::hex << (int)writes[i] << " (" << std::dec << i << ")";
+      EXPECT_EQ(reads[i], b.In(kControl)) << "write " << std::hex << (int)writes[i] << " (" << std::dec << i << ")";
+   }
+}

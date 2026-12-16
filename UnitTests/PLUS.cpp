@@ -18,17 +18,7 @@
 /////////////////////////////////////////////////////////////
 //
 
-//andy.bin
-// BROKEN TEST (2026-12-15) : asic.dsk has no file "andy" ("ANDY . not found") ; andy.bin is only in res/plus. No
-// reference screenshot either.
-TEST(Plus, DISABLED_andy)
-{
-   TestDump test_dump;
-   CommandList cmd_list;
-   cmd_list.AddCommand(new CommandRunCycles(200));
-   cmd_list.AddCommand(new CommandSaveScreenshot(&test_dump.display, "./res/plus/screesnhots/andy.bmp", SCR_COMPARE));
-   ASSERT_EQ(true, test_dump.Test("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/asic.dsk", "run\"andy\r", &cmd_list));
-}
+//andy.bin : not on asic.dsk ; tested from res/plus/andy.bin in TestAsicDma.cpp (AsicDma.AndyList...)
 
 //asic_after_lock.bin
 // Reference .bmp made by an older version (12 lines lower). Same picture as the real CPC+ photo
@@ -59,11 +49,10 @@ TEST(Plus, asiclock)
 }
 
 //asicppi.bin
-// 21 of the 22 parts pass ("mode 0: ppi port a output" : TestPpiPortA.cpp). DIVERGENCE "ppi control r/w" (routine
-// #4DCA) : IN #F7xx after each OUT #F7xx,E expects #00 after a bit set/reset, #FF after a mode word with port A in
-// input, #00 with port A in output ; we read #7F (PPI.cpp, DataRead, case 3). No electronic model explains it yet :
-// measurement asked on a real Plus.
-TEST(Plus, DISABLED_asicppi)
+// The 22 parts pass. "mode 0: ppi port a output" : TestPpiPortA.cpp. "ppi control r/w" (routine #4DCA) : IN #F7xx
+// gives the direction of port A (#00 output, #FF input), measured on a real Plus (RealCpc P36, P37) ; PPI.cpp,
+// DataRead, case 3 (provisional model).
+TEST(Plus, asicppi)
 {
    ASSERT_EQ(true, InitBinary("6128PLUSPARADOS", "./TestConf.ini", "./res/plus/asicppi.bin", 0x5042, 0x4Fb3));
 }
