@@ -822,6 +822,16 @@ unsigned int GateArray::TickVideo()
 //      extended_border = (memory_->GetSSCR() & 0x80) ? 16 : 0;
    }
 
+   if (!video_output_)
+   {
+      // No picture : the pending ink is taken, the character is read
+      if (buffered_ink_available_) { monitor_->RecomputeColors(); }
+      last_block_ = nullptr;
+      display_short_.word = *(short*)(memory_->ram_buffer_[0] + ADDRESS);
+      DISPEN_TEST;
+      return 4;
+   }
+
    // Fill the byte for the memory buffer
    // 16 pixels should be defined
    int* buffer_to_display = monitor_->GetVideoBufferForInc();

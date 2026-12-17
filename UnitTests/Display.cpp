@@ -51,7 +51,7 @@ int CDisplay::GetHeight ()
 int* CDisplay::GetVideoBuffer (int y )
 {
    const int row = y * 2;
-   SaveRow(row);
+   if (keep_rows_) SaveRow(row);
    beam_rows_[1] = beam_rows_[0];
    beam_rows_[0] = row;
    return &framebufferArray_[ REAL_DISP_X * row];

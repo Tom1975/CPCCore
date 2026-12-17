@@ -55,12 +55,13 @@ struct Bench
    }
    ~Bench() { delete machine; }
 
-   void Run(int slices)
+   // optimized : the run loop of the application (StartOptimizedPlus), not the debug one of the tests
+   void Run(int slices, bool optimized = false)
    {
       for (int i = 0; i < slices; ++i)
       {
          const auto t0 = std::chrono::steady_clock::now();
-         machine->RunTimeSlice();
+         machine->RunTimeSlice(optimized);
          seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
          frames.Add(display.VideoRows(0), 1024 * 624 * sizeof(int));
       }
@@ -112,4 +113,54 @@ TEST(PerfBench, DISABLED_CartPlus)
    b.machine->Reinit();
    b.Run(1500);
    b.Report("CartPlus");
+}
+
+// Speed of the application loop : Eerie Forest (a demo that loops), 60 emulated seconds. FPS = emulated frames (50 Hz)
+// per second of host time.
+TEST(PerfBench, DISABLED_EerieFps)
+{
+   Bench b("GX4000");
+   ASSERT_EQ(0, b.machine->LoadCpr(TestWorkspace::Fixture("./res/CART/Eerie_Forest_(Logon_System_2017).cpr").c_str()));
+   b.machine->Reinit();
+   b.Run(3000, true);
+   b.Report("EerieFps");
+   printf("FPS EerieFps %8.1f\n", 60.0 * 50.0 / b.seconds);
+}
+
+// Tape464 with no picture (SetVideoOutput(false)) : the state fingerprint must be the one of Tape464
+TEST(PerfBench, DISABLED_Tape464NoVideo)
+{
+   Bench b("464");
+   b.machine->SetVideoOutput(false);
+   b.display.SetKeepRows(false);
+   b.machine->LoadTape(TestWorkspace::Fixture("./res/Tape/Thrust (UK) (1986) (v2) [Original] [TAPE].cdt").c_str());
+   b.Run(100);
+   b.machine->Paste("RUN\"\r");
+   b.Run(20);
+   b.machine->Paste(" ");
+   b.Run(1500);
+   b.Report("Tape464NoV");
+}
+
+TEST(PerfBench, DISABLED_Disk6128NoVideo)
+{
+   Bench b("6128");
+   b.machine->SetVideoOutput(false);
+   b.display.SetKeepRows(false);
+   b.machine->LoadDisk(TestWorkspace::Fixture("./res/DSK/[CPC] Les 4 Saisons de Lecrit 6eme - 3eme (1989)(Generation 5)(Fr)(Face A)[RAW].raw").c_str(), 0, false);
+   b.Run(100);
+   b.machine->Paste("run\"s\r");
+   b.Run(1500);
+   b.Report("Disk6128NoV");
+}
+
+TEST(PerfBench, DISABLED_CartPlusNoVideo)
+{
+   Bench b("GX4000");
+   b.machine->SetVideoOutput(false);
+   b.display.SetKeepRows(false);
+   ASSERT_EQ(0, b.machine->LoadCpr(TestWorkspace::Fixture("./res/CART/Eerie_Forest_(Logon_System_2017).cpr").c_str()));
+   b.machine->Reinit();
+   b.Run(1500);
+   b.Report("CartPlusNoV");
 }
