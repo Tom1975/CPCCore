@@ -627,11 +627,30 @@ int Motherboard::DebugNew(unsigned int nb_cycles)
       if (expansion_reset_pending_) ApplyExpansionReset();
       if (tape_force_pending_) ApplyTapeForce(elapsed_time_tape, next_cycle);
 
-      if (HasClockedDevices())
+      const bool clocked_devices = HasClockedDevices();
+      if (clocked_devices)
          TickDevices(next_cycle);
 
-      signals_.Propagate();
-      ++next_cycle;
+      // The cycles until the next component tick are idle : the signals of all of them in one step, and the
+      // instruction boundary below tested once, on the last one (the Z80 does not change in between). Not during
+      // the first T-state of an interrupt acknowledge : the test is true on each of these cycles.
+      unsigned int next_event = nb_cycles;
+      if (elapsed_time_tape < next_event) next_event = elapsed_time_tape;
+      if (elapsed_time_crtc < next_event) next_event = elapsed_time_crtc;
+      if (elapsed_time_z80 < next_event) next_event = elapsed_time_z80;
+      if (fdc_present && elapsed_time_fdc < next_event) next_event = elapsed_time_fdc;
+      if (elapsed_time_psg > next_cycle && elapsed_time_psg < next_event) next_event = elapsed_time_psg;
+      if (next_event > next_cycle + 1 && !clocked_devices
+         && !(z80_.t_ == 1 && (z80_.machine_cycle_ == Z80::M_M1_NMI || z80_.machine_cycle_ == Z80::M_M1_INT)))
+      {
+         signals_.PropagateIdle(next_event - next_cycle);
+         next_cycle = next_event;
+      }
+      else
+      {
+         signals_.Propagate();
+         ++next_cycle;
+      }
 
       if (  (  z80_.t_ == 1 &&
                (z80_.machine_cycle_ == Z80::M_M1_NMI
