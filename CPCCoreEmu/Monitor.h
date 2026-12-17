@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include "Screen.h"
 #include "IComponent.h"
 #include "CRTC.h"
@@ -91,6 +92,20 @@ public:
    static const unsigned int kAfcCacheSize = 1u << kAfcCacheBits;
    unsigned long long afc_cache_key_[kAfcCacheSize];
    double afc_cache_value_[kAfcCacheSize];
+   // The 16 pixels of a block with C-HSYNC or an end of ramp : a pure function of the state of the loop
+   // (pin 1, C414, ramp, flyback phase, position in the line), of the settings (H-HOLD, H-POSITION) and of
+   // the C-HSYNC bits. Locked, the loop meets the same states, to the bit, frame after frame : the result
+   // of the block is kept for each exact input, and is the same as computed again. Direct mapped.
+   struct AfcBlock
+   {
+      unsigned long long key[7];
+      double afc_pin1, afc_c414, oscillator_ramp, flyback_phase;
+      int line_position;
+      int flyback_pixel;   // pixel of the block where the ramp ends, -1 if none
+   };
+   static const unsigned int kAfcBlockBits = 15;
+   std::vector<AfcBlock> afc_blocks_;
+   void AfcBlockRun(unsigned short chsync_mask, AfcBlock& block);
    MonitorState horizontal_state_;
    int horizontal_position_;
    int horizontal_hold_count_;
