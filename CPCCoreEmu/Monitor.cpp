@@ -351,7 +351,8 @@ double Monitor::LinePeriod() const
 void Monitor::Tick( )
 {
    // Light sensors : the 16 pixels the GATE ARRAY just drew at the beam position (x_, line y_)
-   for (int i = 0; i < nb_light_sensors_; i++)
+   const int nb_light_sensors = ILightSensor::AnyAiming() ? nb_light_sensors_ : 0;
+   for (int i = 0; i < nb_light_sensors; i++)
    {
       ILightSensor* sensor = light_sensors_[i];
       if (sensor->AimY() != y_) continue;
@@ -375,7 +376,7 @@ void Monitor::Tick( )
 
    // AFC loop, on the C-HSYNC of the GATE ARRAY (16.2.2)
    const unsigned short chsync_mask = gate_array_->chsync_mask_;
-   const double block_ramp = NBPIXELADDED / OscillatorPeriod(horizontal_hold_, afc_pin1_);
+   const double block_ramp = chsync_mask == 0 ? NBPIXELADDED / OscillatorPeriod(horizontal_hold_, afc_pin1_) : 0.0;
    if (chsync_mask == 0 && oscillator_ramp_ + block_ramp < 0.999)
    {
       // No C-HSYNC and no end of ramp in these pixels : the filter and the ramp in one step
@@ -387,26 +388,31 @@ void Monitor::Tick( )
    }
    else
    {
+      // The state of the loop in registers for the 16 pixels (same operations, same order as one pixel at a time)
+      double afc_pin1 = afc_pin1_;
+      double afc_c414 = afc_c414_;
+      double oscillator_ramp = oscillator_ramp_;
+      int line_position = line_position_;
       for (int pixel = 0; pixel < NBPIXELADDED; ++pixel)
       {
          if ((chsync_mask >> pixel) & 1)
          {
             // Comparator : the true flyback start is 'flyback_phase_' pixels before the pixel 0 of the line
-            afc_pin1_ += AfcChargeAt(line_position_ + 0.5 + flyback_phase_ - horizontal_position_);
+            afc_pin1 += AfcChargeAt(line_position + 0.5 + flyback_phase_ - horizontal_position_);
          }
-         const double pin1 = kFilterPixel.m[0][0] * afc_pin1_ + kFilterPixel.m[0][1] * afc_c414_;
-         afc_c414_ = kFilterPixel.m[1][0] * afc_pin1_ + kFilterPixel.m[1][1] * afc_c414_;
-         afc_pin1_ = pin1;
-         const double period = OscillatorPeriod(horizontal_hold_, afc_pin1_);
-         oscillator_ramp_ += 1.0 / period;
-         ++line_position_;
-         if (oscillator_ramp_ >= 1.0)
+         const double pin1 = kFilterPixel.m[0][0] * afc_pin1 + kFilterPixel.m[0][1] * afc_c414;
+         afc_c414 = kFilterPixel.m[1][0] * afc_pin1 + kFilterPixel.m[1][1] * afc_c414;
+         afc_pin1 = pin1;
+         const double period = OscillatorPeriod(horizontal_hold_, afc_pin1);
+         oscillator_ramp += 1.0 / period;
+         ++line_position;
+         if (oscillator_ramp >= 1.0)
          {
             // End of the ramp : flyback start. The ramp restarts ; the part already done is the fraction
             // of pixel since the true end.
-            oscillator_ramp_ -= 1.0;
-            flyback_phase_ = oscillator_ramp_ * period;
-            line_position_ = 0;
+            oscillator_ramp -= 1.0;
+            flyback_phase_ = oscillator_ramp * period;
+            line_position = 0;
             // Beam : the flyback of the picture, on the pixel after
             if (horizontal_state_ == DISPLAY)
                x_total_ = x_ - NBPIXELADDED + pixel + 1 + kPictureDelay;
@@ -414,6 +420,10 @@ void Monitor::Tick( )
                flyback_asked_ = true;   // the beam is still in its previous flyback
          }
       }
+      afc_pin1_ = afc_pin1;
+      afc_c414_ = afc_c414;
+      oscillator_ramp_ = oscillator_ramp;
+      line_position_ = line_position;
    }
 
    if (horizontal_state_ == DISPLAY)

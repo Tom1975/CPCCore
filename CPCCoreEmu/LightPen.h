@@ -8,7 +8,7 @@
 class ILightSensor
 {
 public:
-   virtual ~ILightSensor() = default;
+   virtual ~ILightSensor() { if (aim_y_.load() >= 0) --aiming_; }
    // Point of the screen the sensor looks at, in the coordinates of the monitor (beam x in pixels, line) : -1 when
    // it looks at nothing. Read on each microsecond by the monitor : kept in atomics, the host moves it.
    int AimX() const { return aim_x_; }
@@ -17,13 +17,22 @@ public:
    virtual void Beam(unsigned int brightness) = 0;
 
    // Host : the point the device looks at (monitor coordinates), or nothing ; the trigger of a gun
-   void HostAim(int x, int y) { aim_x_ = x; aim_y_ = y; }
-   void HostAway() { aim_y_ = -1; aim_x_ = -1; }
+   void HostAim(int x, int y) { aim_x_ = x; Count(aim_y_.exchange(y), y); }
+   void HostAway() { Count(aim_y_.exchange(-1), -1); aim_x_ = -1; }
+   // A sensor looking at nothing never sees the beam : the monitor reads the sensors only when one of them, of any
+   // machine, looks at the screen
+   static bool AnyAiming() { return aiming_.load(std::memory_order_relaxed) != 0; }
    virtual void HostTrigger(bool /*pressed*/) {}
    // A light pen only sees the light pressed against the screen (the host presses it) ; a gun always looks at it
    virtual bool SensesWhenPressed() const { return false; }
 
 protected:
+   static void Count(int old_y, int new_y)
+   {
+      if (old_y < 0 && new_y >= 0) ++aiming_;
+      else if (old_y >= 0 && new_y < 0) --aiming_;
+   }
+   static inline std::atomic<int> aiming_{ 0 };
    std::atomic<int> aim_x_{ -1 };
    std::atomic<int> aim_y_{ -1 };
 };
