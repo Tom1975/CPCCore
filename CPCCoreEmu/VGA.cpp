@@ -357,6 +357,36 @@ void GateArray::FinalizeBlock()
          for (int p = 0; p < 16; ++p) last_block_[p] = 0xFF000000;
       return;
    }
+   if (nb_black_edges_ == 0 && vsync_rise < 0 && (vsync_black_end_in_ < 0 || vsync_black_end_in_ >= 16))
+   {
+      // No edge and no VSYNC event in these pixels : one black level for all of them, only H06 counts. The steps of
+      // the loop below, in one go : the countdown to SIG_GA_HSYNC, its rise on the pixel where the countdown is 0, its
+      // fall when its length reaches 64 pixels
+      if ((cblack_hsync_ || cblack_vsync_) && last_block_ != nullptr)
+         for (int p = 0; p < 16; ++p) last_block_[p] = 0xFF000000;
+      if (vsync_black_end_in_ > 0)
+         vsync_black_end_in_ -= 16;
+      const int rise = (cblack_hsync_ && chsync_countdown_ >= 0 && chsync_countdown_ < 16) ? chsync_countdown_ : 16;
+      if (chsync_countdown_ >= 0)
+         chsync_countdown_ = (chsync_countdown_ >= 16) ? chsync_countdown_ - 16 : -1;
+      if (chsync_)
+      {
+         // High from the pixel 0, until the rise (it restarts there) or the end of its 64 pixels
+         const int left = kChsyncMaxLength - chsync_length_;
+         const int run = (rise < left) ? rise : left;
+         chsync_mask_ |= (unsigned short)((1u << run) - 1);
+         chsync_length_ += run;
+         if (chsync_length_ == kChsyncMaxLength)
+            chsync_ = false;
+      }
+      if (rise < 16)
+      {
+         chsync_ = true;
+         chsync_mask_ |= (unsigned short)(0xFFFFu << rise);
+         chsync_length_ = 16 - rise;
+      }
+      return;
+   }
    unsigned char next = 0;
    for (int p = 0; p < 16; ++p)
    {
