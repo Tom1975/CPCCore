@@ -797,7 +797,8 @@ void GateArray::TickSignals()
       if (dma_request_in_ != 0 && --dma_request_in_ == 0)
          LatchDMARequests();
       for (int c = 0; c < 3; ++c)
-         dma_list_[c].Clock();
+         if (dma_list_[c].Scheduled())
+            dma_list_[c].Clock();
    }
    if (sig_handler_->hsync_raise_)
    {
@@ -837,7 +838,7 @@ unsigned int GateArray::TickVideo()
 
 #define ADDRESS  ((((crtc_->ma_ )& 0x3FF)<<1) | ((crtc_->AddressC9()+((memory_->GetSSCR() & 0x7F) >> 4)) & 0x7) <<11| ((crtc_->ma_& 0x3000)<<2))
 
-#define DISPEN_TEST {dispen_buffered_ = crtc_->DispEn(0); dispen_buffered_h_ = crtc_->DispEn(1);}
+#define DISPEN_TEST {crtc_->DispEnBoth(dispen_buffered_, dispen_buffered_h_);}
 #define END_OF_DISPLAY   {ApplyHalfBorder(line_buffer);last_block_ = line_buffer;display_short_.word = *(short*)(memory_->ram_buffer_[0] + ADDRESS); DISPEN_TEST;return 4;}
 
 
