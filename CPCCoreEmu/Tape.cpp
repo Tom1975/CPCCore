@@ -2477,6 +2477,11 @@ unsigned int CTape::Tick (/*unsigned int nbTicks*/)
       tape_buffer_to_load_ = nullptr;
       tape_buffer_size_ = 0;
    }
+   // Tape at rest : motor off, flywheel stopped, no motor delay running, no recording to start. The mechanics below
+   // move nothing (no speed, the carried part of a step stays below one) : only the next look, 8 us later
+   if (!motor_on_ && speed_ == 0.0 && time_to_change_motor_state_ == 0 && !start_record_ && !record_)
+      return this_tick_time_ = 32;
+
    // Counter
    bool motor_to_use = motor_on_;
 
