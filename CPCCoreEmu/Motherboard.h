@@ -453,11 +453,34 @@ void Motherboard::StartOptimizedPlus(unsigned int nb_cycles)
       }*/
 
       if constexpr (components_present)
+      {
          TickDevices(next_cycle);
-
-      // Propagate SIG
-      signals_.Propagate();
-      ++next_cycle;
+         // Propagate SIG
+         signals_.Propagate();
+         ++next_cycle;
+      }
+      else
+      {
+         // The cycles until the next component tick are idle : their signals in one step (as in DebugNew)
+         unsigned int next_event = nb_cycles;
+         if (elapsed_time_z80 < next_event) next_event = elapsed_time_z80;
+         if (elapsed_time_asic < next_event) next_event = elapsed_time_asic;
+         if constexpr (tape_present)
+            if (elapsed_time_tape < next_event) next_event = elapsed_time_tape;
+         if constexpr (fdc_present)
+            if (elapsed_time_fdc < next_event) next_event = elapsed_time_fdc;
+         if (elapsed_time_psg > next_cycle && elapsed_time_psg < next_event) next_event = elapsed_time_psg;
+         if (next_event > next_cycle + 1)
+         {
+            signals_.PropagateIdle(next_event - next_cycle);
+            next_cycle = next_event;
+         }
+         else
+         {
+            signals_.Propagate();
+            ++next_cycle;
+         }
+      }
    }
    running_ = false;
    index = 0;

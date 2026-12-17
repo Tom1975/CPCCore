@@ -18,6 +18,9 @@ public :
    CDisplay ();
    virtual ~CDisplay ();
 
+   // Tests that never look at the screen : the rows of the frame buffer are not kept (see SetVideoOutput)
+   void SetKeepRows(bool keep) { keep_rows_ = keep; }
+
    // Screenshot detection
    bool InitScreenshotDetection(const char* pathFile);
    bool IsScreenshotFound();
@@ -79,6 +82,7 @@ public :
 
 protected:
    // Screenshot detection
+   bool keep_rows_ = true;
    bool screenshot_detection_;
    bool screenshot_found_;
    bool screenshot_take_;

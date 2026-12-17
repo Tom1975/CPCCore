@@ -283,6 +283,8 @@ public:
    Ay8912* GetPSG() {return motherboard_.GetPSG();};
    CRTC* GetCRTC () { return motherboard_.GetCRTC();}
    GateArray* GetVGA() { return motherboard_.GetVGA(); }
+   // Tests that do not look at the screen : no pixel produced (the emulation is the same)
+   void SetVideoOutput(bool on) { GetVGA()->SetVideoOutput(on); }
    FDC* GetFDC () { return motherboard_.GetFDC();};
    CTape* GetTape () { return motherboard_.GetTape();};
    Monitor* GetMonitor () { return motherboard_.GetMonitor();}

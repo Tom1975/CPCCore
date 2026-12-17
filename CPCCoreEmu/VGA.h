@@ -137,6 +137,12 @@ public:
    bool sr_shown_;                   // DISPEN of the byte in the register (else : border)
    int* last_block_;               // block drawn on the previous tick (nullptr : out of the screen)
    bool monitor_pending_;          // the previous block has not been given to the monitor yet
+   // No picture (tests that do not look at the screen) : the pixels are not produced. What the emulation reads of
+   // the video part goes on : the inks taken, the 2 bytes and DISPEN of each character, C-HSYNC for the monitor,
+   // whose frames latch the keyboard.
+   void SetVideoOutput(bool on) { video_output_ = on; }
+   bool GetVideoOutput() const { return video_output_; }
+   bool video_output_ = true;
    bool cblack_hsync_;             // CBLACK_HSYNC at the start of the next block to finalize
    bool hsync_pin_last_;           // HSYNC pin at the end of the last finalized character
    unsigned char nb_black_edges_;  // CBLACK_HSYNC edges not reached yet (pixel from the next block)

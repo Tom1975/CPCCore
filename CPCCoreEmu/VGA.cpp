@@ -357,6 +357,36 @@ void GateArray::FinalizeBlock()
          for (int p = 0; p < 16; ++p) last_block_[p] = 0xFF000000;
       return;
    }
+   if (nb_black_edges_ == 0 && vsync_rise < 0 && (vsync_black_end_in_ < 0 || vsync_black_end_in_ >= 16))
+   {
+      // No edge and no VSYNC event in these pixels : one black level for all of them, only H06 counts. The steps of
+      // the loop below, in one go : the countdown to SIG_GA_HSYNC, its rise on the pixel where the countdown is 0, its
+      // fall when its length reaches 64 pixels
+      if ((cblack_hsync_ || cblack_vsync_) && last_block_ != nullptr)
+         for (int p = 0; p < 16; ++p) last_block_[p] = 0xFF000000;
+      if (vsync_black_end_in_ > 0)
+         vsync_black_end_in_ -= 16;
+      const int rise = (cblack_hsync_ && chsync_countdown_ >= 0 && chsync_countdown_ < 16) ? chsync_countdown_ : 16;
+      if (chsync_countdown_ >= 0)
+         chsync_countdown_ = (chsync_countdown_ >= 16) ? chsync_countdown_ - 16 : -1;
+      if (chsync_)
+      {
+         // High from the pixel 0, until the rise (it restarts there) or the end of its 64 pixels
+         const int left = kChsyncMaxLength - chsync_length_;
+         const int run = (rise < left) ? rise : left;
+         chsync_mask_ |= (unsigned short)((1u << run) - 1);
+         chsync_length_ += run;
+         if (chsync_length_ == kChsyncMaxLength)
+            chsync_ = false;
+      }
+      if (rise < 16)
+      {
+         chsync_ = true;
+         chsync_mask_ |= (unsigned short)(0xFFFFu << rise);
+         chsync_length_ = 16 - rise;
+      }
+      return;
+   }
    unsigned char next = 0;
    for (int p = 0; p < 16; ++p)
    {
@@ -767,7 +797,8 @@ void GateArray::TickSignals()
       if (dma_request_in_ != 0 && --dma_request_in_ == 0)
          LatchDMARequests();
       for (int c = 0; c < 3; ++c)
-         dma_list_[c].Clock();
+         if (dma_list_[c].Scheduled())
+            dma_list_[c].Clock();
    }
    if (sig_handler_->hsync_raise_)
    {
@@ -807,7 +838,7 @@ unsigned int GateArray::TickVideo()
 
 #define ADDRESS  ((((crtc_->ma_ )& 0x3FF)<<1) | ((crtc_->AddressC9()+((memory_->GetSSCR() & 0x7F) >> 4)) & 0x7) <<11| ((crtc_->ma_& 0x3000)<<2))
 
-#define DISPEN_TEST {dispen_buffered_ = crtc_->DispEn(0); dispen_buffered_h_ = crtc_->DispEn(1);}
+#define DISPEN_TEST {crtc_->DispEnBoth(dispen_buffered_, dispen_buffered_h_);}
 #define END_OF_DISPLAY   {ApplyHalfBorder(line_buffer);last_block_ = line_buffer;display_short_.word = *(short*)(memory_->ram_buffer_[0] + ADDRESS); DISPEN_TEST;return 4;}
 
 
@@ -820,6 +851,16 @@ unsigned int GateArray::TickVideo()
       //vertical_shift = (memory_->GetSSCR() & 0x7F) >> 4;
       //horizontal_shift = memory_->GetSSCR() & 0xF;
 //      extended_border = (memory_->GetSSCR() & 0x80) ? 16 : 0;
+   }
+
+   if (!video_output_)
+   {
+      // No picture : the pending ink is taken, the character is read
+      if (buffered_ink_available_) { monitor_->RecomputeColors(); }
+      last_block_ = nullptr;
+      display_short_.word = *(short*)(memory_->ram_buffer_[0] + ADDRESS);
+      DISPEN_TEST;
+      return 4;
    }
 
    // Fill the byte for the memory buffer
