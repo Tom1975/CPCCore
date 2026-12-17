@@ -220,6 +220,26 @@ public:
    void ClockDispEnHalves() { dispen_half0_ = dispen_half1_ = (ff1_ && ff3_); }
    // DISPEN for the first (half = 0) or the second (half = 1) half of the current character
    bool DispEn(int half = 0) const;
+   // DispEn(0) and DispEn(1) at once (the GATE ARRAY takes both on each character)
+   void DispEnBoth(bool& half0, bool& half1) const
+   {
+      const int skew = (registers_list_[8] >> 4) & 0x03;
+      if (skew == 0)
+      {
+         const bool on = !(type_crtc_ == UM6845R && registers_list_[6] == 0) && !R1BorderNow();
+         half0 = dispen_half0_ && on;
+         half1 = dispen_half1_ && on;
+      }
+      else if (skew == 3)
+      {
+         half0 = half1 = false;
+      }
+      else
+      {
+         half0 = ((dispen_history_ >> (2 * (skew - 1))) & 1) != 0;
+         half1 = ((dispen_history_ >> (2 * (skew - 1) + 1)) & 1) != 0;
+      }
+   }
    bool VSyncPin() const { return ff4_ && !vsync_ghost_; }
    unsigned char ReadRegister();
    // LPSTB (pin 3) rising edge : the refresh address in R16 / R17 (LPEN of the expansion connector, pin 47)

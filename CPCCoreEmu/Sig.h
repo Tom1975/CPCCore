@@ -36,6 +36,20 @@ public:
 
    void Reset ();
    void Propagate();
+   // 'cycles' Propagate() with no component ticked between them : the requests and the levels are taken by the
+   // first one, the next ones only count the delays down
+   void PropagateIdle(unsigned int cycles)
+   {
+      Propagate();
+      const unsigned int more = cycles - 1;
+      if (more == 0) return;
+      if (int_delay_ != 0)
+      {
+         if (int_delay_ <= more) { int_delay_ = 0; int_ = true; }
+         else int_delay_ -= more;
+      }
+      irq_ack_hold_ = (irq_ack_hold_ > more) ? irq_ack_hold_ - more : 0;
+   }
 
    void AcqInt ();
 

@@ -596,6 +596,9 @@ bool TestTape::Test(const char* conf, const char* initfile, const char* dump_to_
 
    machine_->LoadConfiguration(conf, initfile);
    machine_->Reinit();
+   // The tape tests compare the bytes read at a breakpoint, never the screen : no picture
+   machine_->SetVideoOutput(false);
+   display.SetKeepRows(false);
 
    // Fixed speed : rand is seeded with 0x1337
    machine_->SetFixedSpeed(true);

@@ -146,8 +146,11 @@ add_custom_command(TARGET unitTests POST_BUILD
    COMMENT "Assembling test fixtures in ${FIXTURE_DIR}"
 )
 
+# The test list is read by running unitTests right after the link : on a Windows runner, the first start of the
+# new executable (scanned by the antivirus) can take more than the default 5 s.
 gtest_discover_tests(  unitTests
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                DISCOVERY_TIMEOUT 120
                 PROPERTIES TIMEOUT 600
                           ENVIRONMENT "CPCCORE_TEST_PATHS=FIXTURES=${FIXTURE_DIR}|FIXTURES_EXTRA=${CMAKE_CURRENT_SOURCE_DIR}|WORK=${CMAKE_CURRENT_BINARY_DIR}/test-work"
 )

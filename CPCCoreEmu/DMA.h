@@ -47,6 +47,8 @@ public:
    void Schedule(int fetch_in, int exec_in) { fetch_in_ = fetch_in; exec_in_ = exec_in; }
    bool Paused() const { return dma_cycle_ == PAUSE; }
    void Clock();
+   // A fetch or an execution is scheduled (Clock() has something to count)
+   bool Scheduled() const { return (fetch_in_ | exec_in_) != 0; }
    void Fetch();
    void Execute();
 
