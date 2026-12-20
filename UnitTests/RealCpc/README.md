@@ -271,6 +271,10 @@ mesure.
   (2026-11-19), pas par P10 (2026-12-02), même CPC. À reprendre en dernier, avec des moyens de test plus conséquents
   et un programme dédié (PALA14B et P10 enchaînés et répétés dans une même séance, montage noté : cartes sur le
   connecteur d'extension, temps de chauffe).
+- [ ] **6128 Plus, CRTC LAB, L3 de la partie 5** (2026-12-20) : `crtclab.dsk` (https://github.com/lambdamikel/cpc-crtc-lab,
+  `dsk/`), `RUN"DISC`, touche `3` (exemple court, 12 s). Photographier l'écran. Personne n'a encore mesuré l'effet sur
+  un CRTC 3. Sugarbox : bande entièrement jaune (couleur du border), sans image.
+- [ ] **CRTC 1, CRTC LAB, L1 de la partie 5** (2026-12-20) : bord gauche visible du CTM 644 avec R2 = 51.
 
 ## 1. Programmes de `realcpc.dsk`
 
@@ -470,3 +474,25 @@ l'autre (A1 à A11, B1 à B11, C1 à C11, D1 à D11). L'en-tête de l'écran aff
 
 Décalages mesurés sur les photos SHAKER (pixels mode 2, + = vers la droite, fin de bande) : A1 -45, A5 -17, A6 -7,
 A7 +10, A8 +26, D1 -13, D8 +9. Sugarbox : tests `Monitor.*` (`TestMonitor.cpp`).
+
+## 5. CRTC LAB (cpc-crtc-lab, 2026-12-19) : ce qui reste ouvert
+
+LambdaMikel et Claude ont mesuré six vrais CPC : quatre CPC 464 avec un CRTC 0, un CPC 464 récent avec un CRTC 1 et un
+CPC 664 avec un CRTC 2 (https://github.com/lambdamikel/cpc-crtc-lab, journal `log/README.md`, résultats bruts
+`log/*.res`). Ce que Sugarbox reproduit est couvert par des tests :
+- les écrans, contre leurs photos : `CrtcLab/CrtcLabSuite.*`, voir `res/CrtcLab/README.md` ;
+- les mesures chiffrées : `COMPENDIUM_TESTS.md`, chapitres 10.3.1, 15.3, 16.2.1, 18.3.2, 19.2, 19.5.2 et 19.8.1.
+
+Restent ouverts :
+
+| # | Sujet | Mesure du lab | Sugarbox | Ce qu'il faudrait |
+|---|---|---|---|---|
+| L1 | Colonne de border au début de chaque ligne avec R8 = `#10` (SKEW +1), cachée par R2 = 51 dans la démo | Le CTM 644 ne la montre pas (`log/cpc2/beam.jpg`) | La dessine (`res/CrtcLab/reference/C0_beam`) | Fenêtre visible du CTM 644 après la HSYNC : sur le CRTC 1, R2 = 51, R3 = `#8E`, changer la couleur du border à C0 = 0, 1, 2 et photographier le bord gauche |
+| L2 | Rafraîchissement de la DRAM par les lectures vidéo (jobs 39 à 44) | Lignes d'adresse 1 à 8, soit 512 octets. Si les lignes ne lisent que 128 octets, des octets changent au bout de 8 s et le CPC finit par planter. 256 octets ne suffisent pas | La RAM ne s'efface jamais (MAME non plus) | Rien à émuler tant qu'aucun programme n'en dépend. À reproduire sur le CRTC 1 avec `tools/mkrefresh.py` du lab si besoin |
+| L3 | CRTC 3 et 4 : SKEW présent, pas de conflit R6 = 0 en cours de ligne (compendium) | Pas mesuré | Prédiction : toute la bande de 222 lignes couleur du border (jaune), ni image ni couche, comme sur le CRTC 1 (`CRTC_Compendium.R6ZeroOnTheFirstLine` : R6 = 0 donne le border sur 3/4) | Sur le 6128 Plus : `crtclab.dsk` du lab, `RUN"DISC`, touche `3` (exemple court, 12 s), photo |
+| L4 | Port d'état `&BE00` sur CRTC 0 | `78` (CPC 1 et 3), `FF` (CPC 2 et 4) : deux sortes de cartes mères ou de CRTC 0 | `FF` | Identifier les puces (HD6845S ou UM6845). Lié au test `CRTC_Compendium.DISABLED_Crtc0R6ZeroOnTheFirstLineDisplaysTheWholeLine` (photo KUKU) |
+| L5 | R16 et R17 (crayon optique) à la mise sous tension, CRTC 0 | `17 AF`, puis `13 AD` après un autre allumage : le verrou garde ce qu'il a capté à l'allumage | Valeur fixe | Rien, sauf si un programme en dépend |
+| L6 | Job 13 : salve de HSYNC courtes (R2 = 0) pendant une VSYNC, heure de la 1re interruption à la µs près (17 essais, deux passages identiques) | `log/0013-job_fast.res` | Seule la période des HSYNC est testée (`CRTC_R0Zero.Crtc0HSyncPeriodWithR2Zero`) | Rejouer les 17 essais dans un test, comme le job 8 (`Compendium_10.Crtc0Job8R9R4WrittenAroundTheEndOfALine`) |
+| L7 | Job 6 (d) : R6 = R4 + 1 compte comme « C4 atteint R6 » quand R5 > 0 | `log/0006-job_parity.res` | Pas testé | Rejouer le job 6 (période de trame et largeur de VSYNC pour R8 × R6 × R5) |
+| L8 | Job 21 : R12 et R13 comptent pour la ligne suivante s'ils sont écrits au plus tard sur C0 = 62 (trames d'une ligne, R1 = 64) | `log/0021-job_edges.res` | Couvert seulement à travers `C0_beam` | Test unitaire de la limite |
+| L9 | Le CTM 644 éteint le faisceau pendant les deux retours, horizontal et vertical (jobs 17, 18) | Aucune trace d'un border blanc pendant les retours | À vérifier dans `Monitor.cpp` | Comparer avec `log/0017-*`, `log/0018-*` |

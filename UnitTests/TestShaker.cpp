@@ -750,6 +750,16 @@ TEST(Csl, RunScriptFromEnvironment)
    const char* file = std::getenv("CPCCORE_CSL_SCRIPT");
    if (file == nullptr || *file == '\0') GTEST_SKIP() << "set CPCCORE_CSL_SCRIPT=<file.csl>";
    CslMachine m;
+   // Optional : CPCCORE_CSL_CONF=<file.cfg> for another machine (CONF/CPC6128PLUSFR.cfg...), CPCCORE_CSL_CART=<file.cpr>
+   if (const char* conf = std::getenv("CPCCORE_CSL_CONF"); conf != nullptr && *conf != '\0')
+   {
+      m.machine.LoadConfiguration(conf);
+      m.machine.Reinit();
+   }
+   if (const char* cart = std::getenv("CPCCORE_CSL_CART"); cart != nullptr && *cart != '\0')
+   {
+      ASSERT_EQ(m.machine.LoadCpr(cart), 0) << cart;
+   }
    CslScript csl(&m.machine, &m.display);
    csl.SetDiskDir(fs::path(TestWorkspace::Fixture("res/Shaker/shaker27.dsk")).parent_path());
    csl.SetScreenshotDir(fs::absolute("screens"));
@@ -758,4 +768,101 @@ TEST(Csl, RunScriptFromEnvironment)
    const bool ok = csl.RunFile(fs::absolute(fs::path(file), ec));
    std::ofstream("csl.log", std::ios::binary) << m.display.LogText();
    EXPECT_TRUE(ok) << csl.Error().ToString();
+}
+
+////////////////////////////////////////////////////////
+/// CRTC LAB (LambdaMikel & Claude, https://github.com/lambdamikel/cpc-crtc-lab, 2026-12-19)
+//
+// res/CrtcLab/TEST.ROM is the lab's test ROM (GPL-3.0, see res/CrtcLab/README.md), in ROM slot 1 of a CPC 464.
+// At power on it shows the CRTC type and its measures, then runs on a key : 1 the short example, 2 the control
+// tests, 3 the light beam demo, 4 the control tests in a form that keeps CRTC 2 in step. The lab photographed all
+// of them on four CPC 464 with a CRTC 0, one with a CRTC 1 (UM6845R) and a CPC 664 (CRTC 2, MC6845).
+// Every reference of res/CrtcLab/reference/<case>/ was compared with the photo of the same screen on the real
+// machine (res/CrtcLab/README.md) before it was added. A screenshot without reference fails : the run leaves it in
+// the working directory of the test (crtclab/<case>/), to be checked against the photo and copied.
+//
+// What it covers : the R6 = 0 conflict on C4 = C9 = 0 (18.3.2) on CRTC 0, 1, 2 ; on CRTC 0, the SKEW of R8 that
+// switches the alternation off and the three levels made by R8 alone within the line ; the R6 window ; R1 = 40 ;
+// R9 = 1 ; one-line frames on CRTC 2 (12.4, 15.6) ; the CRTC type measures of the ROM (R12 read, VSYNC length,
+// HSYNC with R3 = 0, status registers).
+namespace
+{
+struct CrtcLabShot { const char* name; unsigned int ms; };   // ms after the key
+struct CrtcLabCase { const char* name; int crtc; char key; std::vector<CrtcLabShot> shots; };
+void PrintTo(const CrtcLabCase& c, std::ostream* os) { *os << c.name; }
+
+std::vector<CrtcLabShot> ControlShots()
+{
+   return { { "00_r8_window", 4000 }, { "01_r6_window_r8_00", 9500 }, { "02_r6_window_r8_10", 14500 },
+            { "03_r8_window_r6_1", 19700 }, { "04_r8_window_r1_40", 25200 }, { "05_r8_window_r9_1", 30500 } };
+}
+std::vector<CrtcLabShot> Type2Shots()
+{
+   return { { "00_r8_window", 4300 }, { "01_r6_window_r8_00", 9700 }, { "02_r6_window_r8_10", 15000 },
+            { "03_r8_window_r6_1", 20200 }, { "04_r8_window_r1_40", 25700 }, { "05_r8_window_r9_1", 31000 },
+            { "06_r8_10_00_30_00_10", 36000 } };
+}
+
+std::vector<CrtcLabCase> CrtcLabCases()
+{
+   return {
+      { "C0_example", 0, '1', { { "example", 6000 } } },
+      { "C0_controls", 0, '2', ControlShots() },
+      { "C0_beam", 0, '3', { { "beam_a", 35000 }, { "beam_b", 50000 } } },
+      { "C0_type2", 0, '4', Type2Shots() },
+      { "C1_example", 1, '1', { { "example", 6000 } } },
+      { "C1_controls", 1, '2', ControlShots() },
+      { "C2_type2", 2, '4', Type2Shots() },
+   };
+}
+
+class CrtcLabSuite : public ::testing::TestWithParam<CrtcLabCase> {};
+
+TEST_P(CrtcLabSuite, MatchesTheRealCpc)
+{
+   const CrtcLabCase& c = GetParam();
+   const fs::path reference_dir = fs::path(TestWorkspace::Fixture("res/CrtcLab/reference")) / c.name;
+   const fs::path out_dir = fs::absolute(fs::path("crtclab") / c.name);
+   fs::create_directories(out_dir);
+
+   CslMachine m;
+   m.machine.LoadConfiguration("464", TestWorkspace::Fixture("TestConf.ini").c_str());
+   m.machine.GetSettings()->SetUpperRom(1, TestWorkspace::Fixture("res/CrtcLab/TEST.ROM").c_str());
+   m.machine.Reinit();
+   CslScript csl(&m.machine, &m.display);
+   csl.SetScreenshotDir(out_dir);
+
+   // The menu (CRTC type and measures) is written within 8 s ; the key is read on the frame flyback
+   std::ostringstream s;
+   s << "crtc_select " << c.crtc << "\nreset\nwait 8000000\nscreenshot_name 'menu'\nscreenshot vsync\n";
+   s << "key_output '" << c.key << "'\n";
+   unsigned int at = 0;
+   for (const CrtcLabShot& shot : c.shots)
+   {
+      s << "wait " << (shot.ms - at) * 1000ull << "\nscreenshot_name '" << shot.name << "'\nscreenshot vsync\n";
+      at = shot.ms;
+   }
+   ASSERT_TRUE(csl.RunText(s.str(), "crtclab.csl")) << csl.Error().ToString();
+   for (const std::string& e : m.display.Errors()) ADD_FAILURE() << e;
+
+   std::vector<std::string> names = { "menu" };
+   for (const CrtcLabShot& shot : c.shots) names.push_back(shot.name);
+   for (const std::string& name : names)
+   {
+      SCOPED_TRACE(name);
+      const fs::path mine = ShakerDisplay::PngPath(out_dir / name);
+      const fs::path ref = ShakerDisplay::PngPath(reference_dir / name);
+      ASSERT_TRUE(fs::exists(mine)) << mine;
+      if (!fs::exists(ref))
+      {
+         ADD_FAILURE() << "no reference " << ref << " : compare " << mine << " with the photo of the real CPC";
+         continue;
+      }
+      EXPECT_EQ(0, ComparePng(mine, ref, ShakerDisplay::PngPath(out_dir / (name + ".diff"))))
+         << mine << " differs from " << ref;
+   }
+}
+
+INSTANTIATE_TEST_SUITE_P(CrtcLab, CrtcLabSuite, ::testing::ValuesIn(CrtcLabCases()),
+   [](const ::testing::TestParamInfo<CrtcLabCase>& info) { return std::string(info.param.name); });
 }

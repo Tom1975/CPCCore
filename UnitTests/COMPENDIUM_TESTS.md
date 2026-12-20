@@ -87,11 +87,11 @@ pas de comportement à vérifier).
 |---|---|---|---|
 | 10.1 | R9 sur 5 bits | ✅ | `CRTC_RegisterMasks.R9KeepsOnlyFiveBits` |
 | 10.2 | Prise en compte de R9 tant que C0 ≤ R0 | ✅ | `Compendium_10.R9WrittenDuringTheLineEndsTheRow` (5 types), `CRTC_Crtc0Vertical.R9WrittenDuringTheLine`, `CRTC_Crtc1.R9WrittenDuringTheLine` |
-| 10.3.1 | Règles de comptage CRTC 0 | ✅ | `CRTC_Crtc0Vertical.*` |
+| 10.3.1 | Règles de comptage CRTC 0 | ✅ | `CRTC_Crtc0Vertical.*`. Mesures sur un vrai CRTC 0 (cpc-crtc-lab, job 8 : R9, R4, R5 écrits autour de la fin d'une ligne, 36 essais, décalage de la VSYNC suivante) : `Compendium_10.Crtc0Job8R9R4WrittenAroundTheEndOfALine`. Deux écarts corrigés (`CRTC_0.cpp`, ajustement confirmé avec C4=R4 et C9≠R9 : le C9 suivant est comparé à R5) : R9=0 écrit sur C0=1 de la dernière ligne puis remis à 7, +24 lignes (Sugarbox donnait +32) ; R4=C4 écrit pendant un ajustement R5=16 une fois C9>R9, +16 (Sugarbox donnait +56) |
 | 10.3.2 | CRTC 1 | ✅ | `CRTC_Crtc1.R9WrittenDuringTheLine` |
 | 10.3.3 | CRTC 2 (débordement de C9, R9 lié à la dernière ligne) | ✅ | débordement : `Compendium_10.R9BelowC9` ; R9 écrit pendant / après la HSYNC (dernière ligne, §12.4.2) : `CRTC_Compendium.Crtc2LineToLineRupture` |
 | 10.3.4 | CRTC 3/4 : comparaison C9 ≥ R9, pas de débordement | ✅ | `CRTC_AsicVertical.C9CannotOverflow` |
-| 10.3 | Tableaux p79-80 (R9 7→0 selon C9, C4=R4 ou non, R9 0→n) | 🟡 | `Compendium_10.R9TablesPages79And80` (les 6 tableaux, 8 cas, chaque branche des notes : R9 écrit sur C0=0, 1, 2, 10 et 42 > R1 ; non joués : CRTC 2 pendant la HSYNC et CRTC 2 du tableau R9 0→n, résultats non donnés), `Compendium_10.R9BelowC9`. Divergence : `DISABLED_Crtc0Table79Case8WrittenOnC0Below2` — la note (\*\*\*) du tableau 1 case 8 (CRTC 0, C0<2 : C9=0, C4+1) contredit §10.3.1.2, §12.2 et la note (\*\*) du tableau 6 ; l'émulation suit le texte. À trancher par une mesure sur CRTC 0 |
+| 10.3 | Tableaux p79-80 (R9 7→0 selon C9, C4=R4 ou non, R9 0→n) | 🟡 | `Compendium_10.R9TablesPages79And80` (les 6 tableaux, 8 cas, chaque branche des notes : R9 écrit sur C0=0, 1, 2, 10 et 42 > R1 ; non joués : CRTC 2 pendant la HSYNC et CRTC 2 du tableau R9 0→n, résultats non donnés), `Compendium_10.R9BelowC9`. Divergence : `DISABLED_Crtc0Table79Case8WrittenOnC0Below2` — la note (\*\*\*) du tableau 1 case 8 (CRTC 0, C0<2 : C9=0, C4+1) contredit §10.3.1.2, §12.2 et la note (\*\*) du tableau 6 ; l'émulation suit le texte. **Tranché par une mesure sur un vrai CRTC 0** (cpc-crtc-lab, job 8, 2026-12-19) : le texte a raison, `Compendium_10.Crtc0Job8R9R4WrittenAroundTheEndOfALine` |
 
 ## 11. Registre R5
 
@@ -176,7 +176,7 @@ pas de comportement à vérifier).
 |---|---|---|---|
 | 15.1 | Généralités | ➖ | |
 | 15.2.1-15.2.2 | HSYNC avec R2 prédéfini (C0=R2 non géré pendant la HSYNC) | ✅ | `Compendium_15.R2RewrittenDuringTheHSync` |
-| 15.3.1-15.3.2 | Réentrance, HSYNC infinie | ✅ | `CRTC_HSyncReentrancy.*`, `CRTC_R0Zero.Crtc0HSyncIsProtected` |
+| 15.3.1-15.3.2 | Réentrance, HSYNC infinie | ✅ | `CRTC_HSyncReentrancy.*`, `CRTC_R0Zero.Crtc0HSyncIsProtected`, `CRTC_R0Zero.Crtc0HSyncPeriodWithR2Zero` (mesure d'un vrai CRTC 0, cpc-crtc-lab job 13 : avec R2=0, une HSYNC toutes les max(R0+1, R3l+1) µs arrondies au multiple de R0+1 ; 0/1 : 2 µs, 0/2 : 3, 1/2 : 4). À faire : rejouer les 17 essais du job 13 (1re interruption à la µs près, salve de HSYNC courtes pendant une VSYNC, R52) comme le job 8 |
 | 15.3.3 | CRTC 0 : R3l modifié à la position de réentrance → nouvelle HSYNC sans remise à 0 de C3l | ✅ | `Compendium_15.Crtc0R3lRewrittenOnTheEndPositionRestartsTheHSync` (R2=11, R3l=10, R2←21 ; R3l inchangé : pas de reprise ; R3l←1 sur C0=21 : reprise au T-state de l'I/O, C3l 10..15,0,1, fin sur C0=28) |
 | 15.3.4 | CRTC 1/2 (CRTC 1 : 2e C-HSYNC, CRTC 2 : non) | 🟡 | `CRTC_HSyncReentrancy.Crtc1OverflowsWithAnInvisibleRestart`. À faire : C-HSYNC côté GA |
 | 15.3.5 | CRTC 3/4 | ✅ | `CRTC_HSyncReentrancy.Crtc234Overflow` |
@@ -192,7 +192,7 @@ pas de comportement à vérifier).
 | § | Sujet | Statut | Tests / à faire |
 |---|---|---|---|
 | 16.1 | VSYNC quand C4 atteint R7 | ✅ | `CRTC_VerticalSync.AssertedWhenC4ReachesR7` |
-| 16.2.1 | Affichage de la zone VSYNC (noir V26) | ✅ | `GateArray_VSyncBlack.TwentySixHSyncWhateverTheCrtcVSync` |
+| 16.2.1 | Affichage de la zone VSYNC (noir V26) | ✅ | `GateArray_VSyncBlack.TwentySixHSyncWhateverTheCrtcVSync`. Conséquence mesurée sur un vrai CRTC 0 (cpc-crtc-lab, job 15) : ce sont 26 *HSYNC* ; avec des HSYNC de 2 µs, le noir d'une VSYNC en milieu d'écran tombe à environ 12 lignes, ou à 1 ou 2 |
 | 16.2.1 | Début du noir VSYNC par type (CRTC 0/2 : 5e pixel, 1 : 6e, 4 : 2e) | ✅ | `Compendium_16.VSyncBlackStartsInTheCharacterDisplayedWhenC4ReachesR7` (`CRTC::VSyncPinEdge` ; CRTC 3 non documenté, laissé au 1er pixel). À faire : cas R7.JIT (selon l'instruction) |
 | 16.2.2 | Signal C-SYNC moniteur (V26=2 → C-VSYNC on, 6 → off) | 🟡 | `GateArray_CHSync.LengthFollowsR3l` (H06). À faire : C-VSYNC |
 | 16.2.3 | Gestion de C-SYNC (XNOR, nouvelle VSYNC pendant V26 → remise à 0) | ✅ | `GateArray_VSyncBlack.*`, remise à 0 de V26 : `Compendium_16.ASecondCrtcVSyncRestartsTheTwentySixLines` |
@@ -230,7 +230,7 @@ pas de comportement à vérifier).
 | 18.2.2 | Délais CRTC 0/2 (immédiat, définitif) | ✅ | `CRTC_Compendium.Crtc02R6BorderIsDefinitive` |
 | 18.2.3 | CRTC 1 | ✅ | `CRTC_Crtc1.R6ZeroBorder` |
 | 18.2.4 | CRTC 3/4 (testé au début de la ligne) | ✅ | `CRTC_AsicVertical.R6TestedAtTheLineStartOnly` |
-| 18.3.2 | Conflits R6=0, CRTC 0/2 | ✅ | `CRTC_Compendium.R6ZeroOnTheFirstLine`, `R6ZeroConflictResolvedOnC0EqualsR1` |
+| 18.3.2 | Conflits R6=0, CRTC 0/2 | ✅ | `CRTC_Compendium.R6ZeroOnTheFirstLine`, `R6ZeroConflictResolvedOnC0EqualsR1`. Lacune du compendium, mesurée sur quatre vrais CRTC 0 (cpc-crtc-lab) : le SKEW de R8 (`#10`/`#20`) supprime l'alternance, et R8 seul donne trois niveaux dans la ligne : `Compendium_19.Crtc0SkewSwitchesTheR6ZeroAlternationOff`. Écrans des CRTC 0, 1, 2 contre les photos du lab : `CrtcLab/CrtcLabSuite.*` (`res/CrtcLab/README.md`). `DISABLED_Crtc0R6ZeroOnTheFirstLineDisplaysTheWholeLine` (photo KUKU) contredit par ces quatre machines |
 | 18.3.3 | CRTC 1 (exception sur le dernier caractère du frame) | ✅ | `CRTC_Crtc1.R6ZeroBorder`, `Compendium_18.Crtc1R6ZeroOnTheLastCharacterOfTheFrame` (R6=0 écrit jusqu'à C0=R0 de la dernière ligne : border annulable ; sur C0=0 de la 1re ligne : définitif) |
 | 18.3.4 | CRTC 3/4 (R6=0 sans traitement spécial) | ✅ | `Compendium_18.AsicR6Zero` |
 
@@ -239,15 +239,15 @@ pas de comportement à vérifier).
 | § | Sujet | Statut | Tests / à faire |
 |---|---|---|---|
 | 19.1 | Bits de R8 par type | ✅ | `CRTC_RegisterMasks.R8*` |
-| 19.2.1 | BORDER ON | ✅ | `CRTC_SkewDispTmg.DelaysTheBorderOnCrtc034` |
-| 19.2.2 | BORDER OFF | ✅ | `Compendium_19.BorderOffDuringALine` |
+| 19.2.1 | BORDER ON | ✅ | `CRTC_SkewDispTmg.DelaysTheBorderOnCrtc034`. Note du §19.2 (« bits d'interlace non pris en compte » sous BORDER ON) contredite par un vrai CRTC 0 (cpc-crtc-lab, job 6) : avec R8=`#31`/`#33`, la ligne additionnelle reste ; `Compendium_19.Crtc0BorderOnKeepsTheInterlace` |
+| 19.2.2 | BORDER OFF | ✅ | `Compendium_19.BorderOffDuringALine`. Le « À tester » (BORDER R6 atteint sous BORDER ON) est tranché par un vrai CRTC 0 (cpc-crtc-lab, job 46) : R8=`#00` ne l'annule pas, le border reste jusqu'à la trame suivante, même si R6 change ; `Compendium_19.Crtc0BorderR6ReachedUnderBorderOnStays` |
 | 19.2.3 | Délai +1/+2 | ✅ | `CRTC_SkewDispTmg.DelaysTheBorderOnCrtc034`, `R1EqualsR0`, `NoSkewOnCrtc12` |
 | 19.2.4 | Absence de condition C0=R1 (R1>R0) avec skew | ✅ | `Compendium_19.SkewDelaysTheR0BorderByWholeCharacters` (la ligne de retard SKEW est cadencée par caractère : le border de C0=R0 retardé occupe tout le caractère 0 ou 1) |
 | 19.2.5 | Désintégration du border CRTC 0 | 🟡 | `CRTC_SkewDispTmg.Crtc0BorderDisintegration`, `Compendium_19.Crtc0BorderDisintegrationChronograms` (§19.2.5.1-19.2.5.3, 6 lignes des chronogrammes p197-198). Divergence : `DISABLED_Crtc0ComboBorder` (§19.2.5.4 : R8=#10 écrit sur C0=R1 trop tard pour ce caractère, alors qu'au §19.2.5.2 R8=#00 écrit sur C0=0 est immédiat ; chronogrammes à la µs, mesure à l'octet nécessaire) |
 | 19.3.1-19.3.2 | Interlace : IS / IVM | ✅ | `CRTC_Compendium.InterlaceAddsALineEveryOtherFrame`, `InterlaceVideoModeAlternatesTheLines` |
 | 19.3.3-19.3.4 | Restrictions, fonction mal aimée (interlace activé en temps réel) | ✅ | texte surtout didactique ; VSYNC plus tôt en IVM sur 0/1/3/4, pas sur 2 : `Compendium_28.IvmVSyncTwiceAsEarly` ; activation en cours de frame : tests §19.5-19.7 (`CRTC_Compendium.Crtc1IvmOnOffFixesTheParity`, `InterlaceMidVSync`, `InterlaceParityFrozenByR6`) |
 | 19.4.1-19.4.4 | Programmation verticale en interlace par type | ✅ | `CRTC_Compendium.InterlaceVideoModeAlternatesTheLines` (N=8 : R9=6 sur CRTC 0, 3, 4, R9=7 sur CRTC 1), `Compendium_19.VerticalProgrammingInIvmByType` (R9=0 sur CRTC 0, 3, 4 : 1 ligne par frame ; CRTC 2 R9=7 : 8 lignes par frame, VMA change après 4 lignes ; CRTC 2 R9=6 : 7 lignes, C9=7 sur les frames impairs) |
-| 19.5.2 | Parité CRTC 0 | ✅ | `CRTC_Compendium.InterlaceParityFrozenByR6`, `IvmVSyncDelayedOnOddC4` |
+| 19.5.2 | Parité CRTC 0 | ✅ | `CRTC_Compendium.InterlaceParityFrozenByR6`, `IvmVSyncDelayedOnOddC4`. Mesures d'un vrai CRTC 0 (cpc-crtc-lab, jobs 6 et 7) : R6=R4+1 avec R5=0 et R8=1 force la parité paire en une trame, sans détection (`Compendium_19.Crtc0R6EqualsR4PlusOneForcesTheEvenParity`) ; R6=C4 écrit en milieu de ligne compte comme « C4 atteint R6 » (`Compendium_19.Crtc0R6WrittenOnC4CountsAsReachingIt`). À tester : R6=R4+1 avec R5>0 compte aussi (job 6 d) |
 | 19.5.3 | Parité CRTC 1 (tables p211-212) | ✅ | `CRTC_Compendium.Crtc1IvmOnOffFixesTheParity`, `Compendium_19.Crtc1ParityTables` (les 16 cas : ParitéFrame × C4.0 × R9.0 × C9.0, C9.0 à la 3e µs, après on, après off, ParitéFrame finale). Modèle : C9.0 est la bascule ParitéC9 ; 3e µs à l'I/O, 4e µs sur le caractère suivant |
 | 19.5.4 | Parité CRTC 2 (SPLITC9) | ✅ | `Compendium_19.Crtc2SplitC9` |
 | 19.5.5 | Parité CRTC 3/4 | ✅ | `CRTC_Compendium.IvmVSyncDelayedOnOddC4` |
@@ -256,7 +256,7 @@ pas de comportement à vérifier).
 | 19.6.3 | CRTC 2 (+ bug IVM coupé pendant la ligne additionnelle) | ✅ | `CRTC_Compendium.InterlaceParityFrozenByR6`, `Compendium_11.Crtc2InterlaceSwitchedOffDuringTheInterlaceLine` (IVM coupé pendant la ligne additionnelle : C4 continue), `Compendium_19.Crtc2IvmOnTheFirstLineOfAnOddFrame` (IVM activé sur la ligne 0 d'un frame impair, C0=0/10/63 : nouvelle ligne 0, C9 d'adresse impair ; frame pair : pas d'effet). Modèle : bascule FE (fin de frame sans ligne additionnelle) ; pendant la ligne suivante, interlace && ParitéR6 la décode comme ligne additionnelle |
 | 19.6.4 | CRTC 3/4 | ✅ | `CRTC_Compendium.InterlaceAdditionalLineCounters` |
 | 19.7 | MID-VSYNC (ordre parité/VSYNC avec R7=0 : 0/1/2 vs 3/4) | ✅ | `CRTC_Compendium.InterlaceMidVSync`, `Compendium_19.MidVSyncWithR7Zero` (R7=0 : CRTC 0/1/2 MID-VSYNC sur le nouveau frame pair, CRTC 3/4 sur le nouveau frame impair) |
-| 19.8.1 | Comptage IVM CRTC 0 | ✅ | `CRTC_Compendium.Crtc0Ivm*` |
+| 19.8.1 | Comptage IVM CRTC 0 | ✅ | `CRTC_Compendium.Crtc0Ivm*`. Le pseudo-code (ParitéFrame *inversée* si ParitéR6) contredit §19.5.2 et §19.6.1 (ParitéFrame *prend* ParitéR6) ; un vrai CRTC 0 donne raison à ces derniers (cpc-crtc-lab, job 6 : parité figée impaire, une ligne en plus à chaque trame), comme l'émulation (`CRTC::ClockTick0`, `even_field_ = !parity_r6_`) |
 | 19.8.2 | Comptage IVM CRTC 1 | ✅ | `Compendium_19.Crtc1IvmCounting` (R9 impair) |
 | 19.8.3 | Comptage IVM CRTC 2 | ✅ | `CRTC_Compendium.Crtc2IvmCounter` |
 | 19.8.4 | Comptage IVM CRTC 3/4 (tables p237-240) | ✅ | `Compendium_19.AsicIvmCounting` (R9 pair ; tables complètes non relevées) |
