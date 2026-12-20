@@ -955,6 +955,38 @@ TEST(CRTC_R0Zero, Crtc0HSyncIsProtected)
    EXPECT_EQ("010101010101", trace);
 }
 
+// 15.3 against a real CRTC 0 (cpc-crtc-lab, job 13, first interrupt exact to 1 us) : with R2 = 0 there is one HSYNC
+// every max(R0 + 1, R3l + 1) us, rounded up to a multiple of R0 + 1 : R0 = 0 / R3l = 1 : 2 us ; 0 / 2 : 3 us ;
+// 1 / 2 : 4 us. Each HSYNC lasts R3l us.
+TEST(CRTC_R0Zero, Crtc0HSyncPeriodWithR2Zero)
+{
+   const struct { unsigned char r0, r3l; int period; } cases[] = { { 0, 1, 2 }, { 0, 2, 3 }, { 1, 2, 4 } };
+   for (const auto& c : cases)
+   {
+      SCOPED_TRACE(testing::Message() << "R0 = " << (int)c.r0 << ", R3l = " << (int)c.r3l);
+      CRTC crtc; CSig sig;
+      MakeCrtc(crtc, sig, CRTC::HD6845S);
+      WriteRegister(crtc, 3, 0x80 | c.r3l);
+      WriteRegister(crtc, 2, 0);
+      WriteRegister(crtc, 0, 1);
+      AdvanceUntilHccEquals(crtc, 0);
+      WriteRegister(crtc, 0, c.r0);
+      for (int i = 0; i < 8; ++i) Advance(crtc);   // settled
+      int rises = 0, high = 0;
+      bool prev = sig.h_sync_;
+      const int us = 12 * c.period;
+      for (int i = 0; i < us; ++i)
+      {
+         Advance(crtc);
+         if (sig.h_sync_ && !prev) ++rises;
+         if (sig.h_sync_) ++high;
+         prev = sig.h_sync_;
+      }
+      EXPECT_EQ(12, rises);
+      EXPECT_EQ(12 * c.r3l, high);
+   }
+}
+
 // ---------------------------------------------------------------------------
 // Group G: SKEW-DISPTMG, R8 bits 5-4 (Compendium 19.2). CRTC 0, 3 and 4 only;
 // CRTC 1 and 2 mask these bits (group A), so their DISPEN is never delayed.
@@ -3076,10 +3108,146 @@ TEST(CRTC_Compendium, R6ZeroOnTheFirstLine)
    }
 }
 
+// 18.3.2 + 19.2 against real CRTC 0 (cpc-crtc-lab, LambdaMikel & Claude, 2026-12-19, jobs 16/19/24, four CPC 464) :
+// with the R6 = 0 alternation on the first line of a frame, R8 = #10 / #20 (SKEW) switches it off (whole picture),
+// #00 gives it back, #30 is a solid border. All at once within the line, exact to one character.
+TEST(Compendium_19, Crtc0SkewSwitchesTheR6ZeroAlternationOff)
+{
+   CRTC crtc; CSig sig;
+   Screen(crtc, sig, CRTC::HD6845S);
+   WriteRegister(crtc, 6, 0);
+   AdvanceMicroseconds(crtc, 19968);
+   ASSERT_TRUE(ReachLine(crtc, 0, 0));
+   AdvanceUntilHccEquals(crtc, 4);
+   std::string s;
+   for (unsigned char r8 : { 0x00, 0x10, 0x30, 0x20, 0x00 })
+   {
+      WriteRegister(crtc, 8, r8);
+      for (int i = 0; i < 3; ++i)
+      {
+         s += crtc.DispEn(0) ? '1' : '0';
+         s += crtc.DispEn(1) ? '1' : '0';
+         Advance(crtc);
+      }
+      s += ' ';
+   }
+   EXPECT_EQ("101010 111111 000000 111111 101010 ", s);
+}
+
+// 19.2 (note) against a real CRTC 0 (cpc-crtc-lab, job 6) : the note says that with BORDER ON the interlace bits are
+// not considered ("requires further investigation"). Measured : with R8 = #31 and #33 all the interlace timing stays,
+// the frames are those of R8 = #01 and #03.
+TEST(Compendium_19, Crtc0BorderOnKeepsTheInterlace)
+{
+   auto frames = [](unsigned char r8)
+   {
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::HD6845S);
+      WriteRegister(crtc, 8, r8);
+      std::string s;
+      for (int i = 0; i < 4; ++i) s += std::to_string(NextFrameLines(crtc)) + ' ';
+      return s;
+   };
+   for (unsigned char r8 : { 0x01, 0x03 })
+   {
+      SCOPED_TRACE(r8);
+      const std::string interlace = frames(r8);
+      EXPECT_NE(frames(0x00), interlace);
+      EXPECT_EQ(interlace, frames(r8 | 0x30));
+   }
+}
+
+// 19.5.2 against a real CRTC 0 (cpc-crtc-lab, job 7) : a way to select the parity without detecting it. R6 = R4 + 1
+// with R5 = 0 and R8 = 1 : C4 reaches R6 on the additional line only, so an odd frame is followed by even ones for good
+// (312 lines), whatever the parity at the start.
+TEST(Compendium_19, Crtc0R6EqualsR4PlusOneForcesTheEvenParity)
+{
+   for (int start = 0; start < 2; ++start)
+   {
+      SCOPED_TRACE(start);
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::HD6845S);
+      WriteRegister(crtc, 8, 1);
+      for (int i = 0; i < start; ++i) NextFrameLines(crtc);   // the other parity at the start
+      WriteRegister(crtc, 6, 39);
+      NextFrameLines(crtc);
+      NextFrameLines(crtc);
+      for (int i = 0; i < 4; ++i) EXPECT_EQ(312, NextFrameLines(crtc)) << "frame " << i;
+   }
+}
+
+// 19.5.2 against a real CRTC 0 (cpc-crtc-lab, job 7) : R6 = C4 written in the middle of a line counts as C4 reaching
+// R6 : with R6 = 50 otherwise (parity frozen, 19.6.1), R6 = 20 written on C0 = 30 of the line C4 = 20 of every frame
+// makes the parity alternate again.
+TEST(Compendium_19, Crtc0R6WrittenOnC4CountsAsReachingIt)
+{
+   CRTC crtc; CSig sig;
+   Screen(crtc, sig, CRTC::HD6845S);
+   WriteRegister(crtc, 8, 1);
+   WriteRegister(crtc, 6, 50);
+   ASSERT_TRUE(ReachLine(crtc, 0, 0));
+   auto frame = [&crtc]()
+   {
+      int lines = 0;
+      do
+      {
+         if (crtc.vcc_ == 20 && crtc.vlc_ == 0)
+         {
+            AdvanceUntilHccEquals(crtc, 30);
+            WriteRegister(crtc, 6, 20);
+            AdvanceUntilHccEquals(crtc, 40);
+            WriteRegister(crtc, 6, 50);
+         }
+         NextLine(crtc);
+         ++lines;
+      } while (!(crtc.vcc_ == 0 && crtc.vlc_ == 0) && lines < 1000);
+      return lines;
+   };
+   frame();
+   const int a = frame();
+   const int b = frame();
+   EXPECT_EQ(312 + 313, a + b) << a << " / " << b;
+}
+
+// 19.2.2 "To be tested", answered on a real CRTC 0 (cpc-crtc-lab, job 46) : C4 reaches R6 while R8 = #30 (BORDER ON) :
+// the BORDER R6 is set as well, and R8 = #00 written afterwards does not cancel it. The border stays until the next
+// frame, also when R6 is moved past C4 afterwards. With R6 not reached, the picture comes back.
+TEST(Compendium_19, Crtc0BorderR6ReachedUnderBorderOnStays)
+{
+   for (unsigned char r6 : { 10, 25 })
+   {
+      SCOPED_TRACE((int)r6);
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::HD6845S);
+      WriteRegister(crtc, 6, r6);
+      ASSERT_TRUE(ReachLine(crtc, 7, 4));
+      AdvanceUntilHccEquals(crtc, 20);
+      WriteRegister(crtc, 8, 0x30);
+      ASSERT_TRUE(ReachLine(crtc, 12, 4));
+      AdvanceUntilHccEquals(crtc, 20);
+      WriteRegister(crtc, 8, 0x00);
+      AdvanceUntilHccEquals(crtc, 30);
+      EXPECT_EQ(r6 == 25, crtc.DispEn());
+      if (r6 == 10)
+      {
+         ASSERT_TRUE(ReachLine(crtc, 15, 0));
+         WriteRegister(crtc, 6, 25);
+         ASSERT_TRUE(ReachLine(crtc, 16, 0));
+         AdvanceUntilHccEquals(crtc, 10);
+         EXPECT_FALSE(crtc.DispEn());
+         ASSERT_TRUE(ReachLine(crtc, 2, 0));
+         AdvanceUntilHccEquals(crtc, 10);
+         EXPECT_TRUE(crtc.DispEn());
+      }
+   }
+}
+
 // 18.3.2 against a photo : KUKU (disquettes_test, CLG 1 then R6 = 0, 2026-11-19) shows a continuous line on a real
 // CRTC 0, dashes on a real CRTC 2 (as the compendium says for both). The compendium and Sugarbox alternate on CRTC 0
 // too. Two real CRTC 0 also disagree by 1 us on R0ZTEST (GT65 and CTM644 photos) : two kinds of CRTC 0 (HD6845S,
 // UM6845) ? Divergence kept here until the chips are identified (RealCpc README, part 0).
+// Against it : cpc-crtc-lab (2026-12-19) saw the byte / border alternation with R8 = #00 on four real CPC 464 with a
+// CRTC 0 (status port read 78 on two, FF on two), chips not identified either.
 TEST(CRTC_Compendium, DISABLED_Crtc0R6ZeroOnTheFirstLineDisplaysTheWholeLine)
 {
    CRTC crtc; CSig sig;
@@ -5317,11 +5485,67 @@ TEST(Compendium_10, R9TablesPages79And80)
 // 10.3, table p79 case 8, note (***) : on CRTC 0, R9 7 -> 0 written on C0 < 2 of the last line (C9 = 7,
 // C4 = R4) would give C9 = 0 and C4 + 1. DIVERGENCE : 10.3.1.2 and 12.2 make the line the first additional
 // line (written on C0 = 1) or cancel the last line (C0 = 0), so C9 counts on (C4, 8) ; the note (**) of table
-// p80 (R9 0 -> n on C0 < 2 : C9 = 1, C4 = 0) agrees with the text. Kept until a measure on a CRTC 0 decides.
+// p80 (R9 0 -> n on C0 < 2 : C9 = 1, C4 = 0) agrees with the text. Measured on a real CRTC 0 (cpc-crtc-lab, job 8,
+// Compendium_10.Crtc0Job8R9R4WrittenAroundTheEndOfALine) : the text is right, the note is not. Kept disabled as
+// the record of the note.
 TEST(Compendium_10, DISABLED_Crtc0Table79Case8WrittenOnC0Below2)
 {
    for (int p : { 0, 1 })
       CheckR9Write(CRTC::HD6845S, 38, 7, 38, 7, 0, p, Next(0, C4Next::kPlusOne, false));
+}
+
+// cpc-crtc-lab job 8 (real CRTC 0, 2026-12-19, log/0008-job_c9.res) : R9, R4, R5 written around the end of a line,
+// then the time of the next VSYNC. Lines count from the start of the VSYNC line (C4 = 30, C9 = 0) of a standard frame
+// (line 71 = C4 38, C9 7, the last line ; line 72 = the first displayed line) ; C0 is where the write lands (C0 >= 64 :
+// on the next line), as R7 = C4 blocked on C0 = 0, 1 and taken from C0 = 2 shows on the same machine (16.4.1).
+// Expected : shift of the next VSYNC, in whole lines.
+namespace
+{
+struct LabWrite { int line, c0, reg, value; };
+
+int Crtc0NextVSyncShift(const std::vector<LabWrite>& writes)
+{
+   CRTC crtc; CSig sig;
+   Crtc0Screen(crtc, sig, 38, 0, 7);
+   if (!ReachLine(crtc, 30, 0)) return -1000;
+   int line = 0;
+   for (const LabWrite& w : writes)
+   {
+      const int target = w.line + w.c0 / 64;
+      while (line < target) { NextLine(crtc); ++line; }
+      if (w.c0 % 64 > 0) AdvanceUntilHccEquals(crtc, (unsigned char)(w.c0 % 64));
+      WriteRegister(crtc, (unsigned char)w.reg, (unsigned char)w.value);
+   }
+   // Next VSYNC start after line 0
+   do { NextLine(crtc); ++line; } while (!(crtc.vcc_ == 30 && crtc.vlc_ == 0) && line < 2000);
+   return line - 312;
+}
+}  // namespace
+
+TEST(Compendium_10, Crtc0Job8R9R4WrittenAroundTheEndOfALine)
+{
+   struct Trial { const char* name; std::vector<LabWrite> writes; int shift; };
+   std::vector<Trial> trials = { { "control", {}, 0 } };
+   for (int p = 60; p <= 68; ++p)
+   {
+      trials.push_back({ "R9=3 on C9=3", { { 91, p, 9, 3 }, { 93, 20, 9, 7 } }, p <= 63 ? -4 : 0 });
+      trials.push_back({ "R9=9 on C9=7", { { 95, p, 9, 9 }, { 99, 20, 9, 7 } }, p <= 62 ? 2 : (p == 63 ? -6 : 0) });
+   }
+   for (int p = 0; p <= 4; ++p)
+   {
+      trials.push_back({ "last line R9=0", { { 71, p, 9, 0 }, { 73, 30, 9, 7 } }, p == 0 ? 32 : (p == 1 ? 24 : -7) });
+      trials.push_back({ "last line R4=39", { { 71, p, 4, 39 }, { 150, 30, 4, 38 } }, p == 0 ? 8 : (p == 1 ? 24 : 0) });
+   }
+   trials.push_back({ "R5=16", { { 60, 20, 5, 16 }, { 150, 20, 5, 0 } }, 16 });
+   for (int l : { 74, 78, 81, 85 })
+      trials.push_back({ "R5=16, R4=39 during the adjustment", { { 60, 20, 5, 16 }, { l, 10, 4, 39 }, { 150, 20, 5, 0 }, { 151, 20, 4, 38 } },
+                         l <= 78 ? 24 : 16 });
+   for (const Trial& t : trials)
+   {
+      std::ostringstream w;
+      for (const LabWrite& x : t.writes) w << " R" << x.reg << "=" << x.value << "@" << x.line << "." << x.c0;
+      EXPECT_EQ(t.shift, Crtc0NextVSyncShift(t.writes)) << t.name << w.str();
+   }
 }
 
 // 11.2.5 : CRTC 2, R4 = 10, R9 = 3, R5 = 16. R9 / R4 written on the last line of the frame are taken at once

@@ -34,7 +34,8 @@
 //                     line with R5 > 0 (11.2.2, examples 2 and 3). The note (***) of table p79 case 8
 //                     (C9 = 0, C4 + 1) disagrees with these : not followed.
 // - adjust_confirmed_ C9 no longer returns to 0 on R9 (11.2.2). Once C4 differs from R4, C9 is compared
-//                     with R5 instead of R9 and C4 is kept.
+//                     with R5 instead of R9 and C4 is kept. With C4 == R4, a line end without C9 == R9 still
+//                     ends the frame when the next C9 is R5 (real CRTC 0, cpc-crtc-lab job 8).
 //                     Line end with C4 == R4 while confirmed : C9 == R9 increments C4, C4 then differs from
 //                     R4 and the C9 computed for the next line (0) is compared with R5 in the same line end
 //                     (cascade of 11.2.2). With R5 = 0 the frame ends there (SHAKER E #03FA, #0407 line 04).
@@ -149,6 +150,14 @@ void CRTC::ClockTick0 ()
          {
             vcc_ = (vcc_ + 1) & 0x7F;
          }
+      }
+      else if (adjust_confirmed_ && adjust_end)
+      {
+         // Additional management confirmed with C4 == R4 and C9 != R9 : the next C9 is still compared with R5.
+         // Measured on a real CRTC 0 (cpc-crtc-lab, job 8) : R9 = 0 written on C0 = 1 of the last line (R5 = 0), then
+         // R9 = 7 again : the frame ends when C9 wraps after 31 (24 lines, not 32) ; R4 = C4 written during an
+         // adjustment of R5 = 16 lines once C9 > R9 : the frame still ends on C9 == R5 (16 lines, not 56)
+         new_frame = c9_managed_;
       }
       c4_increment_ = false;
    }
