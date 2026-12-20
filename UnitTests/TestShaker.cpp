@@ -750,6 +750,16 @@ TEST(Csl, RunScriptFromEnvironment)
    const char* file = std::getenv("CPCCORE_CSL_SCRIPT");
    if (file == nullptr || *file == '\0') GTEST_SKIP() << "set CPCCORE_CSL_SCRIPT=<file.csl>";
    CslMachine m;
+   // Optional : CPCCORE_CSL_CONF=<file.cfg> for another machine (CONF/CPC6128PLUSFR.cfg...), CPCCORE_CSL_CART=<file.cpr>
+   if (const char* conf = std::getenv("CPCCORE_CSL_CONF"); conf != nullptr && *conf != '\0')
+   {
+      m.machine.LoadConfiguration(conf);
+      m.machine.Reinit();
+   }
+   if (const char* cart = std::getenv("CPCCORE_CSL_CART"); cart != nullptr && *cart != '\0')
+   {
+      ASSERT_EQ(m.machine.LoadCpr(cart), 0) << cart;
+   }
    CslScript csl(&m.machine, &m.display);
    csl.SetDiskDir(fs::path(TestWorkspace::Fixture("res/Shaker/shaker27.dsk")).parent_path());
    csl.SetScreenshotDir(fs::absolute("screens"));
