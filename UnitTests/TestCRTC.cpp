@@ -3076,6 +3076,32 @@ TEST(CRTC_Compendium, R6ZeroOnTheFirstLine)
    }
 }
 
+// 18.3.2 + 19.2 against real CRTC 0 (cpc-crtc-lab, LambdaMikel & Claude, 2026-12-19, jobs 16/19/24, four CPC 464) :
+// with the R6 = 0 alternation on the first line of a frame, R8 = #10 / #20 (SKEW) switches it off (whole picture),
+// #00 gives it back, #30 is a solid border. All at once within the line, exact to one character.
+TEST(Compendium_19, Crtc0SkewSwitchesTheR6ZeroAlternationOff)
+{
+   CRTC crtc; CSig sig;
+   Screen(crtc, sig, CRTC::HD6845S);
+   WriteRegister(crtc, 6, 0);
+   AdvanceMicroseconds(crtc, 19968);
+   ASSERT_TRUE(ReachLine(crtc, 0, 0));
+   AdvanceUntilHccEquals(crtc, 4);
+   std::string s;
+   for (unsigned char r8 : { 0x00, 0x10, 0x30, 0x20, 0x00 })
+   {
+      WriteRegister(crtc, 8, r8);
+      for (int i = 0; i < 3; ++i)
+      {
+         s += crtc.DispEn(0) ? '1' : '0';
+         s += crtc.DispEn(1) ? '1' : '0';
+         Advance(crtc);
+      }
+      s += ' ';
+   }
+   EXPECT_EQ("101010 111111 000000 111111 101010 ", s);
+}
+
 // 18.3.2 against a photo : KUKU (disquettes_test, CLG 1 then R6 = 0, 2026-11-19) shows a continuous line on a real
 // CRTC 0, dashes on a real CRTC 2 (as the compendium says for both). The compendium and Sugarbox alternate on CRTC 0
 // too. Two real CRTC 0 also disagree by 1 us on R0ZTEST (GT65 and CTM644 photos) : two kinds of CRTC 0 (HD6845S,
