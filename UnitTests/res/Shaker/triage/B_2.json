@@ -440,16 +440,16 @@
   "why": "même image (motifs, positions, texte)"
  },
  "0198": {
-  "verdict": "ko",
-  "why": "Sugarbox : bruit et grande zone de motifs bleus ; photo : bande noire et barres colorées au centre. Émulateurs divergents (jaune ou page normale)"
+  "verdict": "ok",
+  "why": "FIND C0 MIN : écran qui décroche aussi sur le vrai CRTC 2 (texte de la page : « WHEN C9=5, C9=7 IN HSYNC, SCREEN KO ON REAL CRTC 2 »). Suite de 500 trames : la composition de la photo s'y trouve, mêmes bandes et mêmes longueurs (noir 25, barres, jaune 8, motif) ; seul l'instant du défilement diffère"
  },
  "0199": {
-  "verdict": "ko",
-  "why": "Sugarbox : barres, bruit, grande zone de motifs bleus ; photo : bande noire, une ligne de motifs et jaune"
+  "verdict": "ok",
+  "why": "FIND C0 MIN : écran qui décroche aussi sur le vrai CRTC 2 (texte de la page : « WHEN C9=5, C9=7 IN HSYNC, SCREEN KO ON REAL CRTC 2 »). Suite de 500 trames : la composition de la photo s'y trouve, mêmes bandes et mêmes longueurs (noir 25, barres, jaune 8, motif) ; seul l'instant du défilement diffère"
  },
  "019A": {
-  "verdict": "ko",
-  "why": "Sugarbox : barres et grande zone de motifs bleus en haut ; photo : jaune, bande noire et barres tout en bas"
+  "verdict": "ok",
+  "why": "FIND C0 MIN : écran qui décroche aussi sur le vrai CRTC 2 (texte de la page : « WHEN C9=5, C9=7 IN HSYNC, SCREEN KO ON REAL CRTC 2 »). Suite de 500 trames : la composition de la photo s'y trouve, mêmes bandes et mêmes longueurs (noir 25, barres, jaune 8, motif) ; seul l'instant du défilement diffère"
  },
  "019B": {
   "verdict": "ok",
