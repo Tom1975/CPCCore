@@ -441,7 +441,7 @@
  },
  "019B": {
   "verdict": "doute",
-  "why": "photo : page pâle avec du texte en haut ; Sugarbox et Amspirit-lite : tout noir. Page en transition"
+  "why": "2026-12-21 : test prévu pour le CRTC 2. Sugarbox (2.4 et 2.7) : quelques images claires avec le titre sur une ligne par rangée, puis noir stable (C4 déborde). Photo : 40 % d'écran clair avec le titre lisible, puis noir. Code SHAKER 2.2 indisponible ; vidéo demandée (README RealCpc, partie 2)"
  },
  "019C": {
   "verdict": "ok",

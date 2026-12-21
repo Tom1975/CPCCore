@@ -433,7 +433,13 @@ La touche « Z » de SHAKER (base R9) est le **W** d'un clavier AZERTY. Les chem
 | B | `CTRL` | `#01DA`, `#01DB`, `#01DC` | Photos en C9=1, Sugarbox en C9=0 au même code — **2026-12-02** : pas photographiée (les photos `shaker_b_ctrl*` montrent la page D `I` `#02E5`) |
 | B | `I`, 5 | `#01E3` | Texte coloré dans Sugarbox, normal sur la photo — **2026-12-02** : conforme |
 | B | `COPY`, 2 | `#01D6` | Zone du haut : texte dans Sugarbox, hexa sur la photo — **2026-12-02** : la capture de la suite est prise pendant le passage du test B au test C ; la page établie de Sugarbox = la photo, et elle scintille (trames alternées, parité après R.F.D., P9) comme sur ce CPC : conforme, référence acceptée |
-| B | `5` | `#019B` | Page en transition, émulateurs partagés |
+| B | `5` | `#019B` | Sur CRTC 0 (le CRTC 1 est conforme) : test prévu pour le CRTC 2. Sugarbox finit sur un écran noir stable (C4 déborde, 128 lignes) après quelques images claires ; la photo montre 40 % d'écran clair avec le titre lisible, puis du noir. Filmer 5 secondes |
+| A | `4` | `#0037` | « OUTI ON C0vs=#3C » : 01 sur la photo du site, 00 dans Sugarbox et dans le compendium (§13.7.1.1, « dans certains cas ») |
+| B | `S` | `#0216` | « READ VALUE » : `#7F` sur la photo du site, `#FF` dans Sugarbox. Aucun circuit ne pilote le bus pendant cette lecture : noter plusieurs relevés, à froid et à chaud |
+| A | `P`, 10 à 13 | `#039C` à `#039F` | Pas de photo sur le site |
+| C | `7` | `#02BF` | LAST LINE COND. Pas de photo sur le site pour le CRTC 1 |
+| C | `E`, 1 | `#02CA` | Pas de photo sur le site |
+| C | `O`, 3 | `#02D9` | Pas de photo sur le site |
 | D | `I`, 2 | `#02E5` | `#0759` ou `#0758` : la valeur semble dépendre de la machine. Noter plusieurs relevés — **2026-12-02** : ce CPC `#0759` comme le site, Sugarbox `#0758` : Sugarbox faux (voir INT CRTC 1, partie 0), corrigé le jour même |
 | D | `9`, puis 0 à 8 | `#0393` à `#039B` (RFD ROUND 2) | **Vidéo** de 5 secondes par page plutôt qu'une photo : les rangées sous la rupture changent-elles une trame sur deux (P9, partie 1 bis) ? Sugarbox se trompait sur `#0395` à `#039B` ; toutes conformes depuis le 2026-11-23 (P9) |
 
