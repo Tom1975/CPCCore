@@ -2055,28 +2055,38 @@ TEST(CRTC_Crtc1, R6ZeroBorder)
    }
 }
 
-// 18.2.3, 18.3.3 : CRTC 1, the exception on the last character of the frame. R6 = 0 written up to C0 = R0 of the
-// last line : C4 = R6 = 0 is met on the frame start, which allows the display again ; the border then only comes
-// from R6 = 0, and R6 = 25 written on the first line cancels it. Written on C0 = 0 of the first line, C4 = R6 = 0
-// makes it definitive until the next frame.
+// 18.2.3, 18.3.3 : CRTC 1, the exception on the last character of the frame. The border of C4 = R6 is definitive,
+// unless C4 = R6 = 0 is already true on the last character of the frame : no rising edge on the new frame, which
+// allows the display again ; the border then only comes from R6 = 0, and R6 = 25 written on the first line cancels it.
+// That needs C4 = 0 on the last line (R4 = 0). With a last line on C4 != 0, C4 = R6 = 0 becomes true on the frame
+// start : definitive (SHAKER A #03A4, R4 = 1, R6 = 0 on C0 = 62 : "YOU SHOULDN'T BE ABLE TO READ THIS").
 TEST(Compendium_18, Crtc1R6ZeroOnTheLastCharacterOfTheFrame)
 {
-   for (int on_the_last_character : { 1, 0 })
+   for (int r4 : { 0, 1, 38 })
    {
-      SCOPED_TRACE(on_the_last_character ? "R6 = 0 written on C0 = R0 of the last line" : "R6 = 0 written on C0 = 0 of the first line");
-      CRTC crtc; CSig sig;
-      Crtc1Screen(crtc, sig, 38, 0, 7);
-      ASSERT_TRUE(ReachLine(crtc, 38, 7));
-      AdvanceUntilHccEquals(crtc, 63);
-      if (on_the_last_character) WriteRegister(crtc, 6, 0);
-      Advance(crtc);
-      ASSERT_EQ(0, crtc.vcc_);
-      ASSERT_EQ(0, crtc.hcc_);
-      if (!on_the_last_character) WriteRegister(crtc, 6, 0);
-      AdvanceUntilHccEquals(crtc, 5);
-      WriteRegister(crtc, 6, 25);
-      Advance(crtc);
-      EXPECT_EQ(on_the_last_character != 0, crtc.DispEn());
+      for (int c0 : { 0, 1, 2, 30, 45, 50, 62, 63, 64 })     // 64 : C0 = 0 of the first line of the next frame
+      {
+         SCOPED_TRACE(::testing::Message() << "R4 = " << r4 << ", R6 = 0 written on C0 = " << c0);
+         CRTC crtc; CSig sig;
+         Crtc1Screen(crtc, sig, 38, 0, 7);
+         ASSERT_TRUE(ReachLine(crtc, 0, 1));
+         WriteRegister(crtc, 4, r4);
+         WriteRegister(crtc, 6, 25);
+         ASSERT_TRUE(ReachLine(crtc, r4, 7));
+         while (crtc.hcc_ != (c0 & 63) || (c0 == 64 && (crtc.vcc_ != 0 || crtc.vlc_ != 0)))
+            Advance(crtc);
+         WriteRegister(crtc, 6, 0);
+         Advance(crtc);
+         EXPECT_FALSE(crtc.DispEn());
+
+         // The first line of the next frame, R6 = 0 still there, then R6 = 25
+         if (c0 != 64) ASSERT_TRUE(ReachLine(crtc, 0, 0));
+         AdvanceUntilHccEquals(crtc, 5);
+         EXPECT_FALSE(crtc.DispEn());
+         WriteRegister(crtc, 6, 25);
+         Advance(crtc);
+         EXPECT_EQ(r4 == 0 && c0 != 64, crtc.DispEn());
+      }
    }
 }
 
@@ -4558,6 +4568,40 @@ TEST(Compendium_16, R7WrittenOnTheLastMicrosecondBeforeC4)
       EXPECT_TRUE(VSyncSeen(crtc, sig, 2));
       EXPECT_EQ(11, crtc.vcc_);
    }
+}
+
+// 13.3 remark 3, 13.7.1.1 : CRTC 1, R0 enlarged by OUTI on the microsecond where C0 should return to 0. The I/O comes
+// before the character edge (CRTC::CharacterEdgeCycle) : C0 is compared with the new R0 and overflows. One microsecond
+// later (C0 = 0) the line has ended. R0 = 19 -> 63 : SHAKER OUTI STORY #019D (photo, 6 GOOD).
+TEST(Compendium_13, Crtc1R0EnlargedByOutiOnTheLineEndOverflows)
+{
+   for (int c0 : { 17, 18, 19, 0 })
+   {
+      SCOPED_TRACE(testing::Message() << "I/O with C0 = " << c0);
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::UM6845R);
+      WriteRegister(crtc, 0, 19);
+      ASSERT_TRUE(ReachLine(crtc, 5, 2));
+      AdvanceUntilHccEquals(crtc, 1);
+      AdvanceUntilHccEquals(crtc, c0);
+      WriteRegisterAt(crtc, 0, 63, kOuti);
+      AdvanceUntilHccEquals(crtc, c0 == 0 ? 1 : 20);
+      EXPECT_EQ(c0 == 0 ? 3 : 2, crtc.vlc_);
+   }
+}
+
+// The same write with R0 = 63 -> 127 : SHAKER A #0037, "OUTI ON C0vs=#3c", gives 01 on the photo of a real CRTC 1 : C0
+// returns to 0. The compendium ("in some cases") and #019D (R0 = 19 -> 63) give the overflow at the same position. No
+// logic is known that explains both : only the values of R0 change. To be measured on a real CRTC 1 (RealCpc README, 0).
+TEST(Compendium_13, DISABLED_Crtc1R0From63To127ByOutiOnTheLineEndDoesNotOverflow)
+{
+   CRTC crtc; CSig sig;
+   Screen(crtc, sig, CRTC::UM6845R);
+   ASSERT_TRUE(ReachLine(crtc, 1, 0));
+   AdvanceUntilHccEquals(crtc, 63);
+   WriteRegisterAt(crtc, 0, 127, kOuti);
+   Advance(crtc);
+   EXPECT_EQ(0, crtc.hcc_);
 }
 
 // 16.4.3, SHAKER OUTI STORY #019D (R7 LAST CHANCE 4TH, photos) : R7 = C4 written during the last character of the

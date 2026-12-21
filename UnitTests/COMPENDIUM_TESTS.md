@@ -140,7 +140,7 @@ pas de comportement à vérifier).
 | 13.2.5 | R0=1 | ✅ | `CRTC_Crtc0Vertical.R0EqualsOneAlternatesC4` |
 | 13.2.6 | R0=0 | ✅ | `CRTC_R0Zero.*` |
 | 13.2.7 | RVLL CRTC 0 | ✅ | `Compendium_13.Crtc0RvllHiddenTwoMicrosecondLines` (tableau 1 p113), `Crtc0RvllWithR2Zero` (tableau 2). Relevé : chaque écriture de R0 tombe sur C0=0 de la ligne qu'elle dimensionne |
-| 13.3 | CRTC 1 : R0 libre (R0=0 normal) ; bug OUTI | ✅ | `Compendium_13.R0ZeroIsANormalOneMicrosecondLine`. Bug OUTI (C0 déborde « dans certains cas ») : ➖ non déterministe |
+| 13.3 | CRTC 1 : R0 libre (R0=0 normal) ; bug OUTI | ✅ | `Compendium_13.R0ZeroIsANormalOneMicrosecondLine`. Bug OUTI (C0 déborde « dans certains cas ») : `Compendium_13.Crtc1R0EnlargedByOutiOnTheLineEndOverflows` (SHAKER `#019D`) ; `DISABLED_Crtc1R0From63To127ByOutiOnTheLineEndDoesNotOverflow` (SHAKER `#0037`, photo contraire au compendium, mesure demandée) |
 | 13.3.1 | RVI (tableaux p116-118) | ✅ | `Compendium_13.Crtc1Rvi` (64 transitions), `AsicRvi` (lignes de compatibilité CRTC 3/4). Coquille : ligne C9 1→7 (3/4), R0.1 vaut 50 d'après sa séquence C0, pas 49 |
 | 13.4 | CRTC 2 : traitements inhibés pendant la HSYNC, ½ µs de border avant C0=0, R0 libre | ✅ | `CRTC_Compendium.Crtc2*`, `Compendium_13.Crtc2R0ZeroCountsNormally` (R0=0 posé hors dernière ligne, cf. §12.4.1), `Compendium_13.Crtc2ShortLinesNeedR2AboveZero` (R0=3 : R2=0 garde le border, R2=1 non, CRTC 0 non) |
 | 13.4.1 | RVLL CRTC 2 | ✅ | `Compendium_13.Crtc2Rvll` (lignes cachées ≥ 2 µs), `Crtc2RvllOneMicrosecondLines` (lignes cachées de 1 µs, C9 5-15) |
@@ -231,7 +231,7 @@ pas de comportement à vérifier).
 | 18.2.3 | CRTC 1 | ✅ | `CRTC_Crtc1.R6ZeroBorder` |
 | 18.2.4 | CRTC 3/4 (testé au début de la ligne) | ✅ | `CRTC_AsicVertical.R6TestedAtTheLineStartOnly` |
 | 18.3.2 | Conflits R6=0, CRTC 0/2 | ✅ | `CRTC_Compendium.R6ZeroOnTheFirstLine`, `R6ZeroConflictResolvedOnC0EqualsR1`. Lacune du compendium, mesurée sur quatre vrais CRTC 0 (cpc-crtc-lab) : le SKEW de R8 (`#10`/`#20`) supprime l'alternance, et R8 seul donne trois niveaux dans la ligne : `Compendium_19.Crtc0SkewSwitchesTheR6ZeroAlternationOff`. Écrans des CRTC 0, 1, 2 contre les photos du lab : `CrtcLab/CrtcLabSuite.*` (`res/CrtcLab/README.md`). `DISABLED_Crtc0R6ZeroOnTheFirstLineDisplaysTheWholeLine` (photo KUKU) contredit par ces quatre machines. CRTC 0, R0=0 sur C4=C9=0 : la première ligne est une bascule rechargée à chaque remise à 0 de C0, R6=0 donne alors le BORDER jusqu'à la trame suivante (SHAKER B `#021B`, photo) : `Compendium_18.Crtc0R6ZeroWithR0ZeroBordersTheWholeFrame` |
-| 18.3.3 | CRTC 1 (exception sur le dernier caractère du frame) | ✅ | `CRTC_Crtc1.R6ZeroBorder`, `Compendium_18.Crtc1R6ZeroOnTheLastCharacterOfTheFrame` (R6=0 écrit jusqu'à C0=R0 de la dernière ligne : border annulable ; sur C0=0 de la 1re ligne : définitif) |
+| 18.3.3 | CRTC 1 (exception sur le dernier caractère du frame) | ✅ | `CRTC_Crtc1.R6ZeroBorder`, `Compendium_18.Crtc1R6ZeroOnTheLastCharacterOfTheFrame` (R4 = 0, 1, 38 × 9 positions de R6=0 : border annulable seulement si C4=R6=0 est déjà vrai sur le dernier caractère du frame, donc R4=0 ; sinon définitif, SHAKER `#03A4`) |
 | 18.3.4 | CRTC 3/4 (R6=0 sans traitement spécial) | ✅ | `Compendium_18.AsicR6Zero` |
 
 ## 19. Registre R8

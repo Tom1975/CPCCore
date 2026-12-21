@@ -278,7 +278,8 @@ mesure.
   `#5E`/`#5F` (A `#0037`, `#008D` à `#0091`, C `#02CD`, D `#02EA`). Ce bit est l'entrée cassette, que le 6128 Plus n'a pas.
   Au BASIC, moteur jamais allumé : `PRINT HEX$(INP(&F500))`, plusieurs fois. `DE`/`DF` : le bit reste à 1.
 - [ ] **CRTC 1, SHAKER A `4` (`#0037`)** (2026-12-21) : noter la valeur après `OUTI ON C0vs=#3c:` et la ligne
-  `OUTI C0vs 3C ON C9=0..7:`. Photo du site : `01`, Sugarbox : `00`, alors que OUTI STORY (`#019D`) est conforme.
+  `OUTI C0vs 3C ON C9=0..7:`. Photo du site : `01`, Sugarbox : `00`, alors que OUTI STORY (`#019D`) est conforme. Même position
+  d'écriture dans les deux pages, seul R0 change (63 -> 127 contre 19 -> 63) : test `DISABLED_` du §13.7.1.1.
 - [ ] **CRTC 1, CRTC LAB, L1 de la partie 5** (2026-12-20) : bord gauche visible du CTM 644 avec R2 = 51.
 
 ## 1. Programmes de `realcpc.dsk`

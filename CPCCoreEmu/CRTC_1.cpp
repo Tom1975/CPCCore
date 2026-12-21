@@ -16,8 +16,8 @@
 // - vma_reload_         VMA is loaded from R12/R13 at each line start instead of VMA' : set by a new
 //                       frame or a R.F.D., cleared at the line end after C0==R1 && C9==R9 (or C9==R9 alone
 //                       when R1>R0), unless C4==R4 at that line end (17.4.2, 11.2.4, 11.6).
-// - ff3_ / r6_eq_prev_  BORDER R6 flip-flop : reset by the rising edge of C4 == R6, set by the frame start, which
-//                       wins when both come together (18.2.3, 18.3.3). R6 = 0 also forces the border while it
+// - ff3_ / r6_eq_prev_  BORDER R6 flip-flop : set by the frame start, reset by the rising edge of C4 == R6, which
+//                       comes after it : C4 has to return to 0 first (18.2.3, 18.3.3). R6 = 0 also forces the border while it
 //                       stays 0 (DispEn).
 // - status_border_r6_   status bit 5, updated at the line end (21.3.3).
 // - last_line_sampled_  last_line_ already sampled on this line : R0 lengthened on the last line which is
@@ -38,6 +38,9 @@ void CRTC::ClockTick1 ()
    bool ff4_reset = false;
 
    const bool interlace_video = ((registers_list_[8] & 0x3) == 0x3);
+
+   // C4 == R6 comparator output during the character that ends, with the R6 written during it (see BORDER R6 below)
+   const bool r6_eq_in_previous_char = (vcc_ == registers_list_[6]);
 
    // VMA' is a register loaded on the clock edge that ends the character C0 == R1 of the last line of a
    // character (C9 == R9), with the VMA of that character : R1 written during that character removes the load
@@ -237,13 +240,21 @@ void CRTC::ClockTick1 ()
    }
 
 
-   // BORDER R6 (18.2.3) : its flip-flop is reset by the rising edge of the C4 == R6 comparator and set by the frame
-   // start. When the edge comes on the frame start (R6 = 0 written up to C0 = R0 of the last line) the set wins :
-   // the display is allowed again, the border then only comes from R6 = 0 and a R6 != C4 cancels it (18.3.3)
+   // BORDER R6 (18.2.3) : its flip-flop is set by the frame start and reset by the rising edge of the C4 == R6
+   // comparator, during the character that ends (R6 written, up to C0 = R0) then with the C4 of the one that starts.
+   // With R6 = 0 :
+   // - C4 = R6 = 0 already true on the last character of the frame (R4 = 0) : no edge on the new frame, the flip-flop
+   //   is set, the border only comes from R6 = 0 and a R6 != C4 cancels it (SHAKER A #039D to #039F) ;
+   // - last line on C4 != 0 : the output rises when the frame start returns C4 to 0, after the set : the reset wins and
+   //   the border lasts the whole frame (SHAKER A #03A4, "YOU SHOULDN'T BE ABLE TO READ THIS")
    const bool r6_eq = (vcc_ == registers_list_[6]);
-   if (r6_eq && !r6_eq_prev_)
+   if (r6_eq_in_previous_char && !r6_eq_prev_)
    {
-      ff3_reset = true;
+      ff3_ = false;           // before the frame start
+   }
+   if (r6_eq && !r6_eq_in_previous_char)
+   {
+      ff3_reset = true;       // after it
    }
    r6_eq_prev_ = r6_eq;
 
@@ -274,13 +285,13 @@ void CRTC::ClockTick1 ()
       ff1_ = false;
    }
 
-   if (ff3_set)
-   {
-      ff3_ = true;
-   }
-   else if (ff3_reset)
+   if (ff3_reset)
    {
       ff3_ = false;
+   }
+   else if (ff3_set)
+   {
+      ff3_ = true;
    }
 
    if ( ff4_reset && !ff4_set)

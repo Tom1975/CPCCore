@@ -777,7 +777,7 @@
  },
  "0037": {
   "verdict": "ko",
-  "why": "OUTI ON C0vs=#3C : 01 sur la photo (I/O sur la 5e µs), 00 chez Sugarbox. Contredit le front de caractère du CRTC 1 (OUTI STORY #019D, conforme). La photo vient d'une version sans la ligne « OUTI C0vs 3C ON C9=0..7 »"
+  "why": "OUTI ON C0vs=#3C : 01 sur la photo (I/O sur la 5e µs), 00 chez Sugarbox. Contredit le front de caractère du CRTC 1 (OUTI STORY #019D, conforme). Le compendium (§13.7.1.1) prédit 00 à cette position, « dans certains cas » : test DISABLED_, mesure demandée (README RealCpc). La photo vient d'une version sans la ligne « OUTI C0vs 3C ON C9=0..7 »"
  },
  "039D": {
   "verdict": "doute",
@@ -792,7 +792,7 @@
   "why": "pas de photo sur le site pour ce code ; la page (BORDER STATE NOT IRREVERSIBLE) se lit, sans valeur attendue"
  },
  "03A4": {
-  "verdict": "ko",
-  "why": "pas de photo ; la page affiche « REVERSE FROM C4=1,C9=3. YOU SHOULDN'T BE ABLE TO READ THIS: EMUL BAD TRIP! » : BORDER R6 levé à tort (R6=0 sur la dernière ligne, C0=#3E)"
+  "verdict": "ok",
+  "why": "pas de photo ; le message « YOU SHOULDN'T BE ABLE TO READ THIS: EMUL BAD TRIP! » n'est plus lisible : C4=R6=0 ne devient vrai qu'au début du frame (dernière ligne en C4=1), BORDER R6 définitif (§18.2.3)"
  }
 }
