@@ -462,5 +462,33 @@
  "00AE": {
   "verdict": "ok",
   "why": "même image (motifs, positions, texte)"
+ },
+ "0037": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008D": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008E": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008F": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "0090": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "0091": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "03A6": {
+  "verdict": "doute",
+  "why": "couleurs des colonnes étroites différentes de la photo ; même cas que #03A5 (la couleur change d'une image à l'autre)"
  }
 }

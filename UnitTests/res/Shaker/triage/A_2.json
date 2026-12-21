@@ -408,5 +408,29 @@
  "008B": {
   "verdict": "ok",
   "why": "même image (motifs, positions, texte)"
+ },
+ "0037": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008D": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008E": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008F": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "0090": {
+  "verdict": "ok",
+  "why": "2026-12-21 : VSYNC LENGTH=#66 comme la photo (Sugarbox donnait #CC : 2e VSYNC à la fin de la première)"
+ },
+ "0091": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
  }
 }
