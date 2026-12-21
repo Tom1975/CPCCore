@@ -508,12 +508,12 @@
   "why": "STATUS : le bit 6 (registre crayon optique plein) est corrigé, statuts identiques à la photo (20/00). Reste « READ VALUE » : SHAKER fait IN A,(C) sur &BD1F (port d'écriture : le CRTC voit un cycle d'écriture et ne pilote pas le bus) ; photo #7F, Sugarbox #1F (dernier octet du bus). Bus flottant non modélisé, pas d'explication du bit 7 à 0"
  },
  "01E8": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox ; carré cyan large sur la photo, étroit chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01E9": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox ; carré cyan étroit sur la photo, large chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01EA": {
   "verdict": "ok",
@@ -524,32 +524,32 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01EC": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01ED": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01EE": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01EF": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01DA": {
-  "verdict": "doute",
-  "why": "photo propre en C9=1 ; Sugarbox C9=0 avec du bruit : question posée à Longshot"
+  "verdict": "ok",
+  "why": "R5 SCANNER : C0 et C9 défilent tout seuls. À l'étape C0=#3F, C9=1 des photos, Sugarbox donne les mêmes trames : bruit jusqu'en bas (#01DC), 4 rangées de bruit puis titre répété (#01DB) ; page propre juste avant (#01DA)"
  },
  "01DB": {
-  "verdict": "doute",
-  "why": "C9=1 sur la photo, C9=0 chez Sugarbox : question posée à Longshot"
+  "verdict": "ok",
+  "why": "R5 SCANNER : C0 et C9 défilent tout seuls. À l'étape C0=#3F, C9=1 des photos, Sugarbox donne les mêmes trames : bruit jusqu'en bas (#01DC), 4 rangées de bruit puis titre répété (#01DB) ; page propre juste avant (#01DA)"
  },
  "01DC": {
-  "verdict": "doute",
-  "why": "C9=1 sur la photo, C9=0 chez Sugarbox : question posée à Longshot"
+  "verdict": "ok",
+  "why": "R5 SCANNER : C0 et C9 défilent tout seuls. À l'étape C0=#3F, C9=1 des photos, Sugarbox donne les mêmes trames : bruit jusqu'en bas (#01DC), 4 rangées de bruit puis titre répété (#01DB) ; page propre juste avant (#01DA)"
  },
  "01E7": {
   "verdict": "ok",
