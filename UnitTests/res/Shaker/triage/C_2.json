@@ -73,15 +73,15 @@
  },
  "02C0": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : colonnes de bits d'adresse identiques à la photo au zoom. La ligne additionnelle interlace montre la rangée suivante, pas l'offset : c'est elle la dernière ligne de la trame (17.4.3)"
  },
  "02C1": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : colonnes de bits d'adresse identiques à la photo au zoom. La ligne additionnelle interlace montre la rangée suivante, pas l'offset : c'est elle la dernière ligne de la trame (17.4.3)"
  },
  "02C2": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : colonnes de bits d'adresse identiques à la photo au zoom. La ligne additionnelle interlace montre la rangée suivante, pas l'offset : c'est elle la dernière ligne de la trame (17.4.3)"
  },
  "02C3": {
   "verdict": "ok",

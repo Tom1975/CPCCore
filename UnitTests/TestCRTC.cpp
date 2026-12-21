@@ -4292,6 +4292,94 @@ TEST(Compendium_19, Crtc2IvmOnTheFirstLineOfAnOddFrame)
    }
 }
 
+// 19.4.3, 19.8.3 : CRTC 2 in IVM, VMA' is loaded with VMA on C0 = R1 only when C9.IVM == R9 without its bit 0. With
+// R9 odd that is twice per C4 (C9 = R9/2 and C9 = R9), with R9 even once : C9 = R9 comes one line before the second
+// match, and the address does not move when C4 does. SHAKER B1, R9 = 6 (#0100 to #0125).
+TEST(Compendium_19, Crtc2IvmRowPointerFollowsC9Ivm)
+{
+   struct { unsigned char r9; const char* rows; } const cases[] = {
+      { 7, "00001111" "22223333" }, { 6, "0000111" "1111222" }, { 5, "000111" "222333" }, { 4, "00011" "11122" } };
+   for (const auto& c : cases)
+   {
+      SCOPED_TRACE(testing::Message() << "R9 = " << int(c.r9));
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::MC6845);
+      WriteRegister(crtc, 9, c.r9);
+      WriteRegister(crtc, 8, 3);
+      AdvanceMicroseconds(crtc, 3 * 19968);
+      ASSERT_TRUE(ReachLine(crtc, 5, 0));
+      const unsigned short first = crtc.ma_;
+      std::string rows;   // rows of R1 characters since the first line, on each line
+      for (size_t i = 0; i < strlen(c.rows); ++i)
+      {
+         EXPECT_EQ(0, (crtc.ma_ - first) % 40);
+         rows += char('0' + (crtc.ma_ - first) / 40);
+         AdvanceUntilHccEquals(crtc, 0);
+      }
+      EXPECT_EQ(c.rows, rows);
+   }
+}
+
+// 19.8.3 : CRTC 2 in IVM, R9 = 6 written on the line C9 = 7 : C9 overflows (7 to 31, then 0) but C9.IVM has its own
+// comparator, it goes on turning from 0 to 3 and VMA' moves every 4 lines (SHAKER B1 #010C, #0121 : 12 rows on the
+// photo below the IVM band). Whatever the C0 of the write, before or after C0 = R1.
+TEST(Compendium_19, Crtc2IvmRowPointerGoesOnWhenC9Overflows)
+{
+   for (int c0 : { 1, 2, 20, 38, 39, 40, 41, 60, 62 })
+   {
+      SCOPED_TRACE(testing::Message() << "R9 = 6 written on C0 = " << c0);
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::MC6845);
+      WriteRegister(crtc, 8, 3);
+      AdvanceMicroseconds(crtc, 3 * 19968);
+      ASSERT_TRUE(ReachLine(crtc, 5, 7));
+      const unsigned short first = crtc.ma_;
+      AdvanceUntilHccEquals(crtc, (unsigned char)c0);
+      WriteRegister(crtc, 9, 6);
+      for (int line = 1; line <= 25; ++line)
+      {
+         AdvanceUntilHccEquals(crtc, 0);
+         EXPECT_EQ(Line(5, (7 + line) & 31), Line(crtc.vcc_, crtc.vlc_));
+         EXPECT_EQ(first + 40 * (1 + (line - 1) / 4), crtc.ma_) << "line " << line;
+      }
+   }
+}
+
+// 17.4.3 : CRTC 2, VMA' takes R12/R13 on C0 = R1 of the last line of the frame. When the additional interlace line
+// follows (R5 = 0), it is that last line : it shows the character row that follows the last one, and the next frame
+// starts on the offset (SHAKER C8 #02C0 to #02C2). R8 is looked at on C0 = R1 : written later on the line C4 = R4,
+// C9 = R9, the interlace line comes but shows the offset.
+TEST(Compendium_17, Crtc2InterlaceLineShowsTheNextRow)
+{
+   for (unsigned char r8 : { 1, 3 })
+   {
+      for (int c0 : { 2, 20, 39, 40, 41, 60 })
+      {
+         SCOPED_TRACE(testing::Message() << "R8 = " << int(r8) << " written on C0 = " << c0);
+         CRTC crtc; CSig sig;
+         Screen(crtc, sig, CRTC::MC6845);
+         WriteRegister(crtc, 12, 0x30);
+         WriteRegister(crtc, 13, 0x00);
+         AdvanceMicroseconds(crtc, 2 * 19968);
+         ASSERT_TRUE(ReachLine(crtc, 38, 7));
+         if (!crtc.parity_r6_)
+         {
+            NextFrameLines(crtc);
+            ASSERT_TRUE(ReachLine(crtc, 38, 7));
+         }
+         ASSERT_TRUE(crtc.parity_r6_);
+         const unsigned short last = crtc.ma_;
+         ASSERT_EQ(0x3000 + 38 * 40, last);
+         AdvanceUntilHccEquals(crtc, (unsigned char)c0);
+         WriteRegister(crtc, 8, r8);
+         EXPECT_EQ(Line(39, 0), NextLine(crtc));
+         EXPECT_EQ(c0 < 40 ? last + 40 : 0x3000, crtc.ma_);
+         EXPECT_EQ(Line(0, 0), NextLine(crtc));
+         EXPECT_EQ(0x3000, crtc.ma_);
+      }
+   }
+}
+
 // 15.6 : the three examples of p158 on CRTC 2 (R0 = 63), over 4 frames (C4 overflows up to 127 before
 // it meets R7 = 30 again) :
 // - R2 = 50, R3l = 14 : the HSYNC covers C0 = 63, the position before C0 = 0 : GHOST VSYNC, display kept ;

@@ -217,7 +217,7 @@ pas de comportement à vérifier).
 | 17.3 | Mise à jour dynamique de R1 (2e égalité C0=R1 recharge VMA') | ✅ | `Compendium_17.SecondC0EqualsR1LoadsVmaPrimeAgain` (0/1/3/4) |
 | 17.4.1 | VMA'/VMA quand C4=0, CRTC 0/3/4 | ✅ | `Compendium_17.FirstRowAtR12R13AndR1AboveR0` |
 | 17.4.2 | CRTC 1 | ✅ | `CRTC_Crtc1.OffsetOnEachLineOfTheFirstCharacter`, `Compendium_17.R1WrittenAroundC0EqualsR1` (R1.JIT : R1 écrit sur C0=R1 retire le chargement de VMA', chronogramme p185) |
-| 17.4.3 | CRTC 2 (+ bug AND VMA' avec R1=0) | ✅ | `CRTC_Compendium.Crtc2OffsetTakenAtR1OfTheLastLine`, `Compendium_17.R1WrittenAroundC0EqualsR1` (R1 écrit sur C0=R1 trop tard, chronogramme p186), `Compendium_17.Crtc2R1ZeroOnTheFrameStartOnlyAndsTheOffset` (bug AND : VMA = VMA de la dernière ligne AND R12/R13 ; R1 repassé à 50 sur C0=55 : première ligne = dernière ligne). Modèle : R12/R13 → VMA' par une impulsion AND puis une impulsion OR, gardées par DL, qui retombe entre les deux sur C0=0 |
+| 17.4.3 | CRTC 2 (+ bug AND VMA' avec R1=0) | ✅ | `CRTC_Compendium.Crtc2OffsetTakenAtR1OfTheLastLine`, `Compendium_17.R1WrittenAroundC0EqualsR1` (R1 écrit sur C0=R1 trop tard, chronogramme p186), `Compendium_17.Crtc2R1ZeroOnTheFrameStartOnlyAndsTheOffset` (bug AND : VMA = VMA de la dernière ligne AND R12/R13 ; R1 repassé à 50 sur C0=55 : première ligne = dernière ligne). Modèle : R12/R13 → VMA' par une impulsion AND puis une impulsion OR, gardées par DL, qui retombe entre les deux sur C0=0. La ligne additionnelle interlace (R5=0) est la dernière ligne de la trame : `Compendium_17.Crtc2InterlaceLineShowsTheNextRow` |
 | 17.5.1-17.5.2 | Prise en compte de R1=0 | 🟡 | CRTC 0/1/2 : `Compendium_17.R1ZeroTakenForTheNextLineUpToAnIoOnC0EqualsR0` (OUT(C),r8 débuté sur &3B..&3D pris, &3E trop tard). **DISABLED** : `R1ZeroTakenOnlyUpToAnOutStartedOnR0Minus4OnTheAsic` (CRTC 3/4 : le départ &3C donne encore le border dans l'émulation ; 1 µs de plus que le décalage ASIC de 4.4.3, non compris) |
 | 17.6.1 | R1=R0 et C0=R0 : 1 µs de border | ✅ | `Compendium_17.R1EqualsR0GivesOneBorderMicrosecond`, `CRTC_SkewDispTmg.R1EqualsR0` |
 | 17.6.2 | R1>R0 et C0=R0 : octet de border CRTC 0/2 | ✅ | `CRTC_Compendium.BorderByteWhenR1GreaterThanR0`, `Crtc0R0ZeroAlternatesBytes` |
@@ -258,7 +258,7 @@ pas de comportement à vérifier).
 | 19.7 | MID-VSYNC (ordre parité/VSYNC avec R7=0 : 0/1/2 vs 3/4) | ✅ | `CRTC_Compendium.InterlaceMidVSync`, `Compendium_19.MidVSyncWithR7Zero` (R7=0 : CRTC 0/1/2 MID-VSYNC sur le nouveau frame pair, CRTC 3/4 sur le nouveau frame impair) |
 | 19.8.1 | Comptage IVM CRTC 0 | ✅ | `CRTC_Compendium.Crtc0Ivm*`. Le pseudo-code (ParitéFrame *inversée* si ParitéR6) contredit §19.5.2 et §19.6.1 (ParitéFrame *prend* ParitéR6) ; un vrai CRTC 0 donne raison à ces derniers (cpc-crtc-lab, job 6 : parité figée impaire, une ligne en plus à chaque trame), comme l'émulation (`CRTC::ClockTick0`, `even_field_ = !parity_r6_`) |
 | 19.8.2 | Comptage IVM CRTC 1 | ✅ | `Compendium_19.Crtc1IvmCounting` (R9 impair) |
-| 19.8.3 | Comptage IVM CRTC 2 | ✅ | `CRTC_Compendium.Crtc2IvmCounter` |
+| 19.8.3 | Comptage IVM CRTC 2 | ✅ | `CRTC_Compendium.Crtc2IvmCounter`, `Compendium_19.Crtc2IvmRowPointerFollowsC9Ivm`, `Compendium_19.Crtc2IvmRowPointerGoesOnWhenC9Overflows` |
 | 19.8.4 | Comptage IVM CRTC 3/4 (tables p237-240) | ✅ | `Compendium_19.AsicIvmCounting` (R9 pair ; tables complètes non relevées) |
 
 ## 20. Registres R12/R13

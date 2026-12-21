@@ -20,7 +20,9 @@
 // - dlp_ (DLP)              C4==R4 && C9==R9 during the last character of the HSYNC.
 // - gdl_reenabled_          set on the last HSYNC character when C4!=R4 || C9!=R9 : GDL ("Gestion Dernière
 //                           Ligne") is active except on the first line of a frame (C4=C9=0), unless re-enabled.
-// - VMA'                    loaded on C0==R1 with R12/R13 if DL, else with VMA if C9==R9. VMA is loaded with
+// - VMA'                    loaded on C0==R1 with R12/R13 if DL, else with VMA at the end of a displayed row
+//                           (RowEnd2 : C9==R9, or C9.IVM==R9/2 in IVM, 19.4.3) ; a DL line followed by the
+//                           interlace line is not the last one of the frame (InterlaceLineNext2). VMA is loaded with
 //                           VMA' at each line start, the first line of a frame included (17.4.3). R12/R13
 //                           reach VMA' by an AND strobe then an OR strobe : with R1=0 on a frame start, DL
 //                           falls between them and only the AND is done (17.4.3, AND bug).
@@ -61,9 +63,9 @@ void CRTC::ClockTick2 ()
    if (prev == registers_list_[1] && !r1_load_at_start_)
    {
       // Same source selection as the strobe of the start of the character (DL, or the last additional line)
-      if (last_line_ || LastAdditionalLine2())
+      if ((last_line_ && !InterlaceLineNext2()) || LastAdditionalLine2())
          bu_ |= registers_list_[13] + ((registers_list_[12] & 0x3F) << 8);
-      else if (vlc_ == registers_list_[9])
+      else if (RowEnd2())
          bu_ |= ma_;
    }
 
@@ -180,7 +182,9 @@ void CRTC::ClockTick2 ()
       if (!new_frame)
       {
          // C9 returns to 0 on R9 and increments C4, whatever R4 : only DL returns C4 to 0
-         // C9.IVM counts all the time : reset with C9, and when C9 reaches R9/2 (19.8.3)
+         // C9.IVM counts all the time, whatever R8 : reset with C9, and by its own comparator with R9 without
+         // bit 0 ("hors parite", 19.4.3, 19.8.3). With C9 beyond R9 (R9 written below C9), C9 overflows and
+         // C9.IVM goes on turning from 0 to R9/2
          if (c9_eq_r9)
          {
             frame_started_ = false;
@@ -190,7 +194,7 @@ void CRTC::ClockTick2 ()
          }
          else
          {
-            c9_ivm_ = (vlc_ == (registers_list_[9] >> 1)) ? 0 : ((c9_ivm_ + 1) & 0x1F);
+            c9_ivm_ = C9IvmEqualsR9() ? 0 : ((c9_ivm_ + 1) & 0x1F);
             vlc_ = (vlc_ + 1) & 0x1F;
          }
       }
@@ -312,7 +316,7 @@ void CRTC::ClockTick2 ()
       gdl_reenabled_ = false;
    }
 
-   // VMA' (17.4.3) ; in IVM also in the middle of the character, on C9 = R9/2 (19.8.3).
+   // VMA' (17.4.3) ; in IVM, C9.IVM == R9 without bit 0 replaces C9 == R9 (RowEnd2).
    // VMA' takes R12/R13 on the last line of the frame. In the additional management that line is the last
    // additional one : the C5 + 1 == R5 comparator (the interlace line counted as one more R5 line), which
    // ends the frame at the line end (11.3.1), selects R12/R13 too, over a C9 == R9 met on the same line.
@@ -324,9 +328,9 @@ void CRTC::ClockTick2 ()
    r1_load_at_start_ = (hcc_ == registers_list_[1]);
    if (hcc_ == registers_list_[1] && !c0_reset)
    {
-      if (last_line_ || adjust_last_line)
+      if ((last_line_ && !InterlaceLineNext2()) || adjust_last_line)
          bu_ = registers_list_[13] + ((registers_list_[12] & 0x3F) << 8);
-      else if (vlc_ == registers_list_[9] || (InterlaceVideo() && vlc_ == (registers_list_[9] >> 1)))
+      else if (RowEnd2())
          bu_ = ma_;
    }
 
@@ -383,6 +387,22 @@ void CRTC::ClockTick2 ()
    }
 }
 
+// CRTC 2 : comparator of C9.IVM with R9 without its bit 0 ("hors parite", 19.4.3) : C9.VMA = 2 x C9.IVM | parity
+// against R9 with both bits 0 left out
+bool CRTC::C9IvmEqualsR9() const
+{
+   return c9_ivm_ == (registers_list_[9] >> 1);
+}
+
+// CRTC 2 : last line of a displayed row, whose C0 == R1 loads VMA' with VMA. R8 selects the comparator : C9 == R9,
+// or in IVM C9.IVM == R9 without bit 0, and it alone (19.4.3 : "uniquement lorsque C9.IVM=R9 (hors parite)").
+// With R9 odd it matches twice per C4, the second time with C9 == R9. With R9 even, C9 reaches R9 one line before
+// the second match : VMA' moves once per C4, in the middle of it (SHAKER B1, R9 = 6, #0100 to #0125)
+bool CRTC::RowEnd2() const
+{
+   return InterlaceVideo() ? C9IvmEqualsR9() : (vlc_ == registers_list_[9]);
+}
+
 // CRTC 2 : the line in progress is the last additional line of the frame : the interlace line, or the last R5 line
 // (C5 + 1 == R5) when no interlace line follows it
 bool CRTC::LastAdditionalLine2() const
@@ -390,4 +410,12 @@ bool CRTC::LastAdditionalLine2() const
    if (!adjust_) return false;
    if (interlace_add_line_) return true;
    return ((vertical_adjust_counter_ + 1) & 0x1F) == registers_list_[5] && !(InterlaceOn() && parity_r6_);
+}
+
+// CRTC 2 : the line C4 == R4, C9 == R9 is followed by the additional interlace line (R5 = 0) : the last line of the
+// frame, the one whose C0 == R1 loads VMA' with R12/R13 (17.4.3), is the interlace line. SHAKER C8 #02C0 to #02C2 :
+// the interlace line shows the character row that follows, not the offset
+bool CRTC::InterlaceLineNext2() const
+{
+   return !adjust_ && registers_list_[5] == 0 && InterlaceOn() && parity_r6_;
 }

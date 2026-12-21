@@ -225,6 +225,9 @@ public:
    bool R1BorderNow() const { return (type_crtc_ == HD6845S || type_crtc_ == UM6845R || type_crtc_ == MC6845) && hcc_ == registers_list_[1]; }
    void ClockDispEnHalvesCrtc02();
    bool LastAdditionalLine2() const;
+   bool C9IvmEqualsR9() const;
+   bool RowEnd2() const;
+   bool InterlaceLineNext2() const;
    void ClockDispEnHalves() { dispen_half0_ = dispen_half1_ = (ff1_ && ff3_); }
    // DISPEN for the first (half = 0) or the second (half = 1) half of the current character
    bool DispEn(int half = 0) const;
