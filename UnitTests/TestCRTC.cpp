@@ -2577,7 +2577,42 @@ TEST(Compendium_21, AsicStatus2Bits0And4OverAFrame)
    }
 }
 
-// Status 2 bit 4 is the output of the magnitude comparator "C5 next >= R5" that ends the additional lines
+// 21.3.4.2 in IVM (SHAKER D #03E1, #03E2, #03E4) : R9 = 6, R5 = 0, every C9 of an even and of an odd frame. Bit 5 is the
+// output of the comparator C9 >= R9 that ends the character : 0 on C9 = 6 (even frame) and on C9 = 7 (odd frame), and
+// bit 7 follows it on C0 = R0. Bit 4 compares C9 with the number of lines to add, 1 on the even frames (19.6.4) : 0 on
+// C9 = 0 of the even frames only (PROVISIONAL, RealCpc README P7).
+TEST(Compendium_21, AsicStatus2InInterlaceVideoMode)
+{
+   for (CRTC::TypeCRTC type : kAsicTypes)
+   {
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, type);
+      WriteRegister(crtc, 9, 6);
+      WriteRegister(crtc, 8, 3);
+      AdvanceMicroseconds(crtc, 3 * 19968);
+      for (int frame = 0; frame < 2; ++frame)
+      {
+         const int parity = (frame == 0) ? 0 : 1;
+         ASSERT_TRUE(ReachLine(crtc, 10, parity));
+         for (int c9 = parity; c9 < 8; c9 += 2)
+         {
+            for (int c0 = 0; c0 < 64; ++c0)
+            {
+               SCOPED_TRACE(testing::Message() << TypeName(type) << ", C9 = " << c9 << ", C0 = " << c0);
+               ASSERT_EQ(c9, crtc.vlc_);
+               ASSERT_EQ(parity == 0, crtc.even_field_);
+               const unsigned char s = ReadStatus(crtc, 11);
+               EXPECT_EQ(c9 >= 6, (s & 0x20) == 0);
+               EXPECT_EQ((c9 >= 6 && c0 == 63) || (c9 == 0 && c0 < 63), (s & 0x80) != 0);
+               if (c0 < 63) EXPECT_EQ(c9 == 0, (s & 0x10) == 0);
+               Advance(crtc);
+            }
+         }
+      }
+   }
+}
+
+// Status 2 bit 4 is the output of the magnitude comparator "C9 next >= R5" that ends the additional lines
 // (PROVISIONAL, RealCpc README P7) : on the additional line C5 = 3 (R4 = 37, R5 = 8), R5 written to 3 sets it at once
 // on every character ; R5 = 4 sets it on the last character of the line only (C5 next = 4)
 TEST(Compendium_21, AsicStatus2Bit4FollowsTheAdditionalLineComparator)

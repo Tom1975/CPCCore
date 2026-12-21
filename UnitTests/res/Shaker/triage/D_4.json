@@ -584,12 +584,12 @@
   "why": "même image (motifs, positions, texte) ; 2026-11-17 : capture refaite (carte relevée sur plusieurs trames, la phase a bougé avec le nouveau Status 1 bit 5)"
  },
  "03E1": {
-  "verdict": "doute",
-  "why": "2026-11-17 : Status 2 bit 4 en IVM : Sugarbox alterne d'une trame à l'autre (ligne interlace une trame sur deux), carte en bandes ; la photo est tramée et plutôt jaune. Règle IVM non confirmée"
+  "verdict": "ok",
+  "why": "2026-12-21 : bit 4 en IVM = 0 sur C9=0 des trames paires, même trame de points que la photo (décalage nul avec le bit 7 de #03E4) ; modèle provisoire, RealCpc P7"
  },
  "03E2": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte) ; 2026-11-17 : capture refaite (carte relevée sur plusieurs trames, la phase a bougé avec le nouveau Status 1 bit 5)"
+  "why": "2026-12-21 : bit 5 = sortie du comparateur C9≥R9, à 0 sur les deux parités : bandes continues comme sur la photo"
  },
  "03E3": {
   "verdict": "ok",

@@ -679,19 +679,25 @@ unsigned char CRTC::ReadRegister()
       }
       case 3: // Status 2 (R11) - 21.3.4.2
       {
-         const bool c9_eq_r9 = (vlc_ == registers_list_[9]);
+         // "C9 = R9" is the output of the comparator that ends the character : a magnitude one, C9 >= R9 (10.3.4). In
+         // IVM the odd frames end their characters on C9 = R9 + 1 when R9 is even : the output is set there too
+         // (SHAKER D #03E2, R9 = 6 : bit 5 = 0 on C9 = 6 of the even frames and on C9 = 7 of the odd ones, photos)
+         const bool c9_eq_r9 = (vlc_ >= registers_list_[9]);
          const bool last_char_of_line = c9_eq_r9 && hcc_ == registers_list_[0];
-         // Bit 4 ("always 1", 21.3.4.2) : the output of a magnitude comparator "C5 next >= R5", the one that ends the
-         // additional lines (C9 >= R5, 11.2.6 ; magnitude comparators as C9 >= R9, 10.3.4). C5 is C9 counting the
-         // additional lines ; out of them its path gives 0. "Next" is the incrementer output : the count + 1 on the
-         // last character of a line (C0 = R0), when the counter is about to take it. Without R5 (0 >= 0) the bit
-         // stays 1 ; with R5 it is 0 except on the last character of the last additional line.
-         // PROVISIONAL (RealCpc/README.md, P7), from the SHAKER code : STATUS FIESTA (SHAKE27D #9736) expects, with
-         // R4 = 37 and R5 = 8, a 0 on the microseconds 0 to #4DFE of the frame and a 1 on #4DFF ; the R5 search
-         // (#835A) counts the lines up to that 1 ; photos D3 #03D7 (R5 = 0 : 1), #03DD (R5 = 8 : 0). The additional
-         // interlace line (19.6.4) is not known to take part : no term for it (D3 #03E1, IVM, in doubt)
-         const unsigned char c5_next = adjust_ ? ((vlc_ + ((hcc_ == registers_list_[0]) ? 1 : 0)) & 0x1F) : 0;
-         unsigned char status = (c5_next >= registers_list_[5]) ? 0x10 : 0x00;
+         // Bit 4 ("always 1", 21.3.4.2) : the output of the magnitude comparator that ends the lines added after
+         // C4 = R4, "C9 >= number of lines to add" (11.2.6). C9 counts these lines ; the number is R5, plus the
+         // interlace line of the even frames (19.6.4). It reads the input of the C9 register : on C0 = R0, the value
+         // C9 is about to take. The bit is then 1 without R5 ; with R5 = 8 it is 0 but on the last character of the
+         // frame ; in IVM without R5 it is 0 on C9 = 0 of the even frames only.
+         // PROVISIONAL (RealCpc/README.md, P7), from SHAKER : STATUS FIESTA (SHAKE27D #9736, R4 = 37, R5 = 8) expects
+         // a 0 on the microseconds 0 to #4DFE of the frame and a 1 on #4DFF ; the R5 search (#835A) counts, from
+         // C4 = R4, C9 = R9, the lines up to that 1 ; photos D #03D7 (R5 = 0 : 1), #03DD (R5 = 8 : 0) and #03E1
+         // (IVM, R5 = 0 : 0 where bit 7 of #03E4 shows C9 = 0)
+         const bool last_char = hcc_ == registers_list_[0];
+         const int c9_step = (!adjust_ && !interlace_line_ && InterlaceVideo()) ? 2 : 1;
+         const int c9_next = !last_char ? vlc_ : (last_char_of_line && !adjust_ && !interlace_line_) ? 0 : vlc_ + c9_step;
+         const int lines_to_add = registers_list_[5] + ((InterlaceOn() && even_field_) ? 1 : 0);
+         unsigned char status = (c9_next >= lines_to_add) ? 0x10 : 0x00;
          // Bit 0 : the last character of the last line (C4 = R4, C9 = R9, C0 = R0). During the additional lines C9
          // is compared with R5, not R9 (11.2.6), and the additional interlace line is not a last line (19.6.4) :
          // STATUS FIESTA (SHAKE27D #9339 : R4 = 37, R5 = 8) expects 0 on #4BFF only, 1 on the 512 us of the
