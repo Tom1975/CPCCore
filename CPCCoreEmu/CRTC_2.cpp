@@ -241,7 +241,10 @@ void CRTC::ClockTick2 ()
    const bool hsync_window = hsync_in_previous_char;
    if (vsync_eq_in_previous_char || vcc_ == registers_list_[7])
    {
-      if ( v_no_sync_ && (!ff4_ || ff4_reset))
+      // During the character that ends, the protection of the running VSYNC (16.3) still holds : on the edge that ends
+      // it, only the C4 of the character that starts counts. C4 = R7 = 2 reached during the VSYNC of C4 = 1, 16 lines :
+      // no second VSYNC when C4 leaves 2 (SHAKER A #0090, "VSYNC LENGTH", photo #66)
+      if ( v_no_sync_ && (!ff4_ || (ff4_reset && vcc_ == registers_list_[7])))
       {
          if (InterlaceOn() && even_field_)
             vsync_mid_pending_ = true;

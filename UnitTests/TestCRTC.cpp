@@ -2055,28 +2055,38 @@ TEST(CRTC_Crtc1, R6ZeroBorder)
    }
 }
 
-// 18.2.3, 18.3.3 : CRTC 1, the exception on the last character of the frame. R6 = 0 written up to C0 = R0 of the
-// last line : C4 = R6 = 0 is met on the frame start, which allows the display again ; the border then only comes
-// from R6 = 0, and R6 = 25 written on the first line cancels it. Written on C0 = 0 of the first line, C4 = R6 = 0
-// makes it definitive until the next frame.
+// 18.2.3, 18.3.3 : CRTC 1, the exception on the last character of the frame. The border of C4 = R6 is definitive,
+// unless C4 = R6 = 0 is already true on the last character of the frame : no rising edge on the new frame, which
+// allows the display again ; the border then only comes from R6 = 0, and R6 = 25 written on the first line cancels it.
+// That needs C4 = 0 on the last line (R4 = 0). With a last line on C4 != 0, C4 = R6 = 0 becomes true on the frame
+// start : definitive (SHAKER A #03A4, R4 = 1, R6 = 0 on C0 = 62 : "YOU SHOULDN'T BE ABLE TO READ THIS").
 TEST(Compendium_18, Crtc1R6ZeroOnTheLastCharacterOfTheFrame)
 {
-   for (int on_the_last_character : { 1, 0 })
+   for (int r4 : { 0, 1, 38 })
    {
-      SCOPED_TRACE(on_the_last_character ? "R6 = 0 written on C0 = R0 of the last line" : "R6 = 0 written on C0 = 0 of the first line");
-      CRTC crtc; CSig sig;
-      Crtc1Screen(crtc, sig, 38, 0, 7);
-      ASSERT_TRUE(ReachLine(crtc, 38, 7));
-      AdvanceUntilHccEquals(crtc, 63);
-      if (on_the_last_character) WriteRegister(crtc, 6, 0);
-      Advance(crtc);
-      ASSERT_EQ(0, crtc.vcc_);
-      ASSERT_EQ(0, crtc.hcc_);
-      if (!on_the_last_character) WriteRegister(crtc, 6, 0);
-      AdvanceUntilHccEquals(crtc, 5);
-      WriteRegister(crtc, 6, 25);
-      Advance(crtc);
-      EXPECT_EQ(on_the_last_character != 0, crtc.DispEn());
+      for (int c0 : { 0, 1, 2, 30, 45, 50, 62, 63, 64 })     // 64 : C0 = 0 of the first line of the next frame
+      {
+         SCOPED_TRACE(::testing::Message() << "R4 = " << r4 << ", R6 = 0 written on C0 = " << c0);
+         CRTC crtc; CSig sig;
+         Crtc1Screen(crtc, sig, 38, 0, 7);
+         ASSERT_TRUE(ReachLine(crtc, 0, 1));
+         WriteRegister(crtc, 4, r4);
+         WriteRegister(crtc, 6, 25);
+         ASSERT_TRUE(ReachLine(crtc, r4, 7));
+         while (crtc.hcc_ != (c0 & 63) || (c0 == 64 && (crtc.vcc_ != 0 || crtc.vlc_ != 0)))
+            Advance(crtc);
+         WriteRegister(crtc, 6, 0);
+         Advance(crtc);
+         EXPECT_FALSE(crtc.DispEn());
+
+         // The first line of the next frame, R6 = 0 still there, then R6 = 25
+         if (c0 != 64) ASSERT_TRUE(ReachLine(crtc, 0, 0));
+         AdvanceUntilHccEquals(crtc, 5);
+         EXPECT_FALSE(crtc.DispEn());
+         WriteRegister(crtc, 6, 25);
+         Advance(crtc);
+         EXPECT_EQ(r4 == 0 && c0 != 64, crtc.DispEn());
+      }
    }
 }
 
@@ -4416,6 +4426,100 @@ TEST(Compendium_16, R7WrittenWithC4OnEveryPosition)
    }
 }
 
+// 16.4.1.1, SHAKER A LOST & DEAD VSYNC #0091 (photo) : CRTC 0, R7 = C4 written on C0 = 0 or 1 blocks the VSYNC. The
+// inequality that allows a new one is sampled at the line start : R7 changed then set back to C4 within one line leaves
+// the VSYNC blocked, on the same line and on the next one ; changed over a line start it allows the VSYNC
+// (SHAKER D #02F2) ; and C4 reaching R7 on the next row starts one.
+TEST(Compendium_16, Crtc0BlockedVSyncIsAllowedAgainAtALineStartOnly)
+{
+   for (int p : { 0, 1 })
+   {
+      struct { int away_c9, away_c0, back_c9, back_c0; bool vsync; } const cases[] = {
+         { 0, 2, 0, 5, false }, { 0, 17, 0, 25, false }, { 0, 17, 0, 63, false }, { 1, 1, 1, 2, false },
+         { 1, 14, 1, 20, false }, { 0, 63, 1, 2, true }, { 0, 17, 1, 20, true }, { 2, 14, 5, 20, true },
+      };
+      for (const auto& c : cases)
+      {
+         SCOPED_TRACE(testing::Message() << "R7 = C4 on C0 = " << p << ", R7 away on C9 = " << c.away_c9 << " C0 = " << c.away_c0
+                                         << ", back on C9 = " << c.back_c9 << " C0 = " << c.back_c0);
+         CRTC crtc; CSig sig;
+         TypedScreen(crtc, sig, CRTC::HD6845S, 38, 0, 7);
+         ASSERT_TRUE(ReachLine(crtc, 10, 0));
+         if (p > 0) AdvanceUntilHccEquals(crtc, (unsigned char)p);
+         WriteRegister(crtc, 7, 10);
+         while (crtc.vlc_ != c.away_c9 || crtc.hcc_ != c.away_c0) { Advance(crtc); ASSERT_FALSE(sig.v_sync_); }
+         WriteRegister(crtc, 7, 16);
+         while (crtc.vlc_ != c.back_c9 || crtc.hcc_ != c.back_c0) { Advance(crtc); ASSERT_FALSE(sig.v_sync_); }
+         WriteRegister(crtc, 7, 10);
+         EXPECT_EQ(c.vsync, VSyncSeen(crtc, sig, 2));
+         if (!c.vsync)
+         {
+            // The next row is not blocked
+            WriteRegister(crtc, 7, 11);
+            EXPECT_TRUE(VSyncSeen(crtc, sig, 8 * 64));
+            EXPECT_EQ(11, crtc.vcc_);
+         }
+      }
+   }
+}
+
+// 16.3, SHAKER A #0090 (photos of the CRTC 0 and 2, "VSYNC LENGTH=#66") : C4 = R7 = 2 reached during the VSYNC started on
+// C4 = 1 does not start a second VSYNC when the first one ends, on the line where C4 leaves 2 (16 lines later).
+TEST(Compendium_16, C4ReachingR7DuringTheVSyncStartsNoOtherOne)
+{
+   for (CRTC::TypeCRTC type : { CRTC::HD6845S, CRTC::UM6845R, CRTC::MC6845 })
+   {
+      SCOPED_TRACE(TypeName(type));
+      CRTC crtc; CSig sig;
+      TypedScreen(crtc, sig, type, 38, 0, 7);
+      WriteRegister(crtc, 3, 0x0E);       // R3h = 0 : 16 lines
+      ASSERT_TRUE(ReachLine(crtc, 0, 7));
+      WriteRegister(crtc, 7, 1);
+      ASSERT_TRUE(VSyncSeen(crtc, sig, 2 * 64));
+      ASSERT_EQ(1, crtc.vcc_);
+      AdvanceUntilHccEquals(crtc, 10);
+      WriteRegister(crtc, 7, 2);
+      while (crtc.vcc_ != 3) Advance(crtc);
+      AdvanceUntilHccEquals(crtc, 3);
+      EXPECT_FALSE(VSyncSeen(crtc, sig, 20 * 64));
+   }
+}
+
+// 18.3.2, SHAKER B CRT000LL #021B (photo) : CRTC 0, the first line of a frame is a state loaded at each C0 reset. With
+// R0 = 0 written on C0 = 0 of C4 = C9 = 0, C4 and C9 stay at 0 but the line is no longer the first one : R6 = 0 borders
+// the rest of the frame, also once R6 and R0 are set back. The next frame displays again.
+TEST(Compendium_18, Crtc0R6ZeroWithR0ZeroBordersTheWholeFrame)
+{
+   for (bool r6_zero : { false, true })
+   {
+      SCOPED_TRACE(r6_zero ? "R6 = 0 written with R0 = 0" : "R6 not written");
+      CRTC crtc; CSig sig;
+      TypedScreen(crtc, sig, CRTC::HD6845S, 38, 0, 7);
+      ASSERT_TRUE(ReachLine(crtc, 0, 0));
+      WriteRegister(crtc, 0, 0);
+      AdvanceMicroseconds(crtc, 400);
+      ASSERT_EQ(0, crtc.vcc_);
+      ASSERT_EQ(0, crtc.vlc_);
+      EXPECT_TRUE(crtc.DispEn(0));        // one byte of the screen, one byte of border (C0 == R0)
+      EXPECT_FALSE(crtc.DispEn(1));
+      if (r6_zero)
+      {
+         WriteRegister(crtc, 6, 0);
+         for (int i = 0; i < 200; ++i) { Advance(crtc); EXPECT_FALSE(crtc.DispEn(0)); EXPECT_FALSE(crtc.DispEn(1)); }
+         WriteRegister(crtc, 6, 25);
+         AdvanceMicroseconds(crtc, 50);
+      }
+      WriteRegister(crtc, 0, 63);
+      ASSERT_TRUE(ReachLine(crtc, 3, 2));
+      AdvanceUntilHccEquals(crtc, 10);
+      EXPECT_EQ(!r6_zero, crtc.DispEn(0));
+      ASSERT_TRUE(ReachLine(crtc, 0, 0));
+      ASSERT_TRUE(ReachLine(crtc, 3, 2));
+      AdvanceUntilHccEquals(crtc, 10);
+      EXPECT_TRUE(crtc.DispEn(0));
+   }
+}
+
 // 28.1.3 : VSYNC started by R7 = C4 written with C0 > 0 (C0 = 20 of C4 = 10, C9 = 3 ; R3h = 8) : its line counter
 // starts from 0 on CRTC 0 (8 more line starts : R3h lines after the current one), from 1 on CRTC 1 (16 lines fixed :
 // 15 more line starts) ; no VSYNC on CRTC 3, 4. CRTC 2 : not given by 28.1.3 (see 16.4.3).
@@ -4464,6 +4568,40 @@ TEST(Compendium_16, R7WrittenOnTheLastMicrosecondBeforeC4)
       EXPECT_TRUE(VSyncSeen(crtc, sig, 2));
       EXPECT_EQ(11, crtc.vcc_);
    }
+}
+
+// 13.3 remark 3, 13.7.1.1 : CRTC 1, R0 enlarged by OUTI on the microsecond where C0 should return to 0. The I/O comes
+// before the character edge (CRTC::CharacterEdgeCycle) : C0 is compared with the new R0 and overflows. One microsecond
+// later (C0 = 0) the line has ended. R0 = 19 -> 63 : SHAKER OUTI STORY #019D (photo, 6 GOOD).
+TEST(Compendium_13, Crtc1R0EnlargedByOutiOnTheLineEndOverflows)
+{
+   for (int c0 : { 17, 18, 19, 0 })
+   {
+      SCOPED_TRACE(testing::Message() << "I/O with C0 = " << c0);
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::UM6845R);
+      WriteRegister(crtc, 0, 19);
+      ASSERT_TRUE(ReachLine(crtc, 5, 2));
+      AdvanceUntilHccEquals(crtc, 1);
+      AdvanceUntilHccEquals(crtc, c0);
+      WriteRegisterAt(crtc, 0, 63, kOuti);
+      AdvanceUntilHccEquals(crtc, c0 == 0 ? 1 : 20);
+      EXPECT_EQ(c0 == 0 ? 3 : 2, crtc.vlc_);
+   }
+}
+
+// The same write with R0 = 63 -> 127 : SHAKER A #0037, "OUTI ON C0vs=#3c", gives 01 on the photo of a real CRTC 1 : C0
+// returns to 0. The compendium ("in some cases") and #019D (R0 = 19 -> 63) give the overflow at the same position. No
+// logic is known that explains both : only the values of R0 change. To be measured on a real CRTC 1 (RealCpc README, 0).
+TEST(Compendium_13, DISABLED_Crtc1R0From63To127ByOutiOnTheLineEndDoesNotOverflow)
+{
+   CRTC crtc; CSig sig;
+   Screen(crtc, sig, CRTC::UM6845R);
+   ASSERT_TRUE(ReachLine(crtc, 1, 0));
+   AdvanceUntilHccEquals(crtc, 63);
+   WriteRegisterAt(crtc, 0, 127, kOuti);
+   Advance(crtc);
+   EXPECT_EQ(0, crtc.hcc_);
 }
 
 // 16.4.3, SHAKER OUTI STORY #019D (R7 LAST CHANCE 4TH, photos) : R7 = C4 written during the last character of the

@@ -581,5 +581,29 @@
   "verdict": "ok",
   "why": "effet moniteur reproduit (boucle AFC du CTM644) : coin haut-gauche du rectangle arrondi, bord droit biseauté, encoche du cadre, damier incliné ; décalage de la bande −14 px (photo ≈ −13 sur #00BD), contenu identique (largeur du rectangle, étiquettes)",
   "zones": []
+ },
+ "0037": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008D": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008E": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "008F": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "0090": {
+  "verdict": "ok",
+  "why": "2026-12-21 : texte et valeurs lus au zoom, identiques à la photo"
+ },
+ "0091": {
+  "verdict": "ok",
+  "why": "2026-12-21 : identique à la photo depuis que C4≠R7 est échantillonné au début de ligne (VSYNC bloquée, 16.4.1.1)"
  }
 }

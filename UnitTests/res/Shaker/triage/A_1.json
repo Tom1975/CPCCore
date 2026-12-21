@@ -774,5 +774,25 @@
  "039C": {
   "verdict": "doute",
   "why": "code absent du site SHAKER (ni photo ni capture d'émulateur) : rien pour comparer ; à mesurer sur le 6128 CRTC 1 de l'utilisateur"
+ },
+ "0037": {
+  "verdict": "ko",
+  "why": "OUTI ON C0vs=#3C : 01 sur la photo (I/O sur la 5e µs), 00 chez Sugarbox. Contredit le front de caractère du CRTC 1 (OUTI STORY #019D, conforme). Le compendium (§13.7.1.1) prédit 00 à cette position, « dans certains cas » : test DISABLED_, mesure demandée (README RealCpc). La photo vient d'une version sans la ligne « OUTI C0vs 3C ON C9=0..7 »"
+ },
+ "039D": {
+  "verdict": "doute",
+  "why": "pas de photo sur le site pour ce code ; la page (BORDER STATE NOT IRREVERSIBLE) se lit, sans valeur attendue"
+ },
+ "039E": {
+  "verdict": "doute",
+  "why": "pas de photo sur le site pour ce code ; la page (BORDER STATE NOT IRREVERSIBLE) se lit, sans valeur attendue"
+ },
+ "039F": {
+  "verdict": "doute",
+  "why": "pas de photo sur le site pour ce code ; la page (BORDER STATE NOT IRREVERSIBLE) se lit, sans valeur attendue"
+ },
+ "03A4": {
+  "verdict": "ok",
+  "why": "pas de photo ; le message « YOU SHOULDN'T BE ABLE TO READ THIS: EMUL BAD TRIP! » n'est plus lisible : C4=R6=0 ne devient vrai qu'au début du frame (dernière ligne en C4=1), BORDER R6 définitif (§18.2.3)"
  }
 }
