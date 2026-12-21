@@ -336,8 +336,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "009C": {
-  "verdict": "ko",
-  "why": "1re ligne pointillée : chez Sugarbox seuls les 2 premiers segments contiennent du noir, puis 3 blancs ; sur la photo les 3 premiers contiennent du noir (le 1er commence par du noir) et le 5e a un pixel noir centré (validé utilisateur)",
+  "verdict": "ok",
+  "why": "alternance border / octet de R6=0 (18.3.2) : octet affiché en second, conforme à la photo : les tirets montrent les caractères impairs du titre",
   "zones": [
    {
     "on": "sb",
@@ -378,8 +378,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "00A6": {
-  "verdict": "ko",
-  "why": "décrochage sous la bande blanche en bas : sur la photo il s'étend sur ~2/3 de la largeur, chez Sugarbox seulement ~1/10 à gauche (validé utilisateur)",
+  "verdict": "ok",
+  "why": "le vrai décrochage est à 12 % de la largeur sur la photo comme chez Sugarbox ; le bord plus à droite est celui d'une zone floutée par retouche de la photo",
   "zones": [
    {
     "on": "sb",

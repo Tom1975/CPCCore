@@ -348,8 +348,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "009C": {
-  "verdict": "ko",
-  "why": "1re ligne pointillée : la répartition du noir dans les segments diffère de la photo (Sugarbox : segments 1-2, 6, 8-10, 12-22) ; même défaut que sur CRTC 0 (validé utilisateur)",
+  "verdict": "ok",
+  "why": "alternance border / octet de R6=0 (18.3.2) : octet affiché en second, conforme à la photo : les tirets montrent les caractères impairs du titre",
   "zones": [
    {
     "on": "sb",

@@ -217,14 +217,13 @@ public:
    void ClockHSync(bool& started, bool& ended);
    // The SKEW delay line is clocked by the character clock (19.2.4) : it takes DISPEN at the end of the
    // character and gives it back for a whole character.
-   // CRTC 0/2 : it takes DISPEN of phase A (first half), with the C0 == R0 border of phase B but without the R6 border
-   // set again on phase B. Measured on four real CRTC 0 (cpc-crtc-lab, jobs 16/19/24) : with R6 = 0 on C4 = C9 = 0,
-   // R8 = #10 / #20 shows the whole picture instead of the byte/border alternation (18.3.2), while the C0 == R0 border
-   // byte of R1 > R0 still becomes a whole delayed character (19.2.4)
+   // CRTC 0/2 : that is its second half : with R6 = 0 on C4 = C9 = 0, R8 = #10 / #20 shows the whole picture instead of
+   // the border / byte alternation (18.3.2, measured on four real CRTC 0, cpc-crtc-lab, jobs 16/19/24), and the
+   // C0 == R0 border byte of R1 > R0 becomes a whole delayed character (19.2.4)
    void ClockDispTmg()
    {
       const bool r0_border = (type_crtc_ == HD6845S || type_crtc_ == MC6845) && hcc_ == registers_list_[0];
-      dispen_history_ = (dispen_history_ << 2) | ((dispen_half0_ && !r0_border && !R1BorderNow()) ? 3 : 0);
+      dispen_history_ = (dispen_history_ << 2) | ((dispen_half1_ && !r0_border && !R1BorderNow()) ? 3 : 0);
    }
    // CRTC 0, 1, 2 : the live C0 == R1 comparator gates DISPTMG during the character, with the R1 written in its bus
    // window (17.3, 17.5.1). DISPTMG itself is reset at the end of that character (ClockTick0/1/2). CRTC 3, 4 compare

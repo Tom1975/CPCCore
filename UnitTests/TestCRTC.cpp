@@ -3097,9 +3097,9 @@ TEST(CRTC_Compendium, Crtc0R0ZeroAlternatesBytes)
 }
 
 // 18.3.2 : R6 = 0 on the first line of a frame (C4 = C9 = 0), CRTC 0 and 2 : the
-// R6 border is set (C4 = R6) and cleared (new frame) on each character : the
-// first byte is displayed, the second one is border, as long as the R1 border is
-// not active. From the second line the R6 border stays. CRTC 1 : R6 = 0 is a
+// R6 border is set (C4 = R6) then cleared (new frame) on each character : the
+// first byte is border, the second one is displayed (SHAKER A #009C, #009D, positions of
+// the dashes measured on the photos of CRTC 0 and 2), as long as the R1 border is not active. From the second line the R6 border stays. CRTC 1 : R6 = 0 is a
 // border (18.3.3). CRTC 3, 4 : no special case, border.
 TEST(CRTC_Compendium, R6ZeroOnTheFirstLine)
 {
@@ -3112,7 +3112,7 @@ TEST(CRTC_Compendium, R6ZeroOnTheFirstLine)
       AdvanceMicroseconds(crtc, 19968);
       ASSERT_TRUE(ReachLine(crtc, 0, 0));
       const bool conflict = (type == CRTC::HD6845S || type == CRTC::MC6845);
-      EXPECT_EQ(conflict ? "101010" : "000000", DispEnHalves(crtc, 0, 2));
+      EXPECT_EQ(conflict ? "010101" : "000000", DispEnHalves(crtc, 0, 2));
       ASSERT_TRUE(ReachLine(crtc, 0, 1));
       EXPECT_EQ("000000", DispEnHalves(crtc, 0, 2));
    }
@@ -3141,7 +3141,7 @@ TEST(Compendium_19, Crtc0SkewSwitchesTheR6ZeroAlternationOff)
       }
       s += ' ';
    }
-   EXPECT_EQ("101010 111111 000000 111111 101010 ", s);
+   EXPECT_EQ("010101 111111 000000 111111 010101 ", s);
 }
 
 // 19.2 (note) against a real CRTC 0 (cpc-crtc-lab, job 6) : the note says that with BORDER ON the interlace bits are

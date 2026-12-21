@@ -520,11 +520,14 @@ bool CRTC::DispEn(int half) const
 
 // CRTC 0/2 : DISPEN over the two halves of a character. The outputs are latched on both edges of the
 // character clock (17.6, 18.2.2, 18.3.2) :
-// - phase A (character start) : the R6 border is cleared on the first line of a frame (C4=C9=0) while the
-//   R1 border is not active, else set by C4==R6 ;
-// - phase B (half character) : C4==R6 sets the R6 border ; C0==R0 sets the border for the second half only
-//   (cleared by the next character) : when R1>R0 it replaces C0==R1.
-// On the first line with R6=0 both happen on every character : one displayed byte, one border byte.
+// - phase A (character start) : C4==R6 sets the R6 border, else the first line of a frame (C4=C9=0) clears it while
+//   the R1 border is not active ;
+// - phase B (half character) : the first line clears the R6 border, else C4==R6 sets it ; C0==R0 sets the border for
+//   the second half only (cleared by the next character) : when R1>R0 it replaces C0==R1.
+// On the first line with R6=0 both happen on every character : one border byte, then one displayed byte. It is the
+// order of the two steps of 18.3.2 (border set by C4 = R6, then cleared by the new frame) ; its sentence "ON at the
+// start of the character, OFF 0.5 us later" says the opposite. SHAKER A R6 STORIES #009C, photos of CRTC 0 and 2 : in
+// mode 2 the dashes show the odd characters of the title, the first one starts one byte after the edge of the window.
 void CRTC::ClockDispEnHalvesCrtc02()
 {
    // The first line is a latch loaded by the line end (frame_started_), not a decode of C4 = C9 = 0.
@@ -534,14 +537,16 @@ void CRTC::ClockDispEnHalvesCrtc02()
    // CRTC 2, PROVISIONAL (RealCpc/README.md, P3) : the R6 border is cleared by the first line of a frame that
    // really started (C4 returned to 0 by the last line), not by a C4 that overflowed back to 0 : 15.5.2 "as long
    // as C4 never reached R6", and the screens of 15.6 that stay border while C4 overflows
-   if (vcc_ == 0 && vlc_ == 0 && ff1_ && !R1BorderNow() && frame_started_)
-      ff3_ = true;
-   else if (vcc_ == registers_list_[6])
+   const bool first_line = (vcc_ == 0 && vlc_ == 0 && ff1_ && !R1BorderNow() && frame_started_);
+   const bool r6_eq = (vcc_ == registers_list_[6]);
+   if (r6_eq)
       ff3_ = false;
+   else if (first_line)
+      ff3_ = true;
    dispen_half0_ = ff1_ && ff3_;
 
-   if (vcc_ == registers_list_[6])
-      ff3_ = false;
+   if (first_line)
+      ff3_ = true;
    dispen_half1_ = ff1_ && ff3_ && hcc_ != registers_list_[0];
 }
 
