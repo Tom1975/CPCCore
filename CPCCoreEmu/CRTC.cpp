@@ -511,10 +511,14 @@ bool CRTC::DispEn(int half) const
 // On the first line with R6=0 both happen on every character : one displayed byte, one border byte.
 void CRTC::ClockDispEnHalvesCrtc02()
 {
+   // The first line is a latch loaded by the line end (frame_started_), not a decode of C4 = C9 = 0.
+   // CRTC 0 : each C0 reset loads it with the end of the frame. With R0 = 0 on the first line, the next C0 reset clears
+   // it although C4 and C9 stay frozen at 0 : R6 = 0 written then sets the border until the next frame, also when R6 and
+   // R0 are set back (SHAKER B CRT000LL #021B, photo)
    // CRTC 2, PROVISIONAL (RealCpc/README.md, P3) : the R6 border is cleared by the first line of a frame that
    // really started (C4 returned to 0 by the last line), not by a C4 that overflowed back to 0 : 15.5.2 "as long
    // as C4 never reached R6", and the screens of 15.6 that stay border while C4 overflows
-   if (vcc_ == 0 && vlc_ == 0 && ff1_ && !R1BorderNow() && (type_crtc_ != MC6845 || frame_started_))
+   if (vcc_ == 0 && vlc_ == 0 && ff1_ && !R1BorderNow() && frame_started_)
       ff3_ = true;
    else if (vcc_ == registers_list_[6])
       ff3_ = false;

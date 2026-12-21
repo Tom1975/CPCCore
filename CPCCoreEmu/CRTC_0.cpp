@@ -58,6 +58,13 @@
 //                     (R0 enlarged on C0 = 1, 13.7.2.2) : C9 is not loaded.
 // - vsync_allowed_    set at the end of character 2, cleared on the C0 reset : C4==R7 starts a VSYNC only
 //                     if C0 reached 2 since (13.2.2, 16.4.1).
+// - v_no_sync_        a VSYNC is possible : cleared when C4==R7 is taken, with or without a VSYNC (blocked, 16.4.1.1).
+//                     Set again by C4!=R7 sampled at each line start only : a blocked VSYNC stays blocked if R7 is
+//                     changed then set back to C4 within the line (SHAKER A LOST & DEAD VSYNC #0091 : R7 = 16 on
+//                     C0 = 17, R7 = C4 on C0 = 25, no VSYNC), and R7 changed over a line start allows a new VSYNC on
+//                     the same C4 (SHAKER D VSYNC GATE ARRAY PG 3 #02F2, VSYNC PROTECTION #02EA).
+// - frame_started_    first line of a frame : loaded with the frame end on each C0 reset. It lifts the R6 border
+//                     (ClockDispEnHalvesCrtc02, 18.3.2, SHAKER B #021B).
 //
 ///////////////////////////////////////////////////////////////
 
@@ -72,6 +79,7 @@ void CRTC::ClockTick0 ()
    bool ff4_reset = false;
 
    const unsigned char prev = hcc_;
+   const unsigned char prev_c4 = vcc_;
 
    // Comparators on the character that ends
    const bool c9_eq_r9 = C9EqualsR9();
@@ -233,6 +241,11 @@ void CRTC::ClockTick0 ()
 
       // Next frame : ParitéFrame = ParitéR6 (19.5.2)
       even_field_ = !parity_r6_;
+      frame_started_ = true;
+   }
+   else if (c0_reset)
+   {
+      frame_started_ = false;
    }
 
    ///////////////////////////////
@@ -329,8 +342,9 @@ void CRTC::ClockTick0 ()
          v_no_sync_ = false;
       }
    }
-   else
+   else if (c0_reset || vcc_ != prev_c4)
    {
+      // C4 != R7 sampled at the line start (C4 can also change without the C0 reset, 13.7.2)
       v_no_sync_ = true;
    }
    if (c0_reset)

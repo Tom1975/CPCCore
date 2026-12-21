@@ -441,7 +441,7 @@
  },
  "019B": {
   "verdict": "doute",
-  "why": "photo : page pâle avec du texte en haut ; Amspirit-lite : tout noir ; Sugarbox : noir, titre et bruit. Page en transition"
+  "why": "photo : page pâle avec du texte en haut ; Sugarbox et Amspirit-lite : tout noir. Page en transition"
  },
  "019C": {
   "verdict": "ok",
@@ -792,8 +792,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "021B": {
-  "verdict": "ko",
-  "why": "zone rayée haute et 2e bloc de texte chez Sugarbox ; photo et Amspirit-lite : une seule ligne pointillée sous le titre, puis tout bleu"
+  "verdict": "ok",
+  "why": "2026-12-21 : comme la photo (BORDER jusqu'à la trame suivante) depuis que la première ligne est une bascule rechargée au début de ligne"
  },
  "021C": {
   "verdict": "ok",

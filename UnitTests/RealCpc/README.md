@@ -274,6 +274,11 @@ mesure.
 - [ ] **6128 Plus, CRTC LAB, L3 de la partie 5** (2026-12-20) : `crtclab.dsk` (https://github.com/lambdamikel/cpc-crtc-lab,
   `dsk/`), `RUN"DISC`, touche `3` (exemple court, 12 s). Photographier l'écran. Personne n'a encore mesuré l'effet sur
   un CRTC 3. Sugarbox : bande entièrement jaune (couleur du border), sans image.
+- [ ] **6128 Plus, bit 7 du port B du PPI** (2026-12-21) : les photos SHAKER du CRTC 3 donnent `#DE`/`#DF` là où Sugarbox lit
+  `#5E`/`#5F` (A `#0037`, `#008D` à `#0091`, C `#02CD`, D `#02EA`). Ce bit est l'entrée cassette, que le 6128 Plus n'a pas.
+  Au BASIC, moteur jamais allumé : `PRINT HEX$(INP(&F500))`, plusieurs fois. `DE`/`DF` : le bit reste à 1.
+- [ ] **CRTC 1, SHAKER A `4` (`#0037`)** (2026-12-21) : noter la valeur après `OUTI ON C0vs=#3c:` et la ligne
+  `OUTI C0vs 3C ON C9=0..7:`. Photo du site : `01`, Sugarbox : `00`, alors que OUTI STORY (`#019D`) est conforme.
 - [ ] **CRTC 1, CRTC LAB, L1 de la partie 5** (2026-12-20) : bord gauche visible du CTM 644 avec R2 = 51.
 
 ## 1. Programmes de `realcpc.dsk`
@@ -435,7 +440,6 @@ Il faudrait un autre CRTC. À garder si l'occasion se présente.
 
 | CRTC | Codes | Écart |
 |---|---|---|
-| 0 | `#021B` (module B) | `R6=0` puis `R6=13` en zone `R0=0` : rayures dans Sugarbox, BORDER sur la photo |
 | 0 | `#0006` (module A) | Référence acceptée avec un doute |
 | 0 | `#00C2` (module A) | Moniteur : +37 contre +11 pixels. Cause : le comparateur du LA7800, voir la partie 4 |
 | 2 | `#0316`, `#0321`, `#032C`, `#0337`, `#037F`, `#0380` (module D) contre `#000B` à `#001E` (module A, A3 RVMB) | BORDER à la place du texte dans Sugarbox (règle du §15.5 : pas de levée du BORDER sur C0=0 pendant une HSYNC). Les photos CRTC 2 se contredisent : D3 lève le BORDER sous une HSYNC finie sur C0=1, A3 ne le lève pas (marge jaune). Aucun modèle essayé n'explique les deux. Mesure : sur un CRTC 2, RVMB et D3 avec R1 avant ou pendant la HSYNC. Test `Compendium_15.DISABLED_Crtc2HSyncOnC0ZeroInTheMiddleOfTheScreenKeepsTheDisplay` |

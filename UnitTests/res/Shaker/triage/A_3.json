@@ -522,5 +522,33 @@
  "00AE": {
   "verdict": "ok",
   "why": "même image (motifs, positions, texte)"
+ },
+ "0037": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "008D": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "008E": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "008F": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "0090": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "0091": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "03A6": {
+  "verdict": "doute",
+  "why": "couleurs des colonnes étroites différentes de la photo ; même cas que #03A5 (la couleur change d'une image à l'autre)"
  }
 }

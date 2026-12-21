@@ -552,7 +552,7 @@
   "why": "C9=1 sur la photo, C9=0 chez Sugarbox : question posée à Longshot"
  },
  "01E7": {
-  "verdict": "ko",
-  "why": "photo et 4 émulateurs : 2 lignes puis page vide (1-B) ; Sugarbox : ligne répétée sur tout l'écran (1-A)"
+  "verdict": "ok",
+  "why": "CRTC 1 IDENTIFIER : Sugarbox = photo TYPE-1A (ligne répétée). Le site a aussi une photo d'un CRTC 1-B"
  }
 }
