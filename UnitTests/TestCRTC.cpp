@@ -6109,6 +6109,38 @@ TEST(Compendium_11, Crtc12AdjustmentWithC9ReachingR9EndsOnTheOffset)
    }
 }
 
+// 12.3, 12.4.1, 15.6 : R4 (or R9) written with the current C4 (C9), R5 = 0, on each C0 of the line up to C0 = R0. The
+// comparator is taken until the edge that ends the line : the frame ends, except for a write on a character of the
+// HSYNC on CRTC 2, exactly (the character before it and the one after it count). SHAKER A R4 & R9 CHECK #00C3 ("3F=00")
+// and SHAKER C LAST LINE COND #02BF (R2 = 46, R3l = 14) on photos of CRTC 1 and 2
+TEST(Compendium_12, Crtc12LastLineMadeByAWriteOnEachPositionOfTheLine)
+{
+   for (CRTC::TypeCRTC type : { CRTC::UM6845R, CRTC::MC6845 })
+   {
+      for (int reg : { 4, 9 })
+      {
+         for (int c0 = 1; c0 <= 63; ++c0)
+         {
+            SCOPED_TRACE(std::string(TypeName(type)) + " R" + std::to_string(reg) + " C0=" + std::to_string(c0));
+            CRTC crtc; CSig sig;
+            TypedScreen(crtc, sig, type, reg == 4 ? 38 : 4, 0, reg == 4 ? 4 : 7);
+            WriteRegister(crtc, 2, 46);
+            WriteRegister(crtc, 3, 14);
+            ASSERT_TRUE(ReachLine(crtc, 0, 0));
+            ASSERT_TRUE(ReachLine(crtc, 4, 4));
+            AdvanceUntilHccEquals(crtc, c0);
+            WriteRegister(crtc, reg, 4);
+            const bool refused = (type == CRTC::MC6845 && c0 >= 46 && c0 <= 59);
+            const Line next = NextLine(crtc);
+            if (refused)
+               EXPECT_EQ(Line(5, 0), next);
+            else
+               EXPECT_EQ(Line(0, 0), next);
+         }
+      }
+   }
+}
+
 // 13.2.1, 12.2 : CRTC 0 evaluates the last line at the end of C0 = 0 and C0 = 1 ; on C0 = 2 the fate of C4 is
 // sealed. R9 7 -> 0 on a line with C4 = R4 = 38 :
 // - line C9 = 7 (a last line) : written on C0 = 0 the last line is cancelled, written on C0 = 1 the line

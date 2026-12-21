@@ -97,6 +97,15 @@ void CRTC::ClockTick2 ()
       last_line_ = (vcc_ == registers_list_[4]) && c9_eq_r9_at_start_ && !dlp_ && !hsync_on_line_start_;
    }
 
+   if (c0_reset && prev != 0 && !last_line_ && !last_line_eq_ && !hsync_in_previous_char
+      && (vcc_ == registers_list_[4]) && C9EqualsR9() && ((vcc_ != 0 || vlc_ != 0) || gdl_reenabled_))
+   {
+      // DL is set by the C4==R4 && C9==R9 comparator outside the HSYNC on every character (15.6, 12.4.1), C0 = R0
+      // included : R4 or R9 written with its I/O on C0 = R0 makes it before the edge that ends the line. SHAKER A
+      // R4 & R9 CHECK #00C3 (R4 = 38 -> 1 on C4 = 1, C9 = 7, C0 = 63 : "3F=00" on the photo, the frame ends)
+      last_line_ = true;
+   }
+
    if (c0_reset)
    {
       // Vertical sync width counter
@@ -288,9 +297,10 @@ void CRTC::ClockTick2 ()
    {
       last_line_ = line_eq && !dlp_ && !hsync_on_line_start_;
    }
-   else if (!c0_reset && !last_line_ && line_eq && !last_line_eq_ && !hsync_ && (!first_line || gdl_reenabled_))
+   else if (!c0_reset && !last_line_ && line_eq && !last_line_eq_ && !hsync_in_previous_char && (!first_line || gdl_reenabled_))
    {
-      // R4 / R9 written outside the HSYNC (15.6)
+      // R4 / R9 written outside the HSYNC (15.6) : the comparator output and the HSYNC output of the same character,
+      // the one of the write. SHAKER C LAST LINE COND #02BF, R2 = 46, R3l = 14 : refused on C0 = 46 to 59 exactly
       last_line_ = true;
    }
    // Comparator output during the character that ends on this edge

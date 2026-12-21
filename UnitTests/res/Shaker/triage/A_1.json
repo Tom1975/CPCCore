@@ -664,8 +664,8 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté, encoche du cadre) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C3": {
-  "verdict": "doute",
-  "why": "2026-11-17, SHAKE27A désassemblé : la page actuelle a un test de plus que la photo (« PREV R9=7 R4=1 >> UPD R9=0, UPD R4=0 », chaîne en #9E98), affiché aussi par Amspirit-lite et Syntax Error : la photo vient d'une version plus ancienne de SHAKER. Les valeurs C0vsio (CRTC 1 : 3F=01 contre 00) ne sont pas comparables sans la même version ; à refaire sur un vrai CPC avec SHAKER 2.7"
+  "verdict": "ok",
+  "why": "2026-12-21 : SHAKER 2.4 (la version des photos) joué dans Sugarbox donne la page de la photo, caractère pour caractère ; la 2.7 ajoute ou change des tests. Correctif : R4 = C4 écrit sur C0 = R0 = 63 de la ligne C9 = R9 termine la trame (3F=00)"
  },
  "008D": {
   "verdict": "ok",
