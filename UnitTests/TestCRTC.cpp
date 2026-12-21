@@ -4477,6 +4477,39 @@ TEST(Compendium_17, Crtc2InterlaceLineShowsTheNextRow)
    }
 }
 
+// 17.4.3, 11.2.3 : same rule with R5. The line C4 = R4, C9 = R9 followed by additional lines loads VMA' with VMA, as the
+// end of any row : the additional rows go on after the last one, then the next frame starts on the offset (SHAKER A
+// #00AD, #00AE, B #01FA to #0215, photos). R5 is looked at on C0 = R1 of that line : written later, the additional lines
+// come but start on the offset.
+TEST(Compendium_17, Crtc2AdditionalLinesShowTheNextRows)
+{
+   for (unsigned char r5 : { 1, 7, 8, 9, 16, 24 })
+   {
+      for (int c0 : { 2, 20, 39, 40, 41, 60 })
+      {
+         SCOPED_TRACE(testing::Message() << "R5 = " << int(r5) << " written on C0 = " << c0);
+         CRTC crtc; CSig sig;
+         Screen(crtc, sig, CRTC::MC6845);
+         WriteRegister(crtc, 12, 0x30);
+         WriteRegister(crtc, 13, 0x00);
+         AdvanceMicroseconds(crtc, 2 * 19968);
+         ASSERT_TRUE(ReachLine(crtc, 38, 7));
+         const unsigned short last = crtc.ma_;
+         ASSERT_EQ(0x3000 + 38 * 40, last);
+         AdvanceUntilHccEquals(crtc, (unsigned char)c0);
+         WriteRegister(crtc, 5, r5);
+         const int first = (c0 < 40) ? last + 40 : 0x3000;
+         for (int line = 0; line < r5; ++line)
+         {
+            EXPECT_EQ(Line(39 + line / 8, line % 8), NextLine(crtc));
+            EXPECT_EQ(first + (line / 8) * 40, crtc.ma_) << "additional line " << line;
+         }
+         EXPECT_EQ(Line(0, 0), NextLine(crtc));
+         EXPECT_EQ(0x3000, crtc.ma_);
+      }
+   }
+}
+
 // 15.6 : the three examples of p158 on CRTC 2 (R0 = 63), over 4 frames (C4 overflows up to 127 before
 // it meets R7 = 30 again) :
 // - R2 = 50, R3l = 14 : the HSYNC covers C0 = 63, the position before C0 = 0 : GHOST VSYNC, display kept ;
@@ -6053,9 +6086,9 @@ TEST(Compendium_11, Crtc12AdjustmentWithC9ReachingR9EndsOnTheOffset)
       ASSERT_TRUE(ReachLine(crtc, 0, 1));   // a frame start with the offset
       ASSERT_TRUE(ReachLine(crtc, 10, 7));
       EXPECT_EQ(Line(11, 0), NextLine(crtc));
-      // First additional line : CRTC 1 goes on in memory (R12/R13 only on a frame start, 17.4.2), CRTC 2 took
-      // R12/R13 on the line C4 = R4, C9 = R9 (17.4.3)
-      const unsigned short first = (type == CRTC::UM6845R) ? (kOffset + 11 * 40) & 0x3FFF : kOffset;
+      // First additional line : both go on in memory. CRTC 1 takes R12/R13 on a frame start only (17.4.2), CRTC 2 on
+      // C0 = R1 of the last line of the frame, which is the last additional one (17.4.3, photos of #01FA to #0215)
+      const unsigned short first = (kOffset + 11 * 40) & 0x3FFF;
       EXPECT_EQ(first, crtc.ma_ & 0x3FFF);
       EXPECT_EQ(Line(11, 1), NextLine(crtc));
       AdvanceUntilHccEquals(crtc, 10);

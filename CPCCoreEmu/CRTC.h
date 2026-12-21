@@ -233,7 +233,7 @@ public:
    bool LastAdditionalLine2() const;
    bool C9IvmEqualsR9() const;
    bool RowEnd2() const;
-   bool InterlaceLineNext2() const;
+   bool AdditionalLineNext2() const;
    void ClockDispEnHalves() { dispen_half0_ = dispen_half1_ = (ff1_ && ff3_); }
    // DISPEN for the first (half = 0) or the second (half = 1) half of the current character
    bool DispEn(int half = 0) const;

@@ -21,8 +21,8 @@
 // - gdl_reenabled_          set on the last HSYNC character when C4!=R4 || C9!=R9 : GDL ("Gestion Dernière
 //                           Ligne") is active except on the first line of a frame (C4=C9=0), unless re-enabled.
 // - VMA'                    loaded on C0==R1 with R12/R13 if DL, else with VMA at the end of a displayed row
-//                           (RowEnd2 : C9==R9, or C9.IVM==R9/2 in IVM, 19.4.3) ; a DL line followed by the
-//                           interlace line is not the last one of the frame (InterlaceLineNext2). VMA is loaded with
+//                           (RowEnd2 : C9==R9, or C9.IVM==R9/2 in IVM, 19.4.3) ; a DL line followed by
+//                           additional lines is not the last one of the frame (AdditionalLineNext2). VMA is loaded with
 //                           VMA' at each line start, the first line of a frame included (17.4.3). R12/R13
 //                           reach VMA' by an AND strobe then an OR strobe : with R1=0 on a frame start, DL
 //                           falls between them and only the AND is done (17.4.3, AND bug).
@@ -63,7 +63,7 @@ void CRTC::ClockTick2 ()
    if (prev == registers_list_[1] && !r1_load_at_start_)
    {
       // Same source selection as the strobe of the start of the character (DL, or the last additional line)
-      if ((last_line_ && !InterlaceLineNext2()) || LastAdditionalLine2())
+      if ((last_line_ && !AdditionalLineNext2()) || LastAdditionalLine2())
          bu_ |= registers_list_[13] + ((registers_list_[12] & 0x3F) << 8);
       else if (RowEnd2())
          bu_ |= ma_;
@@ -328,7 +328,7 @@ void CRTC::ClockTick2 ()
    r1_load_at_start_ = (hcc_ == registers_list_[1]);
    if (hcc_ == registers_list_[1] && !c0_reset)
    {
-      if ((last_line_ && !InterlaceLineNext2()) || adjust_last_line)
+      if ((last_line_ && !AdditionalLineNext2()) || adjust_last_line)
          bu_ = registers_list_[13] + ((registers_list_[12] & 0x3F) << 8);
       else if (RowEnd2())
          bu_ = ma_;
@@ -412,10 +412,11 @@ bool CRTC::LastAdditionalLine2() const
    return ((vertical_adjust_counter_ + 1) & 0x1F) == registers_list_[5] && !(InterlaceOn() && parity_r6_);
 }
 
-// CRTC 2 : the line C4 == R4, C9 == R9 is followed by the additional interlace line (R5 = 0) : the last line of the
-// frame, the one whose C0 == R1 loads VMA' with R12/R13 (17.4.3), is the interlace line. SHAKER C8 #02C0 to #02C2 :
-// the interlace line shows the character row that follows, not the offset
-bool CRTC::InterlaceLineNext2() const
+// CRTC 2 : the line C4 == R4, C9 == R9 is followed by additional lines (R5, or the interlace line) : it loads VMA' with
+// VMA as the end of any row, and the last line of the frame, the one whose C0 == R1 loads VMA' with R12/R13 (17.4.3),
+// is the last additional one. The additional lines go on with the character row that follows, not with the offset :
+// SHAKER C8 #02C0 to #02C2 (interlace line), A R6 STORIES #00AD, #00AE and B R5 STORIES #01FA to #0215 (R5 = 16, 24)
+bool CRTC::AdditionalLineNext2() const
 {
-   return !adjust_ && registers_list_[5] == 0 && InterlaceOn() && parity_r6_;
+   return !adjust_ && (registers_list_[5] != 0 || (InterlaceOn() && parity_r6_));
 }
