@@ -85,6 +85,7 @@
 // ********** Seek sector
 
 #define DECODE_SIDE\
+   head_select_ = (parameters_[0]&0x04)>>2;\
    disk_[parameters_[0]&0x1].SetSide((parameters_[0]&0x04)>>2); \
    disk_[parameters_[0] & 0x1].SetMfm(mf_ ? DiskGen::CODE_MFM : DiskGen::CODE_FM);\
    if ( !disk_[parameters_[0]&0x1].SideValid ())\
@@ -1093,6 +1094,10 @@ bool FDC::CheckOverrun (bool bRead)
       results_[i++] = hd_;
       results_[i++] = ls_;
       results_[i++] = sz_;
+      // The result phase is offered to the CPU, as at the other ends of a command (before, RQM / DIO stayed as in the
+      // execution phase)
+      interrupt_occured_ = true;
+      dio_ = true; exm_ = false; rqm_ = true;
       state_ = RESULT;
       return true;
    }
@@ -1801,7 +1806,11 @@ void FDC::SenseIntState () // 08
 
    }
 
+   const bool no_interrupt = (results_count_ == 1);
    HandleResult( R_S0|R_TP);
+   // No interrupt to report : the command is invalid, ST0 is exactly #80 (uPD765 datasheet), whatever the drive,
+   // the side and the ready line. A program that empties the interrupts waits for this value (acid fdctest).
+   if (no_interrupt) results_[0] = 0x80;
    seek_end_ = false;
 
 
@@ -2417,9 +2426,11 @@ void FDC::FormatTrack()
       results_[i++] = status_0_; // m_Status0;
       results_[i++] = status_1_;
       results_[i++] = status_2_;
+      // As a FORMAT done, with the track for C as no ID is given (acid fdctest, "format (not ready)" : &14 04 01 02 for
+      // N = 2, SC = 1 on the track 20)
       results_[i++] = disk_[current_drive_].GetCurrentTrack () /*m_CurrentTrack*/; //TR;
-      results_[i++] = hd_;
-      results_[i++] = format_sector_count_;
+      results_[i++] = (unsigned char)(1 << (sz_ & 0x07));
+      results_[i++] = nm_;
       results_[i++] = sz_;
       interrupt_occured_ = true;
       dio_ = true; exm_ = false; rqm_ = true;
@@ -2440,8 +2451,8 @@ void FDC::FormatTrackTick ()
       results_[i++] = status_1_;
       results_[i++] = status_2_;
       results_[i++] = disk_[current_drive_].GetCurrentTrack() /*m_CurrentTrack*/; //TR;
-      results_[i++] = hd_;
-      results_[i++] = format_sector_count_;
+      results_[i++] = (unsigned char)(1 << (sz_ & 0x07));
+      results_[i++] = nm_;
       results_[i++] = sz_;
       interrupt_occured_ = true;
       dio_ = true; exm_ = false; rqm_ = true;
@@ -2714,6 +2725,8 @@ void FDC::Scan()
       nd_ = false;
       HandleResult (R_S0|R_S1|R_S2|R_TR|R_HD|R_LS|R_SZ);
       sz_ = 0;
+      // SCAN writes to the FDC (DIO = 0) : back to a read for the result phase
+      dio_ = true; exm_ = false; rqm_ = true;
       state_ = RESULT;
       return;
 
@@ -2754,6 +2767,7 @@ void FDC::ScanTick()
 
             // Result phase
             on_index_ = bOnIndex;
+            dio_ = true; exm_ = false; rqm_ = true;
             state_ = RESULT;
             return;
          }
@@ -3063,7 +3077,10 @@ void FDC::ScanTick()
             }
             else
             {
-               if (data_from_fdc != data_buffer_[0])
+               // A byte #FF from the CPU is a "don't care" : it matches any byte of the sector (uPD765 datasheet ; acid
+               // fdctest, "scan ... (cpu=ff, sector=pattern)" : ST2 = #08, scan hit, for the three scans). A byte #FF of the
+               // sector is compared as data ("cpu=pattern, sector=ff" passes so).
+               if (data_from_fdc != data_buffer_[0] && data_buffer_[0] != 0xFF)
                {
                   // Remove the Scan hit bit
                   status_2_ &= ~0x8;
@@ -4226,7 +4243,7 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
       break;
    case MFM_DATA:
       byte_is_sync_ = false;
-      write_byte_counter_ = (unsigned int)(0x80<<sz_ ); // +1 for FB
+      write_byte_counter_ = (unsigned int)(0x80 << std::min<unsigned char>(sz_, 8)); // N > 8 : as 8, like the reads
       byte_to_write_ = fb_;
       next_phase_ = MFM_CRC2;
       crc_cyte_ = 0;
@@ -4250,7 +4267,9 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
 
    case MFM_GAP3:
       byte_is_sync_ = false;
-      write_byte_counter_ = gp_;
+      // GPL = 0 : the byte counter of the FDC is 8 bits, taken as 256 bytes (PROVISIONAL, not measured). Before, the counter
+      // wrapped to 2^32 and the FORMAT never ended (acid fdctest, "format (all GPL)")
+      write_byte_counter_ = (gp_ == 0) ? 256 : gp_;
       byte_to_write_ = 0x4E;
       if ( ++format_sector_count_ >= nm_)
       {
@@ -4340,8 +4359,9 @@ unsigned char FDC::GetStatus0 ()
    // US1 - Not connected
    st0 |= hu_;
 
-   // HD
-   if (disk_[current_drive_].GetSide() == 1)st0|= 0x04;
+   // HD : the head of the command, also on a single sided drive, where the side stays 0 (acid fdctest, "format (ss)" :
+   // READ ID with HD = 1 gives ST0 = #04)
+   if (head_select_ == 1)st0|= 0x04;
    // NR
    if (( !disk_[current_drive_].IsDiskReady() && rw_command_)
       ||(!disk_[current_drive_].IsDiskReady(true) && recalibrate_))

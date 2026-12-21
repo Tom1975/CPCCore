@@ -194,6 +194,7 @@ protected:
    unsigned char tp_;
    unsigned char tr_;
    unsigned char hd_;
+   unsigned char head_select_ = 0;   // HD of the command (bit 2 of its first parameter), given back in ST0
 
    unsigned char sc_;
    unsigned char init_r_;
