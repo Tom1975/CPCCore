@@ -5084,6 +5084,42 @@ TEST(Compendium_19, Crtc0IvmOverflowEndsOnTheLostHighBit)
    EXPECT_EQ(6, crtc.vcc_);
 }
 
+// 19.5.2, 19.8.1 : CRTC 0, R9 odd in Interlace Video Mode. R9 = 5 then R8 = 3 written on the line C9 = x of an even C4,
+// for every x : last C9 of the character. Even frame : bands measured on the photos of SHAKER B #013D to #018A. The
+// match is R9 with ParitéC9 as bit 0 (4) and ends the character one line later. Odd frame (#0128 to #0138) : no delay.
+TEST(Compendium_19, Crtc0IvmEntryWithAnOddR9)
+{
+   //                      x = 0   1   2   3  4   5   6   7
+   const int even_frame[8] = { 3,  3, 19, 19, 5, 19, 19, 19 };
+   const int odd_frame[8]  = { 2,  2, 18, 18, 18, 5, 18, 18 };
+   for (int x = 0; x < 8; ++x)
+      for (int frame = 0; frame < 2; ++frame)
+      {
+         CRTC crtc; CSig sig;
+         Crtc0Screen(crtc, sig, 38, 0, 7);
+         ASSERT_TRUE(ReachLine(crtc, 0, 0));
+         if (crtc.even_field_ != (frame == 0))
+         {
+            ASSERT_TRUE(ReachLine(crtc, 10, 0));
+            ASSERT_TRUE(ReachLine(crtc, 0, 0));
+         }
+         ASSERT_EQ(frame == 0, crtc.even_field_);
+         ASSERT_TRUE(ReachLine(crtc, 6, x));
+         AdvanceUntilHccEquals(crtc, 0x14);
+         WriteRegister(crtc, 9, 5);
+         AdvanceUntilHccEquals(crtc, 0x22);
+         WriteRegister(crtc, 8, 3);
+         int last = x;
+         for (auto line = NextLine(crtc); line.first == 6 && last < 40; line = NextLine(crtc))
+            last = line.second;
+         EXPECT_EQ(frame == 0 ? even_frame[x] : odd_frame[x], last) << "x " << x << (frame == 0 ? " even" : " odd");
+         // Next characters : ParitéC9 alternates with C4, 3 lines 1 3 5 or 4 lines 0 2 4 6
+         std::string next;
+         for (int i = 0; i < 7; ++i) { next += char('0' + AddressC9(crtc)); NextLine(crtc); }
+         EXPECT_EQ(frame == 0 ? "1350246" : "0246135", next) << "x " << x << (frame == 0 ? " even" : " odd");
+      }
+}
+
 // 11.3.2 : CRTC 1, R5 written to 0 during the additional lines : C4 does not return to 0 at their end, it
 // goes on and is still compared with R4. Once back on R4, the next frame starts and is a normal one : a R5
 // written during it gives the additional lines at its end. The compendium says the additional state stays

@@ -24,6 +24,8 @@
 //                     it does not prevent the increment (10.3.1). Set, not cleared, as adjust_end_.
 // - c9_managed_       C9 handling, enabled when C0 reaches 1, disabled when C0 restarts at 0. With R0=0
 //                     C0 never reaches 1 : C9, C3h and the C4 increment latch freeze (13.2.4, 13.2.6).
+// - c9_match_delayed_ Interlace Video Mode : C9==R9 (bit 0 = ParitéC9) of the line before, clocked and reset with C9.
+//                     With R9 odd it replaces the comparator on even lines : one line more (19.5.2, C9EqualsR9).
 // - last_line_        C4==R4 && C9==R9, sampled at the end of characters 0 and 1 only (12.2).
 // - adjust_           additional management, armed as soon as last_line_ is sampled true. At the end of
 //                     character 2 it is cancelled if it is the last line and no line is to be added
@@ -83,6 +85,7 @@ void CRTC::ClockTick0 ()
 
    // Comparators on the character that ends
    const bool c9_eq_r9 = C9EqualsR9();
+   const bool c9_match = InterlaceVideo() && C9MatchesR9Crtc0();
 
    // C0 == R1 on the character that ends, with the R1 written during it : the register is latched in the bus
    // window at the start of the character, the comparator is sampled by this edge (17.3, 17.5.1 : OUT R1,0
@@ -207,6 +210,9 @@ void CRTC::ClockTick0 ()
                }
             }
          }
+
+         // Match of the line that ends, for the extra even line of an odd R9 in Interlace Video Mode : reset with C9
+         c9_match_delayed_ = c9_match && !c9_eq_r9;
 
          // C9 : returns to 0 on R9, except in a confirmed additional management compared with R5
          if (c9_eq_r9 && !(r5_mode && adjust_confirmed_))

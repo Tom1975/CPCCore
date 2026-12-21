@@ -122,6 +122,7 @@ public:
    bool interlace_line_;        // CRTC 3/4 : additional interlace line in progress (C9 forced to 0)
    bool parity_c9_;             // CRTC 1/3/4 ParitéC9 (true = odd) : bit 0 of C9 in Interlace Video Mode
    bool rfd_parity_;            // CRTC 1 : R.F.D. armed the parity in the C9==R9 test on C0==R1 until the frame end
+   bool c9_match_delayed_;      // CRTC 0 : C9 == R9 (parity as bit 0) of the line before, for the extra even line of an odd R9
    bool ivm_latched_;           // CRTC 0 : Interlace Video Mode state taken when C0 restarts at 0 (19.8.1)
    bool vsync_line_delay_;      // CRTC 0/3/4 : IVM VSYNC delayed to the next line start (19.5.2, 19.5.5)
    unsigned char c9_ivm_;       // CRTC 2 : C9.IVM counter, used for the address in IVM (19.8.3)
@@ -262,6 +263,7 @@ public:
    // LPSTB (pin 3) rising edge : the refresh address in R16 / R17 (LPEN of the expansion connector, pin 47)
    void LightPenStrobe();
    bool C9EqualsR9() const;
+   bool C9MatchesR9Crtc0() const;
    bool InterlaceOn() const { return (registers_list_[8] & 0x01) != 0; }
    bool InterlaceVideo() const { return (registers_list_[8] & 0x03) == 0x03; }
    unsigned int ParityC9Crtc0() const;

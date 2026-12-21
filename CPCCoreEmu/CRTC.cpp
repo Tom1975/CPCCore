@@ -168,6 +168,7 @@ void CRTC::Reset()
    parity_c9_ = false;
    rfd_parity_ = false;
    ivm_latched_ = false;
+   c9_match_delayed_ = false;
    vsync_line_delay_ = false;
    c9_ivm_ = 0;
    io_pending_ = false;
@@ -550,20 +551,33 @@ unsigned int CRTC::ParityC9Crtc0() const
    return (even_field_ ? 0 : 1) ^ (registers_list_[9] & vcc_ & 1);
 }
 
+// CRTC 0, Interlace Video Mode : 5-bit comparator between C9 and R9, the bit 0 of both sides being ParitéC9 (19.8.1).
+// The IVM state of C9 is taken at the line start : C9 as it is on the line where R8 = 3 is written, C9 x 2 afterwards,
+// its high bit lost : C9 = 3 and C9 = 19 both match R9 = 6
+bool CRTC::C9MatchesR9Crtc0() const
+{
+   const unsigned int parity = ParityC9Crtc0();
+   const unsigned int c9 = ivm_latched_ ? (((vlc_ << 1) | parity) & 0x1F) : vlc_;
+   return c9 == ((registers_list_[9] & 0x1Eu) | parity);
+}
+
 // End of character comparator (C9==R9), Interlace Video Mode included (19.8)
 bool CRTC::C9EqualsR9() const
 {
    const unsigned char r9 = registers_list_[9];
    if (type_crtc_ == HD6845S)
    {
-      // CRTC 0 : the IVM state of the address is taken at the line start, the parity in the R9 test at once :
-      // IVM entered during the line, C9 is compared with R9 | ParitéFrame ; IVM left during the line,
-      // C9.VMA is compared with R9 without the parity (19.8.1)
-      const bool ivm_now = InterlaceVideo();
-      if (!ivm_latched_)
-         return vlc_ == (ivm_now ? (r9 | (even_field_ ? 0 : 1)) : r9);
-      if (!ivm_now)
+      // CRTC 0 : the IVM state of the address is taken at the line start, the parity in the R9 test at once.
+      // IVM left during the line, C9.VMA is compared with R9 without the parity (19.8.1)
+      if (!InterlaceVideo())
          return AddressC9() == r9;
+      // R9 odd, even lines : one line more than the comparator gives (R9 = 7 : 0 2 4 6 8, 19.5.2). It comes from a
+      // stage that delays the match by one line, clocked with C9 : R9 = 5 and R8 = 3 written on C9 = 4 end the
+      // character on the next line, on C9 = 5 they miss it and C9 overflows, on C9 = 2 it ends on C9 = 19 and not
+      // on 3 (SHAKER B #0180, #0184, #0186, bands measured on the photos)
+      if ((r9 & 1) != 0 && ParityC9Crtc0() == 0)
+         return c9_match_delayed_;
+      return C9MatchesR9Crtc0();
    }
    else if (!InterlaceVideo())
    {
@@ -572,11 +586,6 @@ bool CRTC::C9EqualsR9() const
 
    switch (type_crtc_)
    {
-   case HD6845S:
-      // C9 counts the lines of one field and the address uses C9.VMA = 2 x C9 | ParitéC9 : the character
-      // ends when C9.VMA reaches R9 rounded to the parity, i.e. C9 == (R9 + 1 - ParitéC9) / 2. The comparator
-      // takes C9 x 2 on 5 bits : its high bit is lost, C9 = 3 and C9 = 19 both match R9 = 6 (19.8.1)
-      return (vlc_ & 0x0F) == (((r9 + 1 - ParityC9Crtc0()) >> 1) & 0x0F);
    case UM6845R:
       // C9 carries the parity and counts by 2 : compared without its bit 0, after adding !R9.0 (19.8.2)
       return ((vlc_ + ((r9 & 1) ? 0 : 1)) & 0x1E) == (r9 & 0x1E);

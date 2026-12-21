@@ -1009,7 +1009,7 @@ void MachineState::WriteCrtc(Motherboard* board, std::vector<unsigned char>& out
    out.push_back(c->edge_pending_);                   // added later : optional when read
    out.push_back(c->edge_cycle_);                     // added later : optional when read
    out.push_back((c->hsync_prev_ ? 1 : 0) | (c->vsync_end_pending_ ? 2 : 0) | (c->hsync_restart_ ? 8 : 0)
-      | (c->hsync_pin_restart_previous_ ? 16 : 0) | (c->hsync_ended_ ? 32 : 0));   // added later : optional when read ; bit 2 (4) was a CRTC 1 C3h state, no longer used
+      | (c->hsync_pin_restart_previous_ ? 16 : 0) | (c->hsync_ended_ ? 32 : 0) | (c->c9_match_delayed_ ? 64 : 0));   // added later : optional when read ; bit 2 (4) was a CRTC 1 C3h state, no longer used
 
    const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
    out[length_at + 0] = payload_size & 0xFF;
@@ -1125,6 +1125,7 @@ bool MachineState::ReadCrtc(Motherboard* board, const unsigned char* p, size_t s
       c->hsync_restart_ = (f & 8) != 0;
       c->hsync_pin_restart_previous_ = (f & 16) != 0;
       c->hsync_ended_ = (f & 32) != 0;
+      c->c9_match_delayed_ = (f & 64) != 0;
    }
 
    return (at == size);
