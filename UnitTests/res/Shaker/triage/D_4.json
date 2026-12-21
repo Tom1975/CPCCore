@@ -44,12 +44,12 @@
   "why": "même image (motifs, positions, texte)"
  },
  "02EE": {
-  "verdict": "doute",
-  "why": "texte différent : photo VSYNC STRETCH TEST C, Sugarbox VSYNC STRETCHING (version de SHAKER différente ?) ; ligne pointillée sur la photo, pleine chez Sugarbox"
+  "verdict": "ok",
+  "why": "2026-12-21 : la photo montre VSYNC STRETCH TEST C / TEST D, réservés aux CRTC 3/4 et plus appelés par SHAKER 2.7 (code mort #73CE, #74A5 de SHAKE27D). Joués sur une copie du disque (CALL #692F et #6935 redirigés), ils donnent chez Sugarbox les mêmes tirets que les photos. Pas de photo CRTC 3/4 de l'écran de la 2.7"
  },
  "02EF": {
-  "verdict": "doute",
-  "why": "texte différent : photo VSYNC STRETCH TEST C, Sugarbox VSYNC STRETCHING (version de SHAKER différente ?) ; ligne pointillée sur la photo, pleine chez Sugarbox"
+  "verdict": "ok",
+  "why": "2026-12-21 : la photo montre VSYNC STRETCH TEST C / TEST D, réservés aux CRTC 3/4 et plus appelés par SHAKER 2.7 (code mort #73CE, #74A5 de SHAKE27D). Joués sur une copie du disque (CALL #692F et #6935 redirigés), ils donnent chez Sugarbox les mêmes tirets que les photos. Pas de photo CRTC 3/4 de l'écran de la 2.7"
  },
  "02F0": {
   "verdict": "ok",
