@@ -572,15 +572,19 @@ bool CRTC::C9EqualsR9() const
    const unsigned char r9 = registers_list_[9];
    if (type_crtc_ == HD6845S)
    {
+      // R9 odd, even line : the match of the line before, registered at the line start
+      const bool delayed_line = (r9 & 1) != 0 && ParityC9Crtc0() == 0;
       // CRTC 0 : the IVM state of the address is taken at the line start, the parity in the R9 test at once.
-      // IVM left during the line, C9.VMA is compared with R9 without the parity (19.8.1)
+      // IVM left during the line, C9.VMA is compared with R9 without the parity (19.8.1). The registered match does
+      // not depend on R8 any more : R8 = 0 written on the additional line of an even row (R9 = 5, C9 = 3) still ends
+      // the row (SHAKER B #013A, 4 lines less on the photo, and its AUTOSYNC R5 = #05 on #03ED)
       if (!InterlaceVideo())
-         return AddressC9() == r9;
+         return AddressC9() == r9 || (delayed_line && c9_match_delayed_);
       // R9 odd, even lines : one line more than the comparator gives (R9 = 7 : 0 2 4 6 8, 19.5.2). It comes from a
       // stage that delays the match by one line, clocked with C9 : R9 = 5 and R8 = 3 written on C9 = 4 end the
       // character on the next line, on C9 = 5 they miss it and C9 overflows, on C9 = 2 it ends on C9 = 19 and not
       // on 3 (SHAKER B #0180, #0184, #0186, bands measured on the photos)
-      if ((r9 & 1) != 0 && ParityC9Crtc0() == 0)
+      if (delayed_line)
          return c9_match_delayed_;
       return C9MatchesR9Crtc0();
    }

@@ -5188,6 +5188,41 @@ TEST(Compendium_19, Crtc0IvmEntryWithAnOddR9)
       }
 }
 
+// 19.8.1 : CRTC 0, R9 = 5 in Interlace Video Mode, R8 = 0 written on each line of a row of 3 lines (C9.VMA 1 3 5) and of
+// 4 lines (0 2 4 6), both frames. C9.VMA = 5 matches R9 without the parity ; on the additional line of the 4 lines row
+// (C9.VMA = 6) the match registered on the line before still ends the row (SHAKER B #013A, then #03ED : R5 = #05)
+TEST(Compendium_19, Crtc0IvmExitWithAnOddR9)
+{
+   for (int frame = 0; frame < 2; ++frame)
+      for (int c4 = 12; c4 <= 13; ++c4)
+      {
+         const bool four_lines = ((c4 & 1) != 0) == (frame == 1);
+         for (int x = 0; x < (four_lines ? 4 : 3); ++x)
+         {
+            SCOPED_TRACE((frame == 0 ? "even C4 " : "odd C4 ") + std::to_string(c4) + " C9 " + std::to_string(x));
+            CRTC crtc; CSig sig;
+            Crtc0Screen(crtc, sig, 38, 0, 7);
+            ASSERT_TRUE(ReachLine(crtc, 0, 0));
+            if (crtc.even_field_ != (frame == 0))
+            {
+               ASSERT_TRUE(ReachLine(crtc, 10, 0));
+               ASSERT_TRUE(ReachLine(crtc, 0, 0));
+            }
+            ASSERT_EQ(frame == 0, crtc.even_field_);
+            ASSERT_TRUE(ReachLine(crtc, 6, 0));
+            AdvanceUntilHccEquals(crtc, 0x14);
+            WriteRegister(crtc, 9, 5);
+            AdvanceUntilHccEquals(crtc, 0x22);
+            WriteRegister(crtc, 8, 3);
+            ASSERT_TRUE(ReachLine(crtc, c4, x));
+            AdvanceUntilHccEquals(crtc, 0x21);
+            WriteRegister(crtc, 8, 0);
+            const bool ends = (x == (four_lines ? 3 : 2));
+            EXPECT_EQ(ends ? std::make_pair(c4 + 1, 0) : std::make_pair(c4, x + 1), NextLine(crtc));
+         }
+      }
+}
+
 // 11.3.2 : CRTC 1, R5 written to 0 during the additional lines : C4 does not return to 0 at their end, it
 // goes on and is still compared with R4. Once back on R4, the next frame starts and is a normal one : a R5
 // written during it gives the additional lines at its end. The compendium says the additional state stays

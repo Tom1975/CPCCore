@@ -408,8 +408,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "018F": {
-  "verdict": "doute",
-  "why": "bande violette en plus tout en haut chez Sugarbox ; photo et Amspirit : blocs rouges. Page en défilement"
+  "verdict": "ok",
+  "why": "2026-12-21 : phase d'une seule image avant le code #0190 (page stable, conforme) ; mêmes blocs, bande et motifs aux mêmes places que la photo sous la première rangée. Le haut de la capture est la fin de l'image précédente (page en transition)"
  },
  "0190": {
   "verdict": "ok",
