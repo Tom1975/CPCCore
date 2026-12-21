@@ -268,8 +268,8 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C2": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
  },
  "00C4": {
   "verdict": "ok",
@@ -288,12 +288,12 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C8": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
  },
  "00C9": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
  },
  "00CA": {
   "verdict": "ok",

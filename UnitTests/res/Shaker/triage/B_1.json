@@ -248,8 +248,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "019B": {
-  "verdict": "doute",
-  "why": "Sugarbox et Amspirit-lite : colonnes hachurées larges ; photo, Amspirit, WinAPE, CPC-EC : trois colonnes fines. Blocs de texte dans un autre ordre. Page en transition"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). Sugarbox et Amspirit-lite : colonnes hachurées larges ; photo, Amspirit, WinAPE, CPC-EC : trois colonnes fines. Blocs de texte dans un autre ordre. Page en transition"
  },
  "019C": {
   "verdict": "ok",

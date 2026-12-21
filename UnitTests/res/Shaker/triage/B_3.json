@@ -256,8 +256,8 @@
   "why": "re-tri 2026-11-17 : même image que la photo (suite des barres selon C9, texte). La rayure de chaque barre dépend de l'instant : R13 alterne toutes les 1,28 s (texte de la page) ; Sugarbox alterne « orange partout » (= rouge de la photo) et « orange puis bleu foncé après la 4e barre » (photo CRTC 0). La barre verte de gauche et la barre partielle de droite sont hors du cadre du tube, comme sur CRTC 1"
  },
  "019B": {
-  "verdict": "doute",
-  "why": "colonnes larges chez Sugarbox et Amspirit-lite ; photo : bloc central moins large. Page en transition"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). colonnes larges chez Sugarbox et Amspirit-lite ; photo : bloc central moins large. Page en transition"
  },
  "019C": {
   "verdict": "ok",
@@ -416,8 +416,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01DE": {
-  "verdict": "moniteur",
-  "why": "photo déformée par le moniteur (coins du rectangle) ; texte et rectangle cohérents"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). photo déformée par le moniteur (coins du rectangle) ; texte et rectangle cohérents"
  },
  "01DF": {
   "verdict": "ok",
@@ -432,8 +432,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01E2": {
-  "verdict": "moniteur",
-  "why": "photo déformée par le moniteur (coins du rectangle) ; texte et rectangle cohérents"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). photo déformée par le moniteur (coins du rectangle) ; texte et rectangle cohérents"
  },
  "01E3": {
   "verdict": "ok",

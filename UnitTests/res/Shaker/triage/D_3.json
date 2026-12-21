@@ -104,8 +104,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "02FD": {
-  "verdict": "moniteur",
-  "why": "valeur réglée à la barre d'espace par l'opérateur, donc libre sur la photo ; photo en cours de décrochage (voulu par le test), Sugarbox stable"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). valeur réglée à la barre d'espace par l'opérateur, donc libre sur la photo ; photo en cours de décrochage (voulu par le test), Sugarbox stable"
  },
  "0300": {
   "verdict": "ok",
@@ -120,16 +120,16 @@
   "why": "même page ; valeur réglée à la barre d'espace par l'opérateur"
  },
  "0303": {
-  "verdict": "moniteur",
-  "why": "valeur réglée à la barre d'espace par l'opérateur, donc libre sur la photo ; photo en cours de décrochage (voulu par le test), Sugarbox stable"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). valeur réglée à la barre d'espace par l'opérateur, donc libre sur la photo ; photo en cours de décrochage (voulu par le test), Sugarbox stable"
  },
  "0304": {
   "verdict": "ok",
   "why": "même page ; valeur réglée à la barre d'espace par l'opérateur"
  },
  "0305": {
-  "verdict": "moniteur",
-  "why": "valeur réglée à la barre d'espace par l'opérateur, donc libre sur la photo ; photo en cours de décrochage (voulu par le test), Sugarbox stable"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). valeur réglée à la barre d'espace par l'opérateur, donc libre sur la photo ; photo en cours de décrochage (voulu par le test), Sugarbox stable"
  },
  "0306": {
   "verdict": "ok",
@@ -164,244 +164,244 @@
   "why": "même image (motifs, positions, texte)"
  },
  "030E": {
-  "verdict": "moniteur",
-  "why": "barres droites sur la photo, en biais chez Sugarbox ; même contenu"
+  "verdict": "ko",
+  "why": "2026-12-21 : bande penchée chez Sugarbox, droite sur la photo (CRTC 0 et 2 conformes). L'écart change de sens selon le CRTC, ce n'est donc pas le moniteur : la C-HSYNC de la bande (R0=1, R3 de 6 à 1, R2=0) n'est pas à la même place"
  },
  "030F": {
   "verdict": "ok",
   "why": "même image (motifs, positions, texte)"
  },
  "0310": {
-  "verdict": "moniteur",
-  "why": "haut de page et décalage de la zone : effet moniteur plus marqué sur la photo ; contenu identique"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). haut de page et décalage de la zone : effet moniteur plus marqué sur la photo ; contenu identique"
  },
  "0311": {
   "verdict": "ok",
   "why": "même image (motifs, positions, texte)"
  },
  "0314": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0315": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0316": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0317": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0318": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0319": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "031A": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "031B": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "031C": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "031D": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "031E": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "031F": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0320": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0321": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0322": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0323": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0324": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0325": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0326": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0327": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0328": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0329": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "032A": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "032B": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "032C": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "032D": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "032E": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "032F": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0330": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0331": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0332": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0333": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0334": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0335": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0336": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0337": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0338": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "0339": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "033A": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "033B": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "033C": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "033D": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "033E": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "033F": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 (modèle LA7800 du moniteur) : même structure que la photo (texte visible dans la bande, rectangle noir au même octet) ; seule l'ampleur du décalage de la bande diffère (moniteur de la photo)"
  },
  "037F": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 : rectangles noirs et texte entre eux comme sur la photo ; seule la déformation de la bande diffère (moniteur)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 : rectangles noirs et texte entre eux comme sur la photo ; seule la déformation de la bande diffère (moniteur)"
  },
  "0380": {
-  "verdict": "moniteur",
-  "why": "re-tri 2026-11-16 : rectangles noirs et texte entre eux comme sur la photo ; seule la déformation de la bande diffère (moniteur)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). re-tri 2026-11-16 : rectangles noirs et texte entre eux comme sur la photo ; seule la déformation de la bande diffère (moniteur)"
  },
  "0381": {
-  "verdict": "doute",
-  "why": "défilement horizontal : Sugarbox, Amspirit et Amspirit-lite identiques entre eux, la photo est à une autre position du défilement"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). défilement horizontal : Sugarbox, Amspirit et Amspirit-lite identiques entre eux, la photo est à une autre position du défilement"
  },
  "0382": {
-  "verdict": "doute",
-  "why": "défilement horizontal : Sugarbox, Amspirit et Amspirit-lite identiques entre eux, la photo est à une autre position du défilement"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). défilement horizontal : Sugarbox, Amspirit et Amspirit-lite identiques entre eux, la photo est à une autre position du défilement"
  },
  "0383": {
-  "verdict": "moniteur",
-  "why": "bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "0384": {
-  "verdict": "moniteur",
-  "why": "bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "0385": {
-  "verdict": "moniteur",
-  "why": "bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "0386": {
-  "verdict": "moniteur",
-  "why": "bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "0387": {
-  "verdict": "moniteur",
-  "why": "bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "0388": {
-  "verdict": "moniteur",
-  "why": "bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "0389": {
-  "verdict": "moniteur",
-  "why": "bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "038A": {
-  "verdict": "moniteur",
-  "why": "bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "038B": {
   "verdict": "doute",
@@ -412,28 +412,28 @@
   "why": "bande rouge pointillée chez Sugarbox, pleine sur la photo et sur CRTC 4"
  },
  "038D": {
-  "verdict": "moniteur",
-  "why": "contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
  },
  "038E": {
-  "verdict": "moniteur",
-  "why": "contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
  },
  "038F": {
-  "verdict": "moniteur",
-  "why": "contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
  },
  "0390": {
-  "verdict": "moniteur",
-  "why": "contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
  },
  "0391": {
-  "verdict": "moniteur",
-  "why": "contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
  },
  "0392": {
-  "verdict": "moniteur",
-  "why": "contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). contenu identique ; la photo ondule la zone privée de HSYNC, Sugarbox reste droit"
  },
  "03BC": {
   "verdict": "ok",

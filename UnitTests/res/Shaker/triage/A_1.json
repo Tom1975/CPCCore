@@ -20,12 +20,12 @@
   "why": "même image (motifs, positions, texte)"
  },
  "03A5": {
-  "verdict": "doute",
-  "why": "colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
  },
  "03A6": {
-  "verdict": "doute",
-  "why": "une seule colonne étroite magenta ; la photo en montre deux (vert clair puis sombre). La couleur de cette colonne change d'une image à l'autre sur cette page. À mesurer sur le 6128 CRTC 1"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). une seule colonne étroite magenta ; la photo en montre deux (vert clair puis sombre). La couleur de cette colonne change d'une image à l'autre sur cette page. À mesurer sur le 6128 CRTC 1"
  },
  "03A7": {
   "verdict": "ok",
@@ -628,8 +628,8 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté, encoche du cadre) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C2": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
  },
  "00C4": {
   "verdict": "ok",
@@ -648,12 +648,12 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté, encoche du cadre) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C8": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
  },
  "00C9": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
  },
  "00CA": {
   "verdict": "ok",

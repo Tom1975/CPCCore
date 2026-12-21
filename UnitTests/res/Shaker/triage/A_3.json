@@ -20,8 +20,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "03A5": {
-  "verdict": "doute",
-  "why": "colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
  },
  "0007": {
   "verdict": "doute",
@@ -40,20 +40,20 @@
   "why": "même image (motifs, positions, texte)"
  },
  "000B": {
-  "verdict": "doute",
-  "why": "re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
  },
  "000C": {
-  "verdict": "doute",
-  "why": "re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
  },
  "000D": {
-  "verdict": "doute",
-  "why": "re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
  },
  "000E": {
-  "verdict": "doute",
-  "why": "re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
  },
  "000F": {
   "verdict": "ok",
@@ -360,8 +360,8 @@
   "why": "rectangle aux mêmes étiquettes que la photo ; effet moniteur reproduit (coin arrondi, bord biseauté)"
  },
  "00C2": {
-  "verdict": "moniteur",
-  "why": "deux C-HSYNC en plus : la photo montre une forte déformation du moniteur (bandes en chevron), Sugarbox deux rectangles en place ; seul le moniteur diffère"
+  "verdict": "doute",
+  "why": "2026-12-21 : la photo est en chevrons (moniteur qui décroche), Sugarbox a des rectangles en place ; les photos des autres CRTC ont aussi des rectangles : le signal est peut-être différent sur ce CRTC, pas seulement le moniteur"
  },
  "00C4": {
   "verdict": "ok",
@@ -548,7 +548,7 @@
   "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
  },
  "03A6": {
-  "verdict": "doute",
-  "why": "couleurs des colonnes étroites différentes de la photo ; même cas que #03A5 (la couleur change d'une image à l'autre)"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). couleurs des colonnes étroites différentes de la photo ; même cas que #03A5 (la couleur change d'une image à l'autre)"
  }
 }

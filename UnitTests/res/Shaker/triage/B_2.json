@@ -452,8 +452,8 @@
   "why": "Sugarbox : barres et grande zone de motifs bleus en haut ; photo : jaune, bande noire et barres tout en bas"
  },
  "019B": {
-  "verdict": "doute",
-  "why": "Sugarbox, Amspirit, Amspirit-lite : colonnes hachurées larges ; photo : bloc central moins large, colonnes fines à droite. Page en transition"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). Sugarbox, Amspirit, Amspirit-lite : colonnes hachurées larges ; photo : bloc central moins large, colonnes fines à droite. Page en transition"
  },
  "019C": {
   "verdict": "ok",
@@ -584,8 +584,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01CB": {
-  "verdict": "moniteur",
-  "why": "la photo montre un décalage que Sugarbox ne reproduit pas ; peut-être imputable au moniteur (utilisateur, 2026-11-16) ; reste identique"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). la photo montre un décalage que Sugarbox ne reproduit pas ; peut-être imputable au moniteur (utilisateur, 2026-11-16) ; reste identique"
  },
  "01CF": {
   "verdict": "ok",
@@ -620,8 +620,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01DE": {
-  "verdict": "moniteur",
-  "why": "photo déformée par le moniteur (rectangle en parallélogramme) ; texte et rectangle cohérents"
+  "verdict": "doute",
+  "why": "2026-12-21 : la photo est en chevrons (moniteur qui décroche), Sugarbox a des rectangles en place ; les photos des autres CRTC ont aussi des rectangles : le signal est peut-être différent sur ce CRTC, pas seulement le moniteur"
  },
  "01DF": {
   "verdict": "ok",
@@ -636,8 +636,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01E2": {
-  "verdict": "moniteur",
-  "why": "photo déformée par le moniteur (rectangle en parallélogramme) ; texte et rectangle cohérents"
+  "verdict": "doute",
+  "why": "2026-12-21 : la photo est en chevrons (moniteur qui décroche), Sugarbox a des rectangles en place ; les photos des autres CRTC ont aussi des rectangles : le signal est peut-être différent sur ce CRTC, pas seulement le moniteur"
  },
  "01E3": {
   "verdict": "doute",

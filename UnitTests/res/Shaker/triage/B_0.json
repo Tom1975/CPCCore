@@ -436,8 +436,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "019A": {
-  "verdict": "doute",
-  "why": "page encore en train de se caler au moment du code (2 trames mêlées) ; photo stable, Amspirit-lite aussi en transition. Délai de table 3 images"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). page encore en train de se caler au moment du code (2 trames mêlées) ; photo stable, Amspirit-lite aussi en transition. Délai de table 3 images"
  },
  "019B": {
   "verdict": "doute",
