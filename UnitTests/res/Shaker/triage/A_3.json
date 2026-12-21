@@ -376,8 +376,8 @@
   "why": "rectangle aux mêmes étiquettes que la photo ; effet moniteur reproduit (coin arrondi, bord biseauté)"
  },
  "00C7": {
-  "verdict": "doute",
-  "why": "OUT R3,#03 pendant la HSYNC : la photo CRTC 3 n'a ni rectangle ni déformation, même sur #0B-#0C qui précèdent l'écriture de R3 (une écriture plus tardive ne peut pas effacer ce noir) ; les photos R3=#01 #02 #04 #05 et la photo CRTC 4 ont le rectangle. Photo à refaire (2026-11-10)",
+  "verdict": "ok",
+  "why": "2026-12-21 : photo prise avant le début du test. Sugarbox affiche la même page (texte et damier, sans rectangle ni déformation) l'image d'avant ; établie, elle a le rectangle comme la photo du CRTC 4 et celles de R3=#01 #02 #04 #05 du CRTC 3",
   "zones": [
    {
     "on": "sb",
