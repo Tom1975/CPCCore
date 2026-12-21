@@ -496,12 +496,12 @@
   "why": "même image (motifs, positions, texte)"
  },
  "03CB": {
-  "verdict": "doute",
-  "why": "STATUS 1 BIT 7 : tirets présents mais moins nombreux chez Sugarbox et à d'autres places ; dépend peut-être de la phase"
+  "verdict": "ok",
+  "why": "photo redressée et superposée : mêmes tirets que Sugarbox, en nombre et en place"
  },
  "03CC": {
-  "verdict": "doute",
-  "why": "STATUS 1 BIT 7 : tirets présents mais moins nombreux chez Sugarbox et à d'autres places ; dépend peut-être de la phase"
+  "verdict": "ok",
+  "why": "photo redressée et superposée : mêmes tirets que Sugarbox, en nombre et en place"
  },
  "03CD": {
   "verdict": "ok",
@@ -532,8 +532,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "03D4": {
-  "verdict": "doute",
-  "why": "STATUS 1 BIT 7 : tirets présents mais moins nombreux chez Sugarbox et à d'autres places ; dépend peut-être de la phase"
+  "verdict": "ok",
+  "why": "photo redressée et superposée : mêmes tirets que Sugarbox, en nombre et en place"
  },
  "03D5": {
   "verdict": "ok",
