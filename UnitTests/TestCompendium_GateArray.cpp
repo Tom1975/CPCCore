@@ -452,6 +452,30 @@ TEST(Compendium_9, ModeChangeWithAnR3Jit)
    }
 }
 
+// 15.3.4 : endless HSYNC (R0 = 1, R2 = 0, R3l = 2). On CRTC 2 the pin stays high, H06 has gone past the mode window for
+// good : the mode never changes. On CRTC 1 the pin falls and rises again each time C3l overflows to R3l, H06 restarts :
+// the mode is taken.
+TEST(Compendium_15, ModeTakenDuringAnEndlessHSyncOnCrtc1Only)
+{
+   for (CRTC::TypeCRTC type : { CRTC::UM6845R, CRTC::MC6845 })
+   {
+      SCOPED_TRACE(testing::Message() << "CRTC type " << (int)type);
+      Machine m(type);
+      Prepare(m, 2, 0x00);
+      std::vector<unsigned char> p = { z80::kDi };
+      z80::Append(p, z80::WriteCrtc(3, 0x82));
+      z80::Append(p, z80::WriteCrtc(2, 0));
+      z80::Append(p, z80::WriteCrtc(0, 1));
+      p.insert(p.end(), 300, z80::kNop);   // C0 first overflows (R0 written below C0)
+      z80::Append(p, RmrMode(0));
+      z80::Append(p, z80::kJrSelf);
+      m.Run(p);
+      for (int i = 0; i < 4 * 500; ++i) m.Cycle();
+      EXPECT_TRUE(m.Sig().h_sync_);
+      EXPECT_EQ(type == CRTC::UM6845R ? 0 : 2, (int)m.Ga().buffered_screen_mode_);
+   }
+}
+
 // 14.5.4.1 to 14.5.4.3 ("Mode Update" from R3 = 2) and SHAKER B #01DE to #01E4 (photos) : R3 = r3l written on
 // C0 = R2 + r3l, by OUT (C),r8 (R3.JIT) or by OUTI, whose I/O is on the first T-state. The pin low resets H06 : with
 // r3l = 1 the HSYNC ends in its 2nd microsecond (1.25 us) or on its start (1 us, #01E3), the mode does not change.

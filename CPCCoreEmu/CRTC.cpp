@@ -177,6 +177,8 @@ void CRTC::Reset()
    hsync_quarters_previous_ = 0;
    hsync_ended_on_r2_ = false;
    hsync_end_c3l_ = 0;
+   hsync_ended_ = false;
+   hsync_pin_restart_previous_ = false;
    hsync_ = false;
    hsync_rise_ = false;
    hsync_fall_ = false;
@@ -280,6 +282,7 @@ void CRTC::ClockHSync(bool& started, bool& ended)
    started = ended = false;
    const bool c0_is_r2 = (hcc_ == registers_list_[2]);
    hsync_ended_on_r2_ = false;
+   hsync_ended_ = false;
 
    if (hsync_)
    {
@@ -310,6 +313,7 @@ void CRTC::ClockHSync(bool& started, bool& ended)
             // C3l==R3l holds (see HSyncEndComparatorChanged)
             ended = true;
             hsync_ended_on_r2_ = c0_is_r2;
+            hsync_ended_ = true;
             hsync_end_c3l_ = horinzontal_pulse_;
          }
       }
@@ -446,6 +450,17 @@ void CRTC::HSyncEndComparatorChanged(unsigned int t_state)
          horinzontal_pulse_ = 0;
          // The register samples the internal HSYNC on the edge that ends the character
          hsync_pin_stage_ = false;
+      }
+      // The other way : C3l has just reached R3l, R3l written with another value during this character releases the
+      // comparator before that edge. The HSYNC goes on, C3l too. SHAKER D #030E (R0 = 1, R2 = 0, R3 1 -> 6 on the
+      // character where the HSYNC of 1 us ends) : the C-HSYNC is not moved, the band is straight on the photos of
+      // CRTC 3 and 4 ; also #0306 to #030D and #0381. PROVISIONAL (RealCpc README, P42) : one write position only
+      else if (hsync_ended_ && !hsync_ && r3l != hsync_end_c3l_)
+      {
+         hsync_ended_ = false;
+         hsync_ = true;
+         horinzontal_pulse_ = hsync_end_c3l_;
+         hsync_pin_stage_ = true;
       }
       return;
    }
@@ -945,6 +960,7 @@ void CRTC::WriteBus (unsigned short address, unsigned char data, unsigned int t_
 void CRTC::DefinirTypeCRTC(TypeCRTC type_crtc)
 {
    type_crtc_ = type_crtc;
+   hsync_restart_ = false;     // only cleared by the CRTC 1
    switch (type_crtc_)
    {
    case 0:
@@ -997,6 +1013,7 @@ void CRTC::ClockHSyncPin()
 void CRTC::ClockCharacter()
 {
    hsync_quarters_previous_ = hsync_quarters_;
+   hsync_pin_restart_previous_ = hsync_restart_ && (hsync_quarters_ & 0x1) != 0;
    (this->*(TickFunction))();
    ClockHSyncPin();
    hsync_quarters_ = signals_->h_sync_ ? 0x0F : 0x00;

@@ -625,7 +625,7 @@
  },
  "00C1": {
   "verdict": "ok",
-  "why": "effet moniteur reproduit (coin arrondi, bord biseauté, encoche du cadre) ; rectangle aux mêmes étiquettes que la photo"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : la bande part à droite, comme sur la photo (l'ancienne référence, à gauche, était validée à tort)"
  },
  "00C2": {
   "verdict": "ok",

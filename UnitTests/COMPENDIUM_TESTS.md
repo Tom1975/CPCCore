@@ -161,7 +161,7 @@ pas de comportement à vérifier).
 | 14.4 | HSYNC et position écran (tables C-HSYNC p135) | 🟡 | `GateArray_CHSync.*`. À faire : décalage de l'image par valeur de R3l < 6 |
 | 14.5.1 | R3 modifié pendant la HSYNC, CRTC 0/2 (débordement de C3l, 0 à atteindre) | ✅ | `Compendium_14.R3lBelowC3lOverflows`, `CRTC_HSyncReentrancy.WritingR3lZeroDuringHSync` |
 | 14.5.2 | CRTC 1 (R3l=0 annule la HSYNC) | ✅ | `CRTC_HSyncReentrancy.WritingR3lZeroDuringHSync`, `CRTC_Jit.R3ZeroDuringTheHSync` |
-| 14.5.3 | CRTC 3/4 | ✅ | débordement : `Compendium_14.R3lBelowC3lOverflows` ; pas de R3.JIT (§14.5.4.4, chronogramme p142) : `GateArray_HSyncBlack.NoR3JitOnTheAsic` (R3l=C3l pris sur sa µs → fin comme si programmé avant, OUTI et OUT (C),r8). Modèle : comparateur de fin continu, broche via la bascule synchronisée sur l'affichage |
+| 14.5.3 | CRTC 3/4 | ✅ | R3l augmenté autour de la fin : `CRTC_HSyncPin.R3lRaisedAroundTheEndOfTheHSync` (modèle provisoire, SHAKER #030E, RealCpc P42) ; débordement : `Compendium_14.R3lBelowC3lOverflows` ; pas de R3.JIT (§14.5.4.4, chronogramme p142) : `GateArray_HSyncBlack.NoR3JitOnTheAsic` (R3l=C3l pris sur sa µs → fin comme si programmé avant, OUTI et OUT (C),r8). Modèle : comparateur de fin continu, broche via la bascule synchronisée sur l'affichage |
 | 14.5.4 | R3.JIT | ✅ | `CRTC_Jit.*`, `GateArray_CHSync.R3JitMovesTheEndByATState`, `Compendium_14.ModeTakenAfterR3WrittenOnC3l` (OUT (C),r8 et OUTI, R3 = 0 à 3) |
 | 14.6 | Absence de HSYNC (R3l=0) | ✅ | `CRTC_HSyncReentrancy.NoHSyncEndWithR3lZeroOnCrtc01`, `CRTC_SyncWidths.HSyncWidthOnThePin` |
 | 14.7.1 | Démarrage HSYNC CRTC 0/1/2 (R2.JIT) | ✅ | `CRTC_Jit.R2Jit*`, `GateArray_CHSync.R2JitKeepsTheCHSync` |
@@ -178,7 +178,7 @@ pas de comportement à vérifier).
 | 15.2.1-15.2.2 | HSYNC avec R2 prédéfini (C0=R2 non géré pendant la HSYNC) | ✅ | `Compendium_15.R2RewrittenDuringTheHSync` |
 | 15.3.1-15.3.2 | Réentrance, HSYNC infinie | ✅ | `CRTC_HSyncReentrancy.*`, `CRTC_R0Zero.Crtc0HSyncIsProtected`, `CRTC_R0Zero.Crtc0HSyncPeriodWithR2Zero` (mesure d'un vrai CRTC 0, cpc-crtc-lab job 13 : avec R2=0, une HSYNC toutes les max(R0+1, R3l+1) µs arrondies au multiple de R0+1 ; 0/1 : 2 µs, 0/2 : 3, 1/2 : 4). À faire : rejouer les 17 essais du job 13 (1re interruption à la µs près, salve de HSYNC courtes pendant une VSYNC, R52) comme le job 8 |
 | 15.3.3 | CRTC 0 : R3l modifié à la position de réentrance → nouvelle HSYNC sans remise à 0 de C3l | ✅ | `Compendium_15.Crtc0R3lRewrittenOnTheEndPositionRestartsTheHSync` (R2=11, R3l=10, R2←21 ; R3l inchangé : pas de reprise ; R3l←1 sur C0=21 : reprise au T-state de l'I/O, C3l 10..15,0,1, fin sur C0=28) |
-| 15.3.4 | CRTC 1/2 (CRTC 1 : 2e C-HSYNC, CRTC 2 : non) | 🟡 | `CRTC_HSyncReentrancy.Crtc1OverflowsWithAnInvisibleRestart`. À faire : C-HSYNC côté GA |
+| 15.3.4 | CRTC 1/2 (CRTC 1 : 2e C-HSYNC, CRTC 2 : non) | ✅ | `CRTC_HSyncReentrancy.Crtc1OverflowsWithAnInvisibleRestart`, C-HSYNC côté GA : `GateArray_CHSync.Crtc1SendsASecondOneWhenC0IsR2OnTheHSyncEnd` (schéma p152), `Compendium_15.ModeTakenDuringAnEndlessHSyncOnCrtc1Only` (H06 relancé : le mode est repris) |
 | 15.3.5 | CRTC 3/4 | ✅ | `CRTC_HSyncReentrancy.Crtc234Overflow` |
 | 15.4.1-15.4.3 | VSYNC pendant la HSYNC, CRTC 0/1/3/4 (sans problème) | ✅ | `Compendium_15.VSyncDuringTheHSync` |
 | 15.4.4 | CRTC 2 : VSYNC fantôme | ✅ | `CRTC_Compendium.Crtc2GhostVSync`, `Crtc2NoGhostVSyncWithR2Zero`, `Compendium_16.R7WrittenWithC4OnEveryPosition` (bornes du chronogramme p156) |

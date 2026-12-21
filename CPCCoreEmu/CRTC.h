@@ -145,6 +145,12 @@ public:
    // (15.3.3 : R3l rewritten on this character restarts it without resetting C3l)
    bool hsync_ended_on_r2_;
    unsigned char hsync_end_c3l_;
+   // CRTC 3, 4 : the internal HSYNC ended on this character, C3l == R3l (hsync_end_c3l_) : the pin register samples it
+   // on the edge that ends the character, a R3l written before with another value releases it
+   bool hsync_ended_;
+   // CRTC 1 : the HSYNC pin fell and rose again on the start of the previous character (hsync_restart_, 15.3.4), too
+   // short to be seen on the quarters : the GATE ARRAY restarts H06
+   bool hsync_pin_restart_previous_;
    // Internal HSYNC (C0==R2 / C3l==R3l logic) and its events on the current character ; the pin
    // follows it directly on CRTC 0, 1, 2, through a one character delay on CRTC 3, 4 (14.7.2)
    bool hsync_;

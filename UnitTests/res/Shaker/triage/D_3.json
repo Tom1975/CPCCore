@@ -133,43 +133,43 @@
  },
  "0306": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : tiret court à gauche comme sur la photo (l'ancienne référence, trait depuis le bord, était validée à tort)"
  },
  "0307": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : tiret court à gauche comme sur la photo (l'ancienne référence, trait depuis le bord, était validée à tort)"
  },
  "0308": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : tiret court à gauche comme sur la photo (l'ancienne référence, trait depuis le bord, était validée à tort)"
  },
  "0309": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : tiret court à gauche comme sur la photo (l'ancienne référence, trait depuis le bord, était validée à tort)"
  },
  "030A": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : tiret court à gauche comme sur la photo (l'ancienne référence, trait depuis le bord, était validée à tort)"
  },
  "030B": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : tiret court à gauche comme sur la photo (l'ancienne référence, trait depuis le bord, était validée à tort)"
  },
  "030C": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : tiret court à gauche comme sur la photo (l'ancienne référence, trait depuis le bord, était validée à tort)"
  },
  "030D": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : tiret court à gauche comme sur la photo (l'ancienne référence, trait depuis le bord, était validée à tort)"
  },
  "030E": {
-  "verdict": "ko",
-  "why": "2026-12-21 : bande penchée chez Sugarbox, droite sur la photo (CRTC 0 et 2 conformes). L'écart change de sens selon le CRTC, ce n'est donc pas le moniteur : la C-HSYNC de la bande (R0=1, R3 de 6 à 1, R2=0) n'est pas à la même place"
+  "verdict": "ok",
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : bande droite comme sur la photo"
  },
  "030F": {
-  "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "verdict": "doute",
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42). Barres aux bonnes places, mais penchées dans l'autre sens que la photo ; CRTC 4, même signal chez Sugarbox, conforme : moniteur ou ASIC 40489 à départager"
  },
  "0310": {
   "verdict": "ok",
@@ -365,7 +365,7 @@
  },
  "0381": {
   "verdict": "ok",
-  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). défilement horizontal : Sugarbox, Amspirit et Amspirit-lite identiques entre eux, la photo est à une autre position du défilement"
+  "why": "2026-12-21 : CRTC 3/4, R3 écrit pendant le caractère où la HSYNC finit la prolonge (modèle provisoire, RealCpc P42) : marge noire à gauche comme sur la photo ; page qui défile"
  },
  "0382": {
   "verdict": "ok",

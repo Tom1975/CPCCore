@@ -3781,6 +3781,68 @@ TEST(GateArray_CHSync, R3JitMovesTheEndByATState)
    EXPECT_EQ(6, chsync.length);
 }
 
+// 15.3.4, schematic p152 : R2 = 11, R3l = 10, R2 = 21 written during the HSYNC : C0 = R2 again where the HSYNC should
+// end. CRTC 1 drops the pin and raises it at once : the black goes on, but H06 restarts and a second C-HSYNC follows
+// from the 2nd microsecond (C0 = 23). CRTC 2, 3, 4 do not drop it, CRTC 0 ends its HSYNC : one C-HSYNC only.
+TEST(GateArray_CHSync, Crtc1SendsASecondOneWhenC0IsR2OnTheHSyncEnd)
+{
+   for (CRTC::TypeCRTC type : kAllTypes)
+      for (int write_c0 : { 12, 13, 17, 20 })
+      {
+         SCOPED_TRACE(testing::Message() << TypeName(type) << ", R2 written on C0 = " << write_c0);
+         CRTC crtc; CSig sig;
+         Screen(crtc, sig, type);
+         WriteRegister(crtc, 2, 11);
+         WriteRegister(crtc, 3, 0x8A);
+         ASSERT_TRUE(ReachLine(crtc, 5, 2));
+         GateArray ga;
+         ga.SetCRTC(&crtc);
+         ga.Reset();
+         std::string runs;       // C-HSYNC : start (from the block of C0 = R2 = 11, one character later on CRTC 3, 4) + length
+         int start = -1;
+         bool level = false;
+         for (int block = 0; block < 55; ++block)
+         {
+            Advance(crtc);
+            if (crtc.hcc_ == write_c0) WriteRegister(crtc, 2, 21);
+            ga.FinalizeBlock();   // block of the previous character : C0 = block
+            for (int p = 0; p < 16; ++p)
+            {
+               const bool now = ((ga.chsync_mask_ >> p) & 1) != 0;
+               const int at = (block - 11 - (IsAsicCrtc(type) ? 1 : 0)) * 16 + p;
+               if (now && !level) start = at;
+               if (!now && level) runs += std::to_string(start) + "+" + std::to_string(at - start) + " ";
+               level = now;
+            }
+         }
+         EXPECT_EQ(type == CRTC::UM6845R ? "35+64 195+64 " : "35+64 ", runs);
+      }
+}
+
+// 14.5.3, SHAKER D #030E (photos of CRTC 3 and 4) : R3l = 4 -> 8 written on each character of the HSYNC. On CRTC 0, 1, 2
+// the pin has fallen when C3l reached R3l (C0 = R2 + 4) ; on CRTC 3, 4 it goes through a register which samples the
+// comparator on the end of that character : a write there still lengthens the HSYNC. PROVISIONAL (RealCpc README, P42).
+TEST(CRTC_HSyncPin, R3lRaisedAroundTheEndOfTheHSync)
+{
+   for (CRTC::TypeCRTC type : kAllTypes)
+      for (int c0 = 47; c0 <= 53; ++c0)
+      {
+         SCOPED_TRACE(testing::Message() << TypeName(type) << ", R3 written on C0 = " << c0);
+         CRTC crtc; CSig sig;
+         Screen(crtc, sig, type);                   // R2 = 46
+         WriteRegister(crtc, 3, 0x84);
+         ASSERT_TRUE(ReachLine(crtc, 5, 2));
+         int length = 0;
+         for (int i = 0; i < 63; ++i)
+         {
+            Advance(crtc);
+            if (sig.h_sync_) ++length;
+            if (crtc.hcc_ == c0) WriteRegister(crtc, 3, 0x88);
+         }
+         EXPECT_EQ(c0 <= (IsAsicCrtc(type) ? 50 : 49) ? 8 : 4, length);
+      }
+}
+
 /////////////////////////////////////////////////////////////
 // O. CRTC 3, 4 : the ASIC tests C0 = R2 like the other CRTC, but its HSYNC pin is aligned with
 // the display, one microsecond later (14.7.2) : the interrupts of the GATE ARRAY, taken on the

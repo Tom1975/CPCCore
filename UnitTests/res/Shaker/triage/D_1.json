@@ -125,43 +125,43 @@
  },
  "0306": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "0307": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "0308": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "0309": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "030A": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "030B": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "030C": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "030D": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "030E": {
-  "verdict": "ko",
-  "why": "2026-12-21 : bande droite chez Sugarbox, penchée sur la photo (CRTC 0 et 2 conformes). L'écart change de sens selon le CRTC, ce n'est donc pas le moniteur : la C-HSYNC de la bande (R0=1, R3 de 6 à 1, R2=0) n'est pas à la même place"
+  "verdict": "ok",
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : bande penchée comme sur la photo"
  },
  "030F": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : même contenu que la photo, léger décalage sous la bande"
  },
  "0310": {
   "verdict": "ok",
