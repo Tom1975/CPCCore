@@ -156,8 +156,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "00F5": {
-  "verdict": "ko",
-  "why": "Sugarbox : page coupée en deux avec une bande noire en bas ; photo, Amspirit et Amspirit-lite : colonnes continues jusqu'à la bande bleue"
+  "verdict": "ok",
+  "why": "2026-12-21 : page animée, pas une erreur. Trame de 281 à 302 lignes pour une boucle de 312 : la bande mauve descend d'environ 28 lignes par trame ; la photo montre la même chose (bande de la trame précédente, pâle, juste au-dessus). À la même phase (22e trame après le SSM), motifs identiques à la photo"
  },
  "00F6": {
   "verdict": "ok",
@@ -460,8 +460,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01E3": {
-  "verdict": "doute",
-  "why": "texte coloré chez Sugarbox ; photo, Amspirit et Amspirit-lite : texte normal et colonne noire plus étroite ; même cas que B_0"
+  "verdict": "ok",
+  "why": "2026-12-21 : texte normal après la barre et même barre que la photo (déjà juste avant le correctif des CRTC 0 et 2)"
  },
  "01E4": {
   "verdict": "ok",

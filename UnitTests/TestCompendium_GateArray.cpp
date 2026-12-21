@@ -374,9 +374,10 @@ namespace
 // Screen of 'byte' in mode 'from', R3l = 3 (R1 = 63 if 'whole_line' : the bytes under the HSYNC are displayed),
 // mode 'to' asked on C0 = 10 of kLine, then R3l = 'r3l' written by OUT (C),C with its I/O (3rd microsecond) on
 // C0vs = 46 + 'r3l', the microsecond where C3l = r3l : R3.JIT, the HSYNC ends 0.25 us after r3l microseconds.
+// 'outi' : R3 written by an OUTI, I/O on the first T-state of the same microsecond.
 // r3l < 0 : no R3 write. Runs to C0 = 10 of the next line (blocks recorded from the mode write). Null : the
 // write could not be placed.
-std::unique_ptr<Machine> RunWithAnR3Jit(CRTC::TypeCRTC type, int from, int to, unsigned char byte, int r3l, bool whole_line)
+std::unique_ptr<Machine> RunWithAnR3Jit(CRTC::TypeCRTC type, int from, int to, unsigned char byte, int r3l, bool whole_line, bool outi = false)
 {
    for (int attempt = 0; attempt < 16; ++attempt)
    {
@@ -398,21 +399,29 @@ std::unique_ptr<Machine> RunWithAnR3Jit(CRTC::TypeCRTC type, int from, int to, u
       {
          if (!m.CyclesUntil([&]() { return m.Crtc().hcc_ == 12; }, 4 * 200)) return nullptr;
          // From C0 = 12 + 5 (DI, RMR), to the OUT (C),C of R3 : NOPs, then LD BC (3 us)
-         const int nops = write_c0 - 2 - 3 - 17 + (attempt / 2) - 4;
+         const int nops = write_c0 - (outi ? 4 + 6 : 2 + 3) - 17 + (attempt / 2) - 4;
          p.insert(p.end(), std::max(0, nops), z80::kNop);
          p.insert(p.end(), attempt & 1, z80::kNop);
-         z80::Append(p, { 0x01, (unsigned char)(0x80 | r3l), 0xBD });   // LD BC,&BD8r
+         if (outi)
+         {
+            const unsigned short data = (unsigned short)(kProgram + p.size() + 6 + 2 + 2);   // after the JR
+            z80::Append(p, { 0x01, 0x00, 0xBE });                       // LD BC,&BE00 (OUTI decrements B first)
+            z80::Append(p, { 0x21, (unsigned char)(data & 0xFF), (unsigned char)(data >> 8) });   // LD HL,data
+         }
+         else
+            z80::Append(p, { 0x01, (unsigned char)(0x80 | r3l), 0xBD });   // LD BC,&BD8r
       }
       const unsigned short at = (unsigned short)(kProgram + p.size());
-      if (r3l >= 0) z80::Append(p, { 0xED, 0x49 });                  // OUT (C),C
+      if (r3l >= 0) z80::Append(p, { 0xED, (unsigned char)(outi ? 0xA3 : 0x49) });   // OUTI / OUT (C),C
       z80::Append(p, z80::kJrSelf);
+      if (r3l >= 0 && outi) z80::Append(p, { (unsigned char)(0x80 | r3l) });
       m.RecordBlocks(true);
       m.Run(p);
       if (r3l >= 0)
       {
          int line = -1;
          const int start = m.InstructionStart(at, &line);
-         if (line != kLine || start + 2 != write_c0) continue;
+         if (line != kLine || start + (outi ? 4 : 2) != write_c0) continue;
       }
       const bool ok = m.CyclesUntil([&]() { return m.Crtc().vcc_ * 8 + m.Crtc().vlc_ == kLine + 1 && m.Crtc().hcc_ == 10; }, 4 * 200) >= 0;
       m.RecordBlocks(false);
@@ -423,9 +432,9 @@ std::unique_ptr<Machine> RunWithAnR3Jit(CRTC::TypeCRTC type, int from, int to, u
 }
 
 // Mode on C0 = 10 of the line after kLine : mode 2 screen, mode 0 asked, R3.JIT on C3l = 'r3l' (-1 : none).
-int ModeAfterAnR3Jit(CRTC::TypeCRTC type, int r3l)
+int ModeAfterAnR3Jit(CRTC::TypeCRTC type, int r3l, bool outi = false)
 {
-   const std::unique_ptr<Machine> m = RunWithAnR3Jit(type, 2, 0, 0x00, r3l, false);
+   const std::unique_ptr<Machine> m = RunWithAnR3Jit(type, 2, 0, 0x00, r3l, false, outi);
    return (m != nullptr) ? m->Ga().buffered_screen_mode_ : -1;
 }
 }
@@ -441,6 +450,22 @@ TEST(Compendium_9, ModeChangeWithAnR3Jit)
       EXPECT_EQ(2, ModeAfterAnR3Jit(type, 1));
       EXPECT_EQ(0, ModeAfterAnR3Jit(type, 2));
    }
+}
+
+// 14.5.4.1 to 14.5.4.3 ("Mode Update" from R3 = 2) and SHAKER B #01DE to #01E4 (photos) : R3 = r3l written on
+// C0 = R2 + r3l, by OUT (C),r8 (R3.JIT) or by OUTI, whose I/O is on the first T-state. The pin low resets H06 : with
+// r3l = 1 the HSYNC ends in its 2nd microsecond (1.25 us) or on its start (1 us, #01E3), the mode does not change.
+// r3l = 0 : no HSYNC or a very short one on CRTC 0 and 1, 16 us on CRTC 2.
+TEST(Compendium_14, ModeTakenAfterR3WrittenOnC3l)
+{
+   for (CRTC::TypeCRTC type : { CRTC::HD6845S, CRTC::UM6845R, CRTC::MC6845 })
+      for (bool outi : { false, true })
+         for (int r3l = 0; r3l <= 3; ++r3l)
+         {
+            SCOPED_TRACE(testing::Message() << "CRTC type " << (int)type << (outi ? ", OUTI" : ", OUT (C),r8") << ", R3 = " << r3l);
+            const bool taken = (r3l >= 2) || (r3l == 0 && type == CRTC::MC6845);
+            EXPECT_EQ(taken ? 0 : 2, ModeAfterAnR3Jit(type, r3l, outi));
+         }
 }
 
 /////////////////////////////////////////////////////////////

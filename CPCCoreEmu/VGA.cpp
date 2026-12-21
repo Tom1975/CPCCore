@@ -740,10 +740,11 @@ void GateArray::TickSignals()
    // HSYNC of 1 us does not change it (9.3.1). A write during such a microsecond is taken at its end.
    // (An older note said that taking it after the 1st microsecond broke "Imperial Mahjong".)
    // The mode latch is enabled from H06 = 2, at the end of the 2nd character of the HSYNC (like SIG_GA_HSYNC,
-   // 16.2.2) : a fall of the pin inside that character (R3.JIT on the 2nd microsecond) resets H06 before, the
-   // mode is not taken (9.3.4.1 : 1.25 us is not enough, 2.25 us is)
+   // 16.2.2) : the pin low resets H06, so a fall anywhere in that character resets it before, the mode is not taken :
+   // R3.JIT (OUT (C),r8, 1.25 us, 9.3.4.1), or R3 = 1 written by an OUTI on its first T-state, where the pin falls
+   // with the start of the character (1 us, 14.5.4.1, 14.5.4.2, SHAKER B #01E3)
    const unsigned char quarters = crtc_->hsync_quarters_previous_;
-   if (hsync_counter_ == 2 && (quarters & 0x1) != 0 && (quarters & 0x8) == 0)
+   if (hsync_counter_ == 2 && (quarters & 0x8) == 0)
    {
       mode_window_ = false;
    }

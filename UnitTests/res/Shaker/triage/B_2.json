@@ -640,8 +640,8 @@
   "why": "2026-12-21 : la photo est en chevrons (moniteur qui décroche), Sugarbox a des rectangles en place ; les photos des autres CRTC ont aussi des rectangles : le signal est peut-être différent sur ce CRTC, pas seulement le moniteur"
  },
  "01E3": {
-  "verdict": "doute",
-  "why": "texte coloré chez Sugarbox, texte normal sur la photo ; même cas que B_0 et B_1"
+  "verdict": "ok",
+  "why": "2026-12-21 : texte normal après la barre, comme la photo. OUTI fait tomber la broche HSYNC au début de la 2e µs : H06 du Gate Array est remis à 0, le mode n'est pas pris (14.5.4)"
  },
  "01E4": {
   "verdict": "ok",

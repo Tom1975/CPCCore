@@ -636,8 +636,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01E3": {
-  "verdict": "doute",
-  "why": "texte coloré chez Sugarbox alors que photo et Amspirit-lite ont le texte normal ; le texte coloré est juste sur #01E0 #01E1 #01E4 #01E5. La page change d'une image à l'autre"
+  "verdict": "ok",
+  "why": "2026-12-21 : texte normal après la barre, comme la photo. OUTI fait tomber la broche HSYNC au début de la 2e µs : H06 du Gate Array est remis à 0, le mode n'est pas pris (14.5.4)"
  },
  "01E4": {
   "verdict": "ok",
