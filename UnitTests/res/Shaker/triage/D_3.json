@@ -404,12 +404,12 @@
   "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). bandes et motifs identiques ; petites encoches du bord et peigne du bord droit : effet moniteur"
  },
  "038B": {
-  "verdict": "doute",
-  "why": "bande rouge pointillée chez Sugarbox, pleine sur la photo et sur CRTC 4"
+  "verdict": "ok",
+  "why": "bande rouge pointillée sur la photo aussi (vue agrandie), au même pas ; mêmes bandes que le CRTC 4"
  },
  "038C": {
-  "verdict": "doute",
-  "why": "bande rouge pointillée chez Sugarbox, pleine sur la photo et sur CRTC 4"
+  "verdict": "ok",
+  "why": "bande rouge pointillée sur la photo aussi (vue agrandie), au même pas ; mêmes bandes que le CRTC 4"
  },
  "038D": {
   "verdict": "ok",

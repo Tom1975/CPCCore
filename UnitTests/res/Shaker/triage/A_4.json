@@ -340,8 +340,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "00C2": {
-  "verdict": "doute",
-  "why": "2026-12-21 : la photo est en chevrons (moniteur qui décroche), Sugarbox a des rectangles en place ; les photos des autres CRTC ont aussi des rectangles : le signal est peut-être différent sur ce CRTC, pas seulement le moniteur"
+  "verdict": "ok",
+  "why": "mêmes blocs, bords aux mêmes colonnes que la photo ; la photo est en chevrons parce que le moniteur décroche : comportement du moniteur, à reprendre avec lui"
  },
  "00C4": {
   "verdict": "ok",
