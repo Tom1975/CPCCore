@@ -15,6 +15,8 @@ namespace
 {
 // 4 MHz ticks per emulated microsecond
 constexpr uint64_t kTicksPerUs = 4;
+// One frame of the CPC (312 lines of 64 us) : the slice of emulated time between two host calls
+constexpr uint64_t kFrameUs = 19968;
 
 // Keys of the CSL annex that are not characters : (line, bit) on the CPC keyboard matrix
 struct MatrixKey { unsigned char line; unsigned char bit; };
@@ -217,6 +219,8 @@ bool CslScript::RunText(const std::string& text, const fs::path& origin)
    {
       error_ = CslError();
       next_script_.clear();
+      stopped_by_host_ = false;
+      host_pending_us_ = 0;
    }
 
    std::vector<Instruction> program;
@@ -299,17 +303,30 @@ std::string CslScript::SsmScreenshotName(uint16_t code) const
    return emulator_name_ + "_" + std::to_string(CrtcNumber()) + "_" + buffer;
 }
 
-void CslScript::Wait(uint64_t us)
+bool CslScript::Advance(uint64_t us)
+{
+   engine_->RunCycles((unsigned int)(us * kTicksPerUs));
+   time_us_ += us;
+   host_pending_us_ += us;
+   if (host_pending_us_ >= kFrameUs)
+   {
+      const uint64_t run = host_pending_us_;
+      host_pending_us_ = 0;
+      if (host_ != nullptr && !host_->OnSlice(run)) stopped_by_host_ = true;
+   }
+   return !stopped_by_host_;
+}
+
+bool CslScript::Wait(uint64_t us)
 {
    // Slices of one frame keep the pending engine actions (snapshots) handled regularly
-   const uint64_t slice = 19968;
    while (us > 0)
    {
-      const uint64_t run = us < slice ? us : slice;
-      engine_->RunCycles((unsigned int)(run * kTicksPerUs));
-      time_us_ += run;
+      const uint64_t run = us < kFrameUs ? us : kFrameUs;
+      if (!Advance(run)) return false;
       us -= run;
    }
+   return true;
 }
 
 bool CslScript::WaitUntil(const std::function<bool()>& done, const Instruction& ins, const char* what, unsigned int step_us)
@@ -321,8 +338,7 @@ bool CslScript::WaitUntil(const std::function<bool()>& done, const Instruction& 
    {
       if (wait_timeout_us_ != 0 && waited >= wait_timeout_us_)
          return Fail(ins, std::string("timeout while waiting for ") + what);
-      engine_->RunCycles((unsigned int)(step_us * kTicksPerUs));
-      time_us_ += step_us;
+      if (!Advance(step_us)) return Fail(ins, "stopped by the host");
       waited += step_us;
    }
    return true;
@@ -412,13 +428,14 @@ bool CslScript::TypeText(const std::string& text, const Instruction& ins)
    for (const Group& g : groups)
    {
       KeyGroup(g.keys, true);
-      Wait(key_press_us_);
+      const bool pressed_long_enough = Wait(key_press_us_);
       KeyGroup(g.keys, false);
+      if (!pressed_long_enough) return Fail(ins, "stopped by the host");
       if (!g.no_delay)
       {
          const bool cr = std::find(g.keys.begin(), g.keys.end(), kReturnKey) != g.keys.end()
             || std::find(g.keys.begin(), g.keys.end(), (int)'\n') != g.keys.end();
-         Wait(cr ? key_delay_cr_us_ : key_delay_us_);
+         if (!Wait(cr ? key_delay_cr_us_ : key_delay_us_)) return Fail(ins, "stopped by the host");
       }
    }
    return true;
@@ -548,7 +565,7 @@ bool CslScript::Execute(const Instruction& ins)
    {
       uint64_t us = 0;
       if (!need(1) || !ParseUnsigned(a[0], us)) return Fail(ins, "bad delay");
-      Wait(us);
+      if (!Wait(us)) return Fail(ins, "stopped by the host");
       return true;
    }
    if (n == "wait_driveonoff")
