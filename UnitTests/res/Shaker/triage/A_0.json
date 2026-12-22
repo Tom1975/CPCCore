@@ -20,8 +20,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "0006": {
-  "verdict": "doute",
-  "why": "colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
  },
  "0007": {
   "verdict": "ok",
@@ -336,8 +336,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "009C": {
-  "verdict": "ko",
-  "why": "1re ligne pointillée : chez Sugarbox seuls les 2 premiers segments contiennent du noir, puis 3 blancs ; sur la photo les 3 premiers contiennent du noir (le 1er commence par du noir) et le 5e a un pixel noir centré (validé utilisateur)",
+  "verdict": "ok",
+  "why": "alternance border / octet de R6=0 (18.3.2) : octet affiché en second, conforme à la photo : les tirets montrent les caractères impairs du titre",
   "zones": [
    {
     "on": "sb",
@@ -378,8 +378,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "00A6": {
-  "verdict": "ko",
-  "why": "décrochage sous la bande blanche en bas : sur la photo il s'étend sur ~2/3 de la largeur, chez Sugarbox seulement ~1/10 à gauche (validé utilisateur)",
+  "verdict": "ok",
+  "why": "le vrai décrochage est à 12 % de la largeur sur la photo comme chez Sugarbox ; le bord plus à droite est celui d'une zone floutée par retouche de la photo",
   "zones": [
    {
     "on": "sb",
@@ -465,8 +465,8 @@
   "zones": []
  },
  "00C2": {
-  "verdict": "moniteur",
-  "why": "deux C-HSYNC en plus par ligne : les bandes sont au bon endroit, compte tenu de la déformation ; seul le moniteur diffère (bande décalée de +37 px chez Sugarbox, +11 sur la photo et chez Amspirit). Test Monitor.DISABLED_R2UpdatedTwiceDuringHsync… (validé utilisateur)",
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). deux C-HSYNC en plus par ligne : les bandes sont au bon endroit, compte tenu de la déformation ; seul le moniteur diffère (bande décalée de +37 px chez Sugarbox, +11 sur la photo et chez Amspirit). Test Monitor.DISABLED_R2UpdatedTwiceDuringHsync… (validé utilisateur)",
   "zones": [
    {
     "on": "sb",
@@ -487,8 +487,8 @@
   ]
  },
  "00C3": {
-  "verdict": "doute",
-  "why": "Sugarbox affiche 2 lignes de plus que la photo (test « UPD R9=0, UPD R4=0 … » et sa ligne >>3C=00…) ; la photo, Amspirit 0.953, WinApe et CPC-EC s'arrêtent à la ligne >>3C=01… ; Amspirit-lite et Syntax Error ont les 2 lignes comme Sugarbox (version de Shaker différente ?)",
+  "verdict": "ok",
+  "why": "2026-12-21 : SHAKER 2.4 (la version des photos) joué dans Sugarbox donne la page de la photo, caractère pour caractère ; la 2.7 ajoute ou change des tests",
   "zones": [
    {
     "on": "sb",
@@ -529,8 +529,8 @@
   "zones": []
  },
  "00C8": {
-  "verdict": "moniteur",
-  "why": "R3=#04, C-HSYNC plus courte : le rectangle est au bon endroit, compte tenu de la déformation ; seul le moniteur diffère (bande décalée de −10 px chez Sugarbox, ≈ −3 px sur la photo ; coin haut-gauche presque carré sur la photo) (validé utilisateur)",
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). R3=#04, C-HSYNC plus courte : le rectangle est au bon endroit, compte tenu de la déformation ; seul le moniteur diffère (bande décalée de −10 px chez Sugarbox, ≈ −3 px sur la photo ; coin haut-gauche presque carré sur la photo) (validé utilisateur)",
   "zones": [
    {
     "on": "sb",
@@ -551,8 +551,8 @@
   ]
  },
  "00C9": {
-  "verdict": "moniteur",
-  "why": "R3=#05, C-HSYNC plus courte : le rectangle est au bon endroit, compte tenu de la déformation ; seul le moniteur diffère (bande décalée de −12 px chez Sugarbox, ≈ −6 px sur la photo ; coin haut-gauche presque carré sur la photo) (validé utilisateur)",
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). R3=#05, C-HSYNC plus courte : le rectangle est au bon endroit, compte tenu de la déformation ; seul le moniteur diffère (bande décalée de −12 px chez Sugarbox, ≈ −6 px sur la photo ; coin haut-gauche presque carré sur la photo) (validé utilisateur)",
   "zones": [
    {
     "on": "sb",

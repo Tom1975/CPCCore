@@ -20,12 +20,12 @@
   "why": "même image (motifs, positions, texte)"
  },
  "03A5": {
-  "verdict": "doute",
-  "why": "colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
  },
  "03A6": {
-  "verdict": "doute",
-  "why": "une seule colonne étroite magenta ; la photo en montre deux (vert clair puis sombre). La couleur de cette colonne change d'une image à l'autre sur cette page. À mesurer sur le 6128 CRTC 1"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). une seule colonne étroite magenta ; la photo en montre deux (vert clair puis sombre). La couleur de cette colonne change d'une image à l'autre sur cette page. À mesurer sur le 6128 CRTC 1"
  },
  "03A7": {
   "verdict": "ok",
@@ -625,11 +625,11 @@
  },
  "00C1": {
   "verdict": "ok",
-  "why": "effet moniteur reproduit (coin arrondi, bord biseauté, encoche du cadre) ; rectangle aux mêmes étiquettes que la photo"
+  "why": "2026-12-21 : seconde C-HSYNC du CRTC 1 quand C0=R2 tombe sur la fin de la HSYNC (15.3.4) : la bande part à droite, comme sur la photo (l'ancienne référence, à gauche, était validée à tort)"
  },
  "00C2": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
  },
  "00C4": {
   "verdict": "ok",
@@ -648,12 +648,12 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté, encoche du cadre) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C8": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
  },
  "00C9": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0)"
  },
  "00CA": {
   "verdict": "ok",
@@ -664,8 +664,8 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté, encoche du cadre) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C3": {
-  "verdict": "doute",
-  "why": "2026-11-17, SHAKE27A désassemblé : la page actuelle a un test de plus que la photo (« PREV R9=7 R4=1 >> UPD R9=0, UPD R4=0 », chaîne en #9E98), affiché aussi par Amspirit-lite et Syntax Error : la photo vient d'une version plus ancienne de SHAKER. Les valeurs C0vsio (CRTC 1 : 3F=01 contre 00) ne sont pas comparables sans la même version ; à refaire sur un vrai CPC avec SHAKER 2.7"
+  "verdict": "ok",
+  "why": "2026-12-21 : SHAKER 2.4 (la version des photos) joué dans Sugarbox donne la page de la photo, caractère pour caractère ; la 2.7 ajoute ou change des tests. Correctif : R4 = C4 écrit sur C0 = R0 = 63 de la ligne C9 = R9 termine la trame (3F=00)"
  },
  "008D": {
   "verdict": "ok",

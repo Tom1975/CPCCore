@@ -208,12 +208,12 @@
   "why": "INTERLACE C4/C9 COUNTERS en base 5 (R9E57, comme la photo SHAKER 2.2 : UPD R9=5) : résultat du test C9=1, AUTOSYNC #2B/#00 comme la photo"
  },
  "0180": {
-  "verdict": "ko",
-  "why": "base 5, parité paire, écran du test C9=2. SHAKE27B #7607 : R9=5 en C0=#14 puis R8=3 en C0=#22 sur la ligne C4=6, C9=x (x=0..7), sortie R8=0 puis R9=7 à instant fixe. Résultat (AUTOSYNC affiché à la page suivante) photo / Sugarbox, x=0..7 : 2B00 2B00 2602 2602 2A02 2602 2602 2602 / 2B00 2B00 2B00 2602 2602 2A02 2602 2602. La photo est notre séquence retardée d'une ligne : la 1re ligne après l'écriture compare C9 à R9 (5), le régime doublé suit ; la ligne d'entrée ne finit pas le caractère même avec C9=R9=5, contre le §19.8.1. La parité impaire et les séries R9=6 sont justes avec le même modèle. Photos SHAKER 2.2 : non forcé, mesure dans RealCpc/README.md (partie 3)"
+  "verdict": "ok",
+  "why": "INTERLACE C4/C9 COUNTERS en base 5, parité paire : longueur de chaque bande mesurée sur la photo, identique à la ligne près (ligne paire en plus d'un R9 impair, retardée d'une ligne)"
  },
  "0181": {
-  "verdict": "ko",
-  "why": "base 5, parité paire, résultat C9=2. SHAKE27B #7607 : R9=5 en C0=#14 puis R8=3 en C0=#22 sur la ligne C4=6, C9=x (x=0..7), sortie R8=0 puis R9=7 à instant fixe. Résultat (AUTOSYNC affiché à la page suivante) photo / Sugarbox, x=0..7 : 2B00 2B00 2602 2602 2A02 2602 2602 2602 / 2B00 2B00 2B00 2602 2602 2A02 2602 2602. La photo est notre séquence retardée d'une ligne : la 1re ligne après l'écriture compare C9 à R9 (5), le régime doublé suit ; la ligne d'entrée ne finit pas le caractère même avec C9=R9=5, contre le §19.8.1. La parité impaire et les séries R9=6 sont justes avec le même modèle. Photos SHAKER 2.2 : non forcé, mesure dans RealCpc/README.md (partie 3)"
+  "verdict": "ok",
+  "why": "INTERLACE C4/C9 COUNTERS en base 5, parité paire : même AUTOSYNC que la photo"
  },
  "0182": {
   "verdict": "ok",
@@ -224,20 +224,20 @@
   "why": "INTERLACE C4/C9 COUNTERS en base 5 (R9E57, comme la photo SHAKER 2.2 : UPD R9=5) : mêmes valeurs AUTOSYNC et mêmes bandes que la photo"
  },
  "0184": {
-  "verdict": "ko",
-  "why": "base 5, parité paire, écran du test C9=4. SHAKE27B #7607 : R9=5 en C0=#14 puis R8=3 en C0=#22 sur la ligne C4=6, C9=x (x=0..7), sortie R8=0 puis R9=7 à instant fixe. Résultat (AUTOSYNC affiché à la page suivante) photo / Sugarbox, x=0..7 : 2B00 2B00 2602 2602 2A02 2602 2602 2602 / 2B00 2B00 2B00 2602 2602 2A02 2602 2602. La photo est notre séquence retardée d'une ligne : la 1re ligne après l'écriture compare C9 à R9 (5), le régime doublé suit ; la ligne d'entrée ne finit pas le caractère même avec C9=R9=5, contre le §19.8.1. La parité impaire et les séries R9=6 sont justes avec le même modèle. Photos SHAKER 2.2 : non forcé, mesure dans RealCpc/README.md (partie 3)"
+  "verdict": "ok",
+  "why": "INTERLACE C4/C9 COUNTERS en base 5, parité paire : longueur de chaque bande mesurée sur la photo, identique à la ligne près (ligne paire en plus d'un R9 impair, retardée d'une ligne)"
  },
  "0185": {
-  "verdict": "ko",
-  "why": "base 5, parité paire, résultat C9=4. SHAKE27B #7607 : R9=5 en C0=#14 puis R8=3 en C0=#22 sur la ligne C4=6, C9=x (x=0..7), sortie R8=0 puis R9=7 à instant fixe. Résultat (AUTOSYNC affiché à la page suivante) photo / Sugarbox, x=0..7 : 2B00 2B00 2602 2602 2A02 2602 2602 2602 / 2B00 2B00 2B00 2602 2602 2A02 2602 2602. La photo est notre séquence retardée d'une ligne : la 1re ligne après l'écriture compare C9 à R9 (5), le régime doublé suit ; la ligne d'entrée ne finit pas le caractère même avec C9=R9=5, contre le §19.8.1. La parité impaire et les séries R9=6 sont justes avec le même modèle. Photos SHAKER 2.2 : non forcé, mesure dans RealCpc/README.md (partie 3)"
+  "verdict": "ok",
+  "why": "INTERLACE C4/C9 COUNTERS en base 5, parité paire : même AUTOSYNC que la photo"
  },
  "0186": {
-  "verdict": "ko",
-  "why": "base 5, parité paire, écran du test C9=5. SHAKE27B #7607 : R9=5 en C0=#14 puis R8=3 en C0=#22 sur la ligne C4=6, C9=x (x=0..7), sortie R8=0 puis R9=7 à instant fixe. Résultat (AUTOSYNC affiché à la page suivante) photo / Sugarbox, x=0..7 : 2B00 2B00 2602 2602 2A02 2602 2602 2602 / 2B00 2B00 2B00 2602 2602 2A02 2602 2602. La photo est notre séquence retardée d'une ligne : la 1re ligne après l'écriture compare C9 à R9 (5), le régime doublé suit ; la ligne d'entrée ne finit pas le caractère même avec C9=R9=5, contre le §19.8.1. La parité impaire et les séries R9=6 sont justes avec le même modèle. Photos SHAKER 2.2 : non forcé, mesure dans RealCpc/README.md (partie 3)"
+  "verdict": "ok",
+  "why": "INTERLACE C4/C9 COUNTERS en base 5, parité paire : longueur de chaque bande mesurée sur la photo, identique à la ligne près (ligne paire en plus d'un R9 impair, retardée d'une ligne)"
  },
  "0187": {
-  "verdict": "ko",
-  "why": "base 5, parité paire, résultat C9=5. SHAKE27B #7607 : R9=5 en C0=#14 puis R8=3 en C0=#22 sur la ligne C4=6, C9=x (x=0..7), sortie R8=0 puis R9=7 à instant fixe. Résultat (AUTOSYNC affiché à la page suivante) photo / Sugarbox, x=0..7 : 2B00 2B00 2602 2602 2A02 2602 2602 2602 / 2B00 2B00 2B00 2602 2602 2A02 2602 2602. La photo est notre séquence retardée d'une ligne : la 1re ligne après l'écriture compare C9 à R9 (5), le régime doublé suit ; la ligne d'entrée ne finit pas le caractère même avec C9=R9=5, contre le §19.8.1. La parité impaire et les séries R9=6 sont justes avec le même modèle. Photos SHAKER 2.2 : non forcé, mesure dans RealCpc/README.md (partie 3)"
+  "verdict": "ok",
+  "why": "INTERLACE C4/C9 COUNTERS en base 5, parité paire : même AUTOSYNC que la photo"
  },
  "0188": {
   "verdict": "ok",
@@ -280,8 +280,8 @@
   "why": "INTERLACE C4/C9 COUNTERS en base 5 (R9E57, comme la photo SHAKER 2.2 : UPD R9=5) : mêmes valeurs AUTOSYNC et mêmes bandes que la photo"
  },
  "0127": {
-  "verdict": "doute",
-  "why": "base 5 : la page affiche l'AUTOSYNC du test passé juste avant, qui dépend de l'ordre de passage (photo SHAKER 2.2 : #29/#04 ou #2B/#05 ; Sugarbox : #xx ou #2B/#01) ; le reste de la page est identique"
+  "verdict": "ok",
+  "why": "2026-12-21 : page identique ; l'AUTOSYNC est celui du dernier test joué avant cette série (#03F0 chez nous, conforme à sa photo ; une autre base sur la photo : #013C y affiche #xx, la série a été lancée à part)"
  },
  "0128": {
   "verdict": "ok",
@@ -357,11 +357,11 @@
  },
  "013A": {
   "verdict": "ok",
-  "why": "INTERLACE C4/C9 COUNTERS en base 5 (R9E57, comme la photo SHAKER 2.2 : UPD R9=5) : mêmes valeurs AUTOSYNC et mêmes bandes que la photo"
+  "why": "2026-12-21 : 9,4 rangées sous la bande avant correctif, 9 sur la photo. R8=0 écrit sur la ligne en plus (R9=5, C9=3) termine la rangée : l'égalité C9=R9 retardée d'une ligne ne dépend plus de R8"
  },
  "03ED": {
-  "verdict": "doute",
-  "why": "base 5 : la page affiche l'AUTOSYNC du test passé juste avant, qui dépend de l'ordre de passage (photo SHAKER 2.2 : #29/#04 ou #2B/#05 ; Sugarbox : #xx ou #2B/#01) ; le reste de la page est identique"
+  "verdict": "ok",
+  "why": "2026-12-21 : AUTOSYNC du test #013A, R4=#2B R5=#05 comme la photo depuis le correctif de la sortie de l'IVM sur la ligne en plus"
  },
  "03EE": {
   "verdict": "ok",
@@ -436,12 +436,12 @@
   "why": "même image (motifs, positions, texte)"
  },
  "019A": {
-  "verdict": "doute",
-  "why": "page encore en train de se caler au moment du code (2 trames mêlées) ; photo stable, Amspirit-lite aussi en transition. Délai de table 3 images"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). page encore en train de se caler au moment du code (2 trames mêlées) ; photo stable, Amspirit-lite aussi en transition. Délai de table 3 images"
  },
  "019B": {
   "verdict": "doute",
-  "why": "photo : page pâle avec du texte en haut ; Sugarbox et Amspirit-lite : tout noir. Page en transition"
+  "why": "2026-12-21 : test prévu pour le CRTC 2. Sugarbox (2.4 et 2.7) : quelques images claires avec le titre sur une ligne par rangée, puis noir stable (C4 déborde). Photo : 40 % d'écran clair avec le titre lisible, puis noir. Code SHAKER 2.2 indisponible ; vidéo demandée (README RealCpc, partie 2)"
  },
  "019C": {
   "verdict": "ok",
@@ -636,8 +636,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01E3": {
-  "verdict": "doute",
-  "why": "texte coloré chez Sugarbox alors que photo et Amspirit-lite ont le texte normal ; le texte coloré est juste sur #01E0 #01E1 #01E4 #01E5. La page change d'une image à l'autre"
+  "verdict": "ok",
+  "why": "2026-12-21 : texte normal après la barre, comme la photo. OUTI fait tomber la broche HSYNC au début de la 2e µs : H06 du Gate Array est remis à 0, le mode n'est pas pris (14.5.4)"
  },
  "01E4": {
   "verdict": "ok",

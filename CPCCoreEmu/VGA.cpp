@@ -338,6 +338,23 @@ void GateArray::FinalizeBlock()
    }
    hsync_pin_last_ = pin;
 
+   // CRTC 1, C0 == R2 where the HSYNC ends (15.3.4) : the pin falls and rises again on the same pixel. The black goes on
+   // but H06 is reset : the C-HSYNC in progress is cut and another one starts 2 us later (SHAKER D #030E, band leaning
+   // on the CRTC 1 only)
+   if (crtc_->hsync_pin_restart_previous_ && nb_black_edges_ + 2 <= 8)
+   {
+      const unsigned char pixel = (unsigned char)crtc_->HSyncPinEdge(true, 0);
+      int at = nb_black_edges_;
+      while (at > 0 && black_edges_[at - 1].pixel > pixel)
+      {
+         black_edges_[at + 1] = black_edges_[at - 1];
+         --at;
+      }
+      black_edges_[at] = { pixel, false };
+      black_edges_[at + 1] = { pixel, true };
+      nb_black_edges_ += 2;
+   }
+
    // C-HSYNC (16.2.2, 16.2.3) : H06 counts the characters of the GATE ARRAY while the HSYNC pin is high ;
    // SIG_GA_HSYNC goes high when H06 reaches 2, 1 pixel before the end of the 2nd microsecond (pixel 3 of
    // the 2nd block after the one of the rising edge), and low 1 pixel after the end of the HSYNC, or when
@@ -724,7 +741,14 @@ void GateArray::TickSignals()
    }
    sig_handler_->pri_changed_ = false;
    // Begin of HSYNC
-   if ((h_old_sync_ == false && sig_handler_->h_sync_ == true))
+   if (h_old_sync_ && sig_handler_->h_sync_ && crtc_->hsync_restart_)
+   {
+      // CRTC 1 : the pin fell and rose again on the start of this character (15.3.4), H06 restarts from 0
+      hsync_ = true;
+      hsync_counter_ = 0;
+      mode_window_ = false;
+   }
+   else if ((h_old_sync_ == false && sig_handler_->h_sync_ == true))
    {
       hsync_ = true;
       // HSYNC started during the previous character (R2 written on C0=R2, 14.7.1) : H06 counts it,
@@ -740,10 +764,11 @@ void GateArray::TickSignals()
    // HSYNC of 1 us does not change it (9.3.1). A write during such a microsecond is taken at its end.
    // (An older note said that taking it after the 1st microsecond broke "Imperial Mahjong".)
    // The mode latch is enabled from H06 = 2, at the end of the 2nd character of the HSYNC (like SIG_GA_HSYNC,
-   // 16.2.2) : a fall of the pin inside that character (R3.JIT on the 2nd microsecond) resets H06 before, the
-   // mode is not taken (9.3.4.1 : 1.25 us is not enough, 2.25 us is)
+   // 16.2.2) : the pin low resets H06, so a fall anywhere in that character resets it before, the mode is not taken :
+   // R3.JIT (OUT (C),r8, 1.25 us, 9.3.4.1), or R3 = 1 written by an OUTI on its first T-state, where the pin falls
+   // with the start of the character (1 us, 14.5.4.1, 14.5.4.2, SHAKER B #01E3)
    const unsigned char quarters = crtc_->hsync_quarters_previous_;
-   if (hsync_counter_ == 2 && (quarters & 0x1) != 0 && (quarters & 0x8) == 0)
+   if (hsync_counter_ == 2 && (quarters & 0x8) == 0)
    {
       mode_window_ = false;
    }
