@@ -45,6 +45,7 @@ TEST(DiskFormat, Kryoflux)
    ASSERT_EQ(0, disk_builder.LoadDisk(TestWorkspace::Fixture("res/After Burner/track00.0.raw").c_str(), d1));
 
    char name[256];
+   const unsigned int loaded_tracks = d1->side_[0].nb_tracks;
    d1->side_[0].nb_tracks = 42; // HACK : Set number of tracks to 42 (not default of 43)
 
    std::vector<FormatType::TrackItem> buffer_list;
@@ -72,9 +73,11 @@ TEST(DiskFormat, Kryoflux)
 
    ASSERT_EQ(0, disk_builder.LoadDisk(buffer_list, d2));
 
-   ASSERT_EQ(true, (d1->CompareToDisk(d2, true) == 0));
+   EXPECT_EQ(true, (d1->CompareToDisk(d2, true) == 0));
+   d1->side_[0].nb_tracks = loaded_tracks;   // all its tracks are freed
    delete d1;
    delete d2;
+   for (auto& item : buffer_list) delete[] item.buffer;
 }
 
 /////////////////////////////////////////////////////////////
@@ -178,6 +181,7 @@ TEST(DiskConversion, Kryoflux2IPF)
    ASSERT_EQ(0, disk_builder.LoadDisk("Kryoflux2IPF.IPF", d2));
    ASSERT_EQ(true, (d1->CompareToDisk(d2, false) == 0));
    delete d2;
+   delete d1;
 }
 
 TEST(DiskConversion, CTRAW2IPF)

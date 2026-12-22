@@ -11,6 +11,26 @@ FormatTypeDSK::FormatTypeDSK()
 
 FormatTypeDSK::~FormatTypeDSK()
 {
+   ReleaseSides();
+}
+
+void FormatTypeDSK::ReleaseSides()
+{
+   for (Side& s : side_)
+   {
+      if (s.tracks != nullptr)
+      {
+         for (unsigned int t = 0; t < s.nb_tracks; t++)
+         {
+            if (s.tracks[t].sectors == nullptr) continue;
+            for (unsigned int k = 0; k < s.tracks[t].nb_sector; k++) delete[] s.tracks[t].sectors[k].data;
+            delete[] s.tracks[t].sectors;
+         }
+         delete[] s.tracks;
+      }
+      s.tracks = nullptr;
+      s.nb_tracks = 0;
+   }
 }
 
 bool FormatTypeDSK::CanLoad(const char* file_path)
@@ -71,6 +91,7 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
    // The disk information block is 0x100 bytes; anything shorter is not a DSK.
    if (buffer != nullptr && size >= 0x100 && memcmp(buffer, "MV - CPC", 8) == 0)
    {
+      ReleaseSides();
       IDisk* new_disk = new IDisk();
 
       // Name of creator : don't read
@@ -143,7 +164,7 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
          side_[i].tracks[tn].nb_sector = header[0x15] > 29 ? 29 : header[0x15];
          side_[i].tracks[tn].gap3 = header[0x16];
          side_[i].tracks[tn].gap3_filter = 0x4E; // header [0x17];
-         side_[i].tracks[tn].sectors = new Sector[side_[i].tracks[tn].nb_sector];
+         side_[i].tracks[tn].sectors = new Sector[side_[i].tracks[tn].nb_sector]();
          // Sector info
          for (k = 0; k < side_[i].tracks[tn].nb_sector; k++)
          {
@@ -177,7 +198,7 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
       // Fill the MFM structure
       for (int side = 0; side < new_disk->nb_sides_; side++)
       {
-         new_disk->side_[side].tracks = new IDisk::MFMTrack[side_[side].nb_tracks < 42 ? 42 : side_[side].nb_tracks];
+         new_disk->side_[side].tracks = new IDisk::MFMTrack[side_[side].nb_tracks < 42 ? 42 : side_[side].nb_tracks]();
          new_disk->side_[side].nb_tracks = side_[side].nb_tracks;
 
          for (unsigned int track = 0; track < new_disk->side_[side].nb_tracks; track++)
@@ -201,21 +222,11 @@ int FormatTypeDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
 
             FillTrack(new_disk->side_[side].tracks[track].revolution[0].bitfield, side, track);
          }
-         if (new_disk->side_[side].nb_tracks < 42)
-         {
-            for (unsigned int track = new_disk->side_[side].nb_tracks; track < 42; track++)
-            {
-               new_disk->side_[side].tracks[track].nb_revolutions = 1; // Only one for DSK files
-               new_disk->side_[side].tracks[track].revolution = new IDisk::Revolution[1];
-
-               new_disk->side_[side].tracks[track].revolution[0].size = DEFAULT_TRACK_SIZE * 16;
-               new_disk->side_[side].tracks[track].revolution[0].bitfield = new unsigned char[new_disk->side_[side].
-                  tracks[track].revolution[0].size];
-               memset(new_disk->side_[side].tracks[track].revolution[0].bitfield, 0, DEFAULT_TRACK_SIZE * 16);
-            }
-         }
+         // Past the last track of the image : unformatted (IDisk::GetNextBit). Before, revolutions were built there too,
+         // but nb_tracks was not raised : nothing read them and they were never freed
       }
       new_disk->CreateTrackFromMultiRevolutions();
+      ReleaseSides();
 
       created_disk = new_disk;
 

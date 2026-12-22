@@ -87,6 +87,14 @@ Run (Windows):
 .\build\UnitTests\Release\unitTests.exe
 ```
 
+Screen comparisons: a test looks for its reference picture during 100 time slices. Two environment variables help
+when it fails or when a reference has to be made again:
+
+| Variable | Effect |
+|---|---|
+| `CPCCORE_TEST_SAVE_DIR` | the picture obtained, after the comparison window, is saved there (to see what went wrong) |
+| `CPCCORE_TEST_RECORD_DIR` | the picture at the start of the comparison window is saved there and the test stops: copy it over the reference (works on animated screens) |
+
 ---
 
 ## CMake options

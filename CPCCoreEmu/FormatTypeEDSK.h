@@ -109,7 +109,10 @@ private:
                                   unsigned int* returned_offset_first_sync_before_idam, bool first_sector);
 
    int nb_tracks_;
-   Side side_[2]; // Max two side
+   Side side_[2] = {}; // Max two side
+
+   // The sectors read from the image are only needed while the disk is built : freed after, and before a new load
+   void ReleaseSides();
 
    bool extended_offset_;
 };
