@@ -156,8 +156,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "00F5": {
-  "verdict": "ko",
-  "why": "Sugarbox : page coupée en deux avec une bande noire en bas ; photo, Amspirit et Amspirit-lite : colonnes continues jusqu'à la bande bleue"
+  "verdict": "ok",
+  "why": "2026-12-21 : page animée, pas une erreur. Trame de 281 à 302 lignes pour une boucle de 312 : la bande mauve descend d'environ 28 lignes par trame ; la photo montre la même chose (bande de la trame précédente, pâle, juste au-dessus). À la même phase (22e trame après le SSM), motifs identiques à la photo"
  },
  "00F6": {
   "verdict": "ok",
@@ -248,8 +248,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "019B": {
-  "verdict": "doute",
-  "why": "Sugarbox et Amspirit-lite : colonnes hachurées larges ; photo, Amspirit, WinAPE, CPC-EC : trois colonnes fines. Blocs de texte dans un autre ordre. Page en transition"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). Sugarbox et Amspirit-lite : colonnes hachurées larges ; photo, Amspirit, WinAPE, CPC-EC : trois colonnes fines. Blocs de texte dans un autre ordre. Page en transition"
  },
  "019C": {
   "verdict": "ok",
@@ -460,8 +460,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01E3": {
-  "verdict": "doute",
-  "why": "texte coloré chez Sugarbox ; photo, Amspirit et Amspirit-lite : texte normal et colonne noire plus étroite ; même cas que B_0"
+  "verdict": "ok",
+  "why": "2026-12-21 : texte normal après la barre et même barre que la photo (déjà juste avant le correctif des CRTC 0 et 2)"
  },
  "01E4": {
   "verdict": "ok",
@@ -484,8 +484,8 @@
   "why": "capture prise à l'émission du code, pendant le passage du test B au test C : pas comparable à la photo. Page établie (environ 6 s après #01D7) = photo du site et du CRTC 1 de l'utilisateur (hexa en haut, un bloc A00/B00, texte dessous). Le CRTC 1 alterne deux trames une sur deux (parité après R.F.D., modèle P9) : la page scintille aussi sur le vrai CPC (constaté le 2026-12-02)."
  },
  "01D7": {
-  "verdict": "ko",
-  "why": "zone du haut en hexa (texte sur la photo) et trou horizontal dans le bloc hexa, absent de la photo"
+  "verdict": "ok",
+  "why": "RFD CRTC 1 TEST C : deux trames alternées (parité après R.F.D.). Capturées en fin de balayage, elles sont identiques aux photos #01D6 et #01D7. L'image de la suite mélange les deux : elle est prise au milieu du balayage (haut de la trame en cours, bas de la précédente)"
  },
  "01D8": {
   "verdict": "ok",
@@ -505,15 +505,15 @@
  },
  "0216": {
   "verdict": "ko",
-  "why": "STATUS : le bit 6 (registre crayon optique plein) est corrigé, statuts identiques à la photo (20/00). Reste « READ VALUE » : SHAKER fait IN A,(C) sur &BD1F (port d'écriture : le CRTC voit un cycle d'écriture et ne pilote pas le bus) ; photo #7F, Sugarbox #1F (dernier octet du bus). Bus flottant non modélisé, pas d'explication du bit 7 à 0"
+  "why": "READ VALUE : #7F sur la photo, #FF chez Sugarbox ; le reste de la page est identique (vérifié aussi avec SHAKER 2.4). Lecture sur un port d'écriture du CRTC : aucun circuit ne pilote le bus. Mesure demandée (README RealCpc, partie 2)"
  },
  "01E8": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox ; carré cyan large sur la photo, étroit chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01E9": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox ; carré cyan étroit sur la photo, large chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01EA": {
   "verdict": "ok",
@@ -524,32 +524,32 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01EC": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01ED": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01EE": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01EF": {
-  "verdict": "doute",
-  "why": "R4 SYNC #2B sur la photo (lecture floue), #2A chez Sugarbox"
+  "verdict": "ok",
+  "why": "FLASHING COLOR : le carré cyan alterne large et étroit entre les deux codes, sur la photo comme chez Sugarbox ; R4 SYNC #2B des deux côtés"
  },
  "01DA": {
-  "verdict": "doute",
-  "why": "photo propre en C9=1 ; Sugarbox C9=0 avec du bruit : question posée à Longshot"
+  "verdict": "ok",
+  "why": "R5 SCANNER : C0 et C9 défilent tout seuls. À l'étape C0=#3F, C9=1 des photos, Sugarbox donne les mêmes trames : bruit jusqu'en bas (#01DC), 4 rangées de bruit puis titre répété (#01DB) ; page propre juste avant (#01DA)"
  },
  "01DB": {
-  "verdict": "doute",
-  "why": "C9=1 sur la photo, C9=0 chez Sugarbox : question posée à Longshot"
+  "verdict": "ok",
+  "why": "R5 SCANNER : C0 et C9 défilent tout seuls. À l'étape C0=#3F, C9=1 des photos, Sugarbox donne les mêmes trames : bruit jusqu'en bas (#01DC), 4 rangées de bruit puis titre répété (#01DB) ; page propre juste avant (#01DA)"
  },
  "01DC": {
-  "verdict": "doute",
-  "why": "C9=1 sur la photo, C9=0 chez Sugarbox : question posée à Longshot"
+  "verdict": "ok",
+  "why": "R5 SCANNER : C0 et C9 défilent tout seuls. À l'étape C0=#3F, C9=1 des photos, Sugarbox donne les mêmes trames : bruit jusqu'en bas (#01DC), 4 rangées de bruit puis titre répété (#01DB) ; page propre juste avant (#01DA)"
  },
  "01E7": {
   "verdict": "ok",

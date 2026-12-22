@@ -268,8 +268,8 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C2": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
  },
  "00C4": {
   "verdict": "ok",
@@ -288,12 +288,12 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C8": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
  },
  "00C9": {
-  "verdict": "moniteur",
-  "why": "rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). rectangles au bon endroit compte tenu de la déformation ; seul le décalage AFC du moniteur diffère (comme sur CRTC 0/1)"
  },
  "00CA": {
   "verdict": "ok",
@@ -304,8 +304,8 @@
   "why": "effet moniteur reproduit (coin arrondi, bord biseauté) ; rectangle aux mêmes étiquettes que la photo"
  },
  "00C3": {
-  "verdict": "doute",
-  "why": "2026-11-17, SHAKE27A désassemblé : la page actuelle a un test de plus que la photo (« PREV R9=7 R4=1 >> UPD R9=0, UPD R4=0 », chaîne en #9E98), affiché aussi par Amspirit-lite et Syntax Error : la photo vient d'une version plus ancienne de SHAKER. Les valeurs C0vsio (CRTC 1 : 3F=01 contre 00) ne sont pas comparables sans la même version ; à refaire sur un vrai CPC avec SHAKER 2.7"
+  "verdict": "ok",
+  "why": "2026-12-21 : SHAKER 2.4 (la version des photos) joué dans Sugarbox donne la page de la photo, caractère pour caractère ; la 2.7 ajoute ou change des tests. Correctif : R4 = C4 écrit sur C0 = R0 = 63 de la ligne C9 = R9 termine la trame (3F=00)"
  },
  "0092": {
   "verdict": "ok",
@@ -336,8 +336,8 @@
   "why": "2026-11-17, VMA' du CRTC 2 : R1=0 au début d'une ligne C9=R9 (hors DL) ne charge plus le compteur de la ligne précédente : damier sous les bandes, plus de texte en bas, comme la photo"
  },
  "0099": {
-  "verdict": "doute",
-  "why": "2026-11-17, C0 == R1 échantillonné en fin de caractère avec le R1 écrit pendant celui-ci (17.3, 17.5.1) : écran en bordure et trait au milieu comme la photo ; ligne de titre décalée (texte à partir du milieu, « OUT) » à gauche), illisible sur la photo : VMA' du CRTC 2 avec R1=0 (17.4.3) à vérifier"
+  "verdict": "ok",
+  "why": "2026-12-21 : la photo vient d'une version antérieure de SHAKER, où R1=64 est écrit sur C4=24, C9=7, C0=1 (VMA' reste 960) au lieu de C4=25, C9=0, C0=16 en 2.7 (VMA' = 1000). SHAKER 2.4 joué dans Sugarbox donne la bande noire sans texte de la photo ; 2.7 montre le titre 24 caractères plus loin, conforme au 17.4.3"
  },
  "009A": {
   "verdict": "ok",
@@ -348,8 +348,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "009C": {
-  "verdict": "ko",
-  "why": "1re ligne pointillée : la répartition du noir dans les segments diffère de la photo (Sugarbox : segments 1-2, 6, 8-10, 12-22) ; même défaut que sur CRTC 0 (validé utilisateur)",
+  "verdict": "ok",
+  "why": "alternance border / octet de R6=0 (18.3.2) : octet affiché en second, conforme à la photo : les tirets montrent les caractères impairs du titre",
   "zones": [
    {
     "on": "sb",
@@ -394,12 +394,12 @@
   "why": "même image (motifs, positions, texte)"
  },
  "00AD": {
-  "verdict": "ko",
-  "why": "R6=0/FF écrits de C0=4 à 32 de chaque ligne additionnelle (R4=36, R5=16). Trace : la ligne DL (C4=36, C9=7) charge VMA' avec R12/R13, les lignes additionnelles (C4=37, 38) affichent #3000/#3028, d'où le texte en double ; R6=0 ne vaut jamais C4. La photo n'affiche le texte qu'une fois. Essayé : DL suivie de lignes additionnelles ne charge pas R12/R13 → 41 KO sur CRTC 2, réfuté. Aucune explication par le 18.2.2 (R6=C4 seulement) : à mesurer"
+  "verdict": "ok",
+  "why": "2026-12-21 : corrigé, la ligne C4=R4, C9=R9 suivie de lignes additionnelles ne prend plus R12/R13 (17.4.3) : texte une seule fois, comme la photo"
  },
  "00AE": {
   "verdict": "ok",
-  "why": "R6=R4+1/FF en V.ADJ : titre en haut de la zone blanche et texte replié en bas, comme la photo (corrigé par un correctif précédent, revu 2026-11-17)"
+  "why": "2026-12-21 : plus de morceau de titre à gauche de la première ligne additionnelle, comme la photo"
  },
  "008A": {
   "verdict": "ok",

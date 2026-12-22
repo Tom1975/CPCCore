@@ -18,6 +18,10 @@ alternent tous les 0,5 µs (§18.3.2 du compendium). Le lab a mesuré ce que le 
 moitié image et moitié border (`#00`), border (`#30`). Sugarbox le fait depuis la correction de `CRTC::ClockDispTmg`
 (décembre 2026). Avant, il affichait le border à la place de l'image, comme AMSpiriT et ACE-DL.
 
+Dans chaque caractère, le border vient en premier et l'octet affiché ensuite. Les couleurs des raies le montrent sur les
+photos des CRTC 0 et 2 : cyan, vert et jaune dans la fenêtre, jamais rouge ni magenta. Les références ont été corrigées
+le 21 décembre 2026 (elles montraient l'autre octet).
+
 ## La ROM
 
 À l'allumage, elle affiche le type de CRTC et ses mesures (`Values` : R12 relu, longueur de la VSYNC, interruptions avec

@@ -2577,7 +2577,42 @@ TEST(Compendium_21, AsicStatus2Bits0And4OverAFrame)
    }
 }
 
-// Status 2 bit 4 is the output of the magnitude comparator "C5 next >= R5" that ends the additional lines
+// 21.3.4.2 in IVM (SHAKER D #03E1, #03E2, #03E4) : R9 = 6, R5 = 0, every C9 of an even and of an odd frame. Bit 5 is the
+// output of the comparator C9 >= R9 that ends the character : 0 on C9 = 6 (even frame) and on C9 = 7 (odd frame), and
+// bit 7 follows it on C0 = R0. Bit 4 compares C9 with the number of lines to add, 1 on the even frames (19.6.4) : 0 on
+// C9 = 0 of the even frames only (PROVISIONAL, RealCpc README P7).
+TEST(Compendium_21, AsicStatus2InInterlaceVideoMode)
+{
+   for (CRTC::TypeCRTC type : kAsicTypes)
+   {
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, type);
+      WriteRegister(crtc, 9, 6);
+      WriteRegister(crtc, 8, 3);
+      AdvanceMicroseconds(crtc, 3 * 19968);
+      for (int frame = 0; frame < 2; ++frame)
+      {
+         const int parity = (frame == 0) ? 0 : 1;
+         ASSERT_TRUE(ReachLine(crtc, 10, parity));
+         for (int c9 = parity; c9 < 8; c9 += 2)
+         {
+            for (int c0 = 0; c0 < 64; ++c0)
+            {
+               SCOPED_TRACE(testing::Message() << TypeName(type) << ", C9 = " << c9 << ", C0 = " << c0);
+               ASSERT_EQ(c9, crtc.vlc_);
+               ASSERT_EQ(parity == 0, crtc.even_field_);
+               const unsigned char s = ReadStatus(crtc, 11);
+               EXPECT_EQ(c9 >= 6, (s & 0x20) == 0);
+               EXPECT_EQ((c9 >= 6 && c0 == 63) || (c9 == 0 && c0 < 63), (s & 0x80) != 0);
+               if (c0 < 63) EXPECT_EQ(c9 == 0, (s & 0x10) == 0);
+               Advance(crtc);
+            }
+         }
+      }
+   }
+}
+
+// Status 2 bit 4 is the output of the magnitude comparator "C9 next >= R5" that ends the additional lines
 // (PROVISIONAL, RealCpc README P7) : on the additional line C5 = 3 (R4 = 37, R5 = 8), R5 written to 3 sets it at once
 // on every character ; R5 = 4 sets it on the last character of the line only (C5 next = 4)
 TEST(Compendium_21, AsicStatus2Bit4FollowsTheAdditionalLineComparator)
@@ -3097,9 +3132,9 @@ TEST(CRTC_Compendium, Crtc0R0ZeroAlternatesBytes)
 }
 
 // 18.3.2 : R6 = 0 on the first line of a frame (C4 = C9 = 0), CRTC 0 and 2 : the
-// R6 border is set (C4 = R6) and cleared (new frame) on each character : the
-// first byte is displayed, the second one is border, as long as the R1 border is
-// not active. From the second line the R6 border stays. CRTC 1 : R6 = 0 is a
+// R6 border is set (C4 = R6) then cleared (new frame) on each character : the
+// first byte is border, the second one is displayed (SHAKER A #009C, #009D, positions of
+// the dashes measured on the photos of CRTC 0 and 2), as long as the R1 border is not active. From the second line the R6 border stays. CRTC 1 : R6 = 0 is a
 // border (18.3.3). CRTC 3, 4 : no special case, border.
 TEST(CRTC_Compendium, R6ZeroOnTheFirstLine)
 {
@@ -3112,7 +3147,7 @@ TEST(CRTC_Compendium, R6ZeroOnTheFirstLine)
       AdvanceMicroseconds(crtc, 19968);
       ASSERT_TRUE(ReachLine(crtc, 0, 0));
       const bool conflict = (type == CRTC::HD6845S || type == CRTC::MC6845);
-      EXPECT_EQ(conflict ? "101010" : "000000", DispEnHalves(crtc, 0, 2));
+      EXPECT_EQ(conflict ? "010101" : "000000", DispEnHalves(crtc, 0, 2));
       ASSERT_TRUE(ReachLine(crtc, 0, 1));
       EXPECT_EQ("000000", DispEnHalves(crtc, 0, 2));
    }
@@ -3141,7 +3176,7 @@ TEST(Compendium_19, Crtc0SkewSwitchesTheR6ZeroAlternationOff)
       }
       s += ' ';
    }
-   EXPECT_EQ("101010 111111 000000 111111 101010 ", s);
+   EXPECT_EQ("010101 111111 000000 111111 010101 ", s);
 }
 
 // 19.2 (note) against a real CRTC 0 (cpc-crtc-lab, job 6) : the note says that with BORDER ON the interlace bits are
@@ -3781,6 +3816,68 @@ TEST(GateArray_CHSync, R3JitMovesTheEndByATState)
    EXPECT_EQ(6, chsync.length);
 }
 
+// 15.3.4, schematic p152 : R2 = 11, R3l = 10, R2 = 21 written during the HSYNC : C0 = R2 again where the HSYNC should
+// end. CRTC 1 drops the pin and raises it at once : the black goes on, but H06 restarts and a second C-HSYNC follows
+// from the 2nd microsecond (C0 = 23). CRTC 2, 3, 4 do not drop it, CRTC 0 ends its HSYNC : one C-HSYNC only.
+TEST(GateArray_CHSync, Crtc1SendsASecondOneWhenC0IsR2OnTheHSyncEnd)
+{
+   for (CRTC::TypeCRTC type : kAllTypes)
+      for (int write_c0 : { 12, 13, 17, 20 })
+      {
+         SCOPED_TRACE(testing::Message() << TypeName(type) << ", R2 written on C0 = " << write_c0);
+         CRTC crtc; CSig sig;
+         Screen(crtc, sig, type);
+         WriteRegister(crtc, 2, 11);
+         WriteRegister(crtc, 3, 0x8A);
+         ASSERT_TRUE(ReachLine(crtc, 5, 2));
+         GateArray ga;
+         ga.SetCRTC(&crtc);
+         ga.Reset();
+         std::string runs;       // C-HSYNC : start (from the block of C0 = R2 = 11, one character later on CRTC 3, 4) + length
+         int start = -1;
+         bool level = false;
+         for (int block = 0; block < 55; ++block)
+         {
+            Advance(crtc);
+            if (crtc.hcc_ == write_c0) WriteRegister(crtc, 2, 21);
+            ga.FinalizeBlock();   // block of the previous character : C0 = block
+            for (int p = 0; p < 16; ++p)
+            {
+               const bool now = ((ga.chsync_mask_ >> p) & 1) != 0;
+               const int at = (block - 11 - (IsAsicCrtc(type) ? 1 : 0)) * 16 + p;
+               if (now && !level) start = at;
+               if (!now && level) runs += std::to_string(start) + "+" + std::to_string(at - start) + " ";
+               level = now;
+            }
+         }
+         EXPECT_EQ(type == CRTC::UM6845R ? "35+64 195+64 " : "35+64 ", runs);
+      }
+}
+
+// 14.5.3, SHAKER D #030E (photos of CRTC 3 and 4) : R3l = 4 -> 8 written on each character of the HSYNC. On CRTC 0, 1, 2
+// the pin has fallen when C3l reached R3l (C0 = R2 + 4) ; on CRTC 3, 4 it goes through a register which samples the
+// comparator on the end of that character : a write there still lengthens the HSYNC. PROVISIONAL (RealCpc README, P42).
+TEST(CRTC_HSyncPin, R3lRaisedAroundTheEndOfTheHSync)
+{
+   for (CRTC::TypeCRTC type : kAllTypes)
+      for (int c0 = 47; c0 <= 53; ++c0)
+      {
+         SCOPED_TRACE(testing::Message() << TypeName(type) << ", R3 written on C0 = " << c0);
+         CRTC crtc; CSig sig;
+         Screen(crtc, sig, type);                   // R2 = 46
+         WriteRegister(crtc, 3, 0x84);
+         ASSERT_TRUE(ReachLine(crtc, 5, 2));
+         int length = 0;
+         for (int i = 0; i < 63; ++i)
+         {
+            Advance(crtc);
+            if (sig.h_sync_) ++length;
+            if (crtc.hcc_ == c0) WriteRegister(crtc, 3, 0x88);
+         }
+         EXPECT_EQ(c0 <= (IsAsicCrtc(type) ? 50 : 49) ? 8 : 4, length);
+      }
+}
+
 /////////////////////////////////////////////////////////////
 // O. CRTC 3, 4 : the ASIC tests C0 = R2 like the other CRTC, but its HSYNC pin is aligned with
 // the display, one microsecond later (14.7.2) : the interrupts of the GATE ARRAY, taken on the
@@ -4288,6 +4385,127 @@ TEST(Compendium_19, Crtc2IvmOnTheFirstLineOfAnOddFrame)
          const Line next = NextLine(crtc);
          if (odd) EXPECT_EQ(Line(0, 0), next);
          else EXPECT_NE(Line(0, 0), next);
+      }
+   }
+}
+
+// 19.4.3, 19.8.3 : CRTC 2 in IVM, VMA' is loaded with VMA on C0 = R1 only when C9.IVM == R9 without its bit 0. With
+// R9 odd that is twice per C4 (C9 = R9/2 and C9 = R9), with R9 even once : C9 = R9 comes one line before the second
+// match, and the address does not move when C4 does. SHAKER B1, R9 = 6 (#0100 to #0125).
+TEST(Compendium_19, Crtc2IvmRowPointerFollowsC9Ivm)
+{
+   struct { unsigned char r9; const char* rows; } const cases[] = {
+      { 7, "00001111" "22223333" }, { 6, "0000111" "1111222" }, { 5, "000111" "222333" }, { 4, "00011" "11122" } };
+   for (const auto& c : cases)
+   {
+      SCOPED_TRACE(testing::Message() << "R9 = " << int(c.r9));
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::MC6845);
+      WriteRegister(crtc, 9, c.r9);
+      WriteRegister(crtc, 8, 3);
+      AdvanceMicroseconds(crtc, 3 * 19968);
+      ASSERT_TRUE(ReachLine(crtc, 5, 0));
+      const unsigned short first = crtc.ma_;
+      std::string rows;   // rows of R1 characters since the first line, on each line
+      for (size_t i = 0; i < strlen(c.rows); ++i)
+      {
+         EXPECT_EQ(0, (crtc.ma_ - first) % 40);
+         rows += char('0' + (crtc.ma_ - first) / 40);
+         AdvanceUntilHccEquals(crtc, 0);
+      }
+      EXPECT_EQ(c.rows, rows);
+   }
+}
+
+// 19.8.3 : CRTC 2 in IVM, R9 = 6 written on the line C9 = 7 : C9 overflows (7 to 31, then 0) but C9.IVM has its own
+// comparator, it goes on turning from 0 to 3 and VMA' moves every 4 lines (SHAKER B1 #010C, #0121 : 12 rows on the
+// photo below the IVM band). Whatever the C0 of the write, before or after C0 = R1.
+TEST(Compendium_19, Crtc2IvmRowPointerGoesOnWhenC9Overflows)
+{
+   for (int c0 : { 1, 2, 20, 38, 39, 40, 41, 60, 62 })
+   {
+      SCOPED_TRACE(testing::Message() << "R9 = 6 written on C0 = " << c0);
+      CRTC crtc; CSig sig;
+      Screen(crtc, sig, CRTC::MC6845);
+      WriteRegister(crtc, 8, 3);
+      AdvanceMicroseconds(crtc, 3 * 19968);
+      ASSERT_TRUE(ReachLine(crtc, 5, 7));
+      const unsigned short first = crtc.ma_;
+      AdvanceUntilHccEquals(crtc, (unsigned char)c0);
+      WriteRegister(crtc, 9, 6);
+      for (int line = 1; line <= 25; ++line)
+      {
+         AdvanceUntilHccEquals(crtc, 0);
+         EXPECT_EQ(Line(5, (7 + line) & 31), Line(crtc.vcc_, crtc.vlc_));
+         EXPECT_EQ(first + 40 * (1 + (line - 1) / 4), crtc.ma_) << "line " << line;
+      }
+   }
+}
+
+// 17.4.3 : CRTC 2, VMA' takes R12/R13 on C0 = R1 of the last line of the frame. When the additional interlace line
+// follows (R5 = 0), it is that last line : it shows the character row that follows the last one, and the next frame
+// starts on the offset (SHAKER C8 #02C0 to #02C2). R8 is looked at on C0 = R1 : written later on the line C4 = R4,
+// C9 = R9, the interlace line comes but shows the offset.
+TEST(Compendium_17, Crtc2InterlaceLineShowsTheNextRow)
+{
+   for (unsigned char r8 : { 1, 3 })
+   {
+      for (int c0 : { 2, 20, 39, 40, 41, 60 })
+      {
+         SCOPED_TRACE(testing::Message() << "R8 = " << int(r8) << " written on C0 = " << c0);
+         CRTC crtc; CSig sig;
+         Screen(crtc, sig, CRTC::MC6845);
+         WriteRegister(crtc, 12, 0x30);
+         WriteRegister(crtc, 13, 0x00);
+         AdvanceMicroseconds(crtc, 2 * 19968);
+         ASSERT_TRUE(ReachLine(crtc, 38, 7));
+         if (!crtc.parity_r6_)
+         {
+            NextFrameLines(crtc);
+            ASSERT_TRUE(ReachLine(crtc, 38, 7));
+         }
+         ASSERT_TRUE(crtc.parity_r6_);
+         const unsigned short last = crtc.ma_;
+         ASSERT_EQ(0x3000 + 38 * 40, last);
+         AdvanceUntilHccEquals(crtc, (unsigned char)c0);
+         WriteRegister(crtc, 8, r8);
+         EXPECT_EQ(Line(39, 0), NextLine(crtc));
+         EXPECT_EQ(c0 < 40 ? last + 40 : 0x3000, crtc.ma_);
+         EXPECT_EQ(Line(0, 0), NextLine(crtc));
+         EXPECT_EQ(0x3000, crtc.ma_);
+      }
+   }
+}
+
+// 17.4.3, 11.2.3 : same rule with R5. The line C4 = R4, C9 = R9 followed by additional lines loads VMA' with VMA, as the
+// end of any row : the additional rows go on after the last one, then the next frame starts on the offset (SHAKER A
+// #00AD, #00AE, B #01FA to #0215, photos). R5 is looked at on C0 = R1 of that line : written later, the additional lines
+// come but start on the offset.
+TEST(Compendium_17, Crtc2AdditionalLinesShowTheNextRows)
+{
+   for (unsigned char r5 : { 1, 7, 8, 9, 16, 24 })
+   {
+      for (int c0 : { 2, 20, 39, 40, 41, 60 })
+      {
+         SCOPED_TRACE(testing::Message() << "R5 = " << int(r5) << " written on C0 = " << c0);
+         CRTC crtc; CSig sig;
+         Screen(crtc, sig, CRTC::MC6845);
+         WriteRegister(crtc, 12, 0x30);
+         WriteRegister(crtc, 13, 0x00);
+         AdvanceMicroseconds(crtc, 2 * 19968);
+         ASSERT_TRUE(ReachLine(crtc, 38, 7));
+         const unsigned short last = crtc.ma_;
+         ASSERT_EQ(0x3000 + 38 * 40, last);
+         AdvanceUntilHccEquals(crtc, (unsigned char)c0);
+         WriteRegister(crtc, 5, r5);
+         const int first = (c0 < 40) ? last + 40 : 0x3000;
+         for (int line = 0; line < r5; ++line)
+         {
+            EXPECT_EQ(Line(39 + line / 8, line % 8), NextLine(crtc));
+            EXPECT_EQ(first + (line / 8) * 40, crtc.ma_) << "additional line " << line;
+         }
+         EXPECT_EQ(Line(0, 0), NextLine(crtc));
+         EXPECT_EQ(0x3000, crtc.ma_);
       }
    }
 }
@@ -4932,6 +5150,77 @@ TEST(Compendium_19, Crtc0IvmOverflowEndsOnTheLostHighBit)
    }
    EXPECT_EQ(19, last);
    EXPECT_EQ(6, crtc.vcc_);
+}
+
+// 19.5.2, 19.8.1 : CRTC 0, R9 odd in Interlace Video Mode. R9 = 5 then R8 = 3 written on the line C9 = x of an even C4,
+// for every x : last C9 of the character. Even frame : bands measured on the photos of SHAKER B #013D to #018A. The
+// match is R9 with ParitéC9 as bit 0 (4) and ends the character one line later. Odd frame (#0128 to #0138) : no delay.
+TEST(Compendium_19, Crtc0IvmEntryWithAnOddR9)
+{
+   //                      x = 0   1   2   3  4   5   6   7
+   const int even_frame[8] = { 3,  3, 19, 19, 5, 19, 19, 19 };
+   const int odd_frame[8]  = { 2,  2, 18, 18, 18, 5, 18, 18 };
+   for (int x = 0; x < 8; ++x)
+      for (int frame = 0; frame < 2; ++frame)
+      {
+         CRTC crtc; CSig sig;
+         Crtc0Screen(crtc, sig, 38, 0, 7);
+         ASSERT_TRUE(ReachLine(crtc, 0, 0));
+         if (crtc.even_field_ != (frame == 0))
+         {
+            ASSERT_TRUE(ReachLine(crtc, 10, 0));
+            ASSERT_TRUE(ReachLine(crtc, 0, 0));
+         }
+         ASSERT_EQ(frame == 0, crtc.even_field_);
+         ASSERT_TRUE(ReachLine(crtc, 6, x));
+         AdvanceUntilHccEquals(crtc, 0x14);
+         WriteRegister(crtc, 9, 5);
+         AdvanceUntilHccEquals(crtc, 0x22);
+         WriteRegister(crtc, 8, 3);
+         int last = x;
+         for (auto line = NextLine(crtc); line.first == 6 && last < 40; line = NextLine(crtc))
+            last = line.second;
+         EXPECT_EQ(frame == 0 ? even_frame[x] : odd_frame[x], last) << "x " << x << (frame == 0 ? " even" : " odd");
+         // Next characters : ParitéC9 alternates with C4, 3 lines 1 3 5 or 4 lines 0 2 4 6
+         std::string next;
+         for (int i = 0; i < 7; ++i) { next += char('0' + AddressC9(crtc)); NextLine(crtc); }
+         EXPECT_EQ(frame == 0 ? "1350246" : "0246135", next) << "x " << x << (frame == 0 ? " even" : " odd");
+      }
+}
+
+// 19.8.1 : CRTC 0, R9 = 5 in Interlace Video Mode, R8 = 0 written on each line of a row of 3 lines (C9.VMA 1 3 5) and of
+// 4 lines (0 2 4 6), both frames. C9.VMA = 5 matches R9 without the parity ; on the additional line of the 4 lines row
+// (C9.VMA = 6) the match registered on the line before still ends the row (SHAKER B #013A, then #03ED : R5 = #05)
+TEST(Compendium_19, Crtc0IvmExitWithAnOddR9)
+{
+   for (int frame = 0; frame < 2; ++frame)
+      for (int c4 = 12; c4 <= 13; ++c4)
+      {
+         const bool four_lines = ((c4 & 1) != 0) == (frame == 1);
+         for (int x = 0; x < (four_lines ? 4 : 3); ++x)
+         {
+            SCOPED_TRACE((frame == 0 ? "even C4 " : "odd C4 ") + std::to_string(c4) + " C9 " + std::to_string(x));
+            CRTC crtc; CSig sig;
+            Crtc0Screen(crtc, sig, 38, 0, 7);
+            ASSERT_TRUE(ReachLine(crtc, 0, 0));
+            if (crtc.even_field_ != (frame == 0))
+            {
+               ASSERT_TRUE(ReachLine(crtc, 10, 0));
+               ASSERT_TRUE(ReachLine(crtc, 0, 0));
+            }
+            ASSERT_EQ(frame == 0, crtc.even_field_);
+            ASSERT_TRUE(ReachLine(crtc, 6, 0));
+            AdvanceUntilHccEquals(crtc, 0x14);
+            WriteRegister(crtc, 9, 5);
+            AdvanceUntilHccEquals(crtc, 0x22);
+            WriteRegister(crtc, 8, 3);
+            ASSERT_TRUE(ReachLine(crtc, c4, x));
+            AdvanceUntilHccEquals(crtc, 0x21);
+            WriteRegister(crtc, 8, 0);
+            const bool ends = (x == (four_lines ? 3 : 2));
+            EXPECT_EQ(ends ? std::make_pair(c4 + 1, 0) : std::make_pair(c4, x + 1), NextLine(crtc));
+         }
+      }
 }
 
 // 11.3.2 : CRTC 1, R5 written to 0 during the additional lines : C4 does not return to 0 at their end, it
@@ -5832,9 +6121,9 @@ TEST(Compendium_11, Crtc12AdjustmentWithC9ReachingR9EndsOnTheOffset)
       ASSERT_TRUE(ReachLine(crtc, 0, 1));   // a frame start with the offset
       ASSERT_TRUE(ReachLine(crtc, 10, 7));
       EXPECT_EQ(Line(11, 0), NextLine(crtc));
-      // First additional line : CRTC 1 goes on in memory (R12/R13 only on a frame start, 17.4.2), CRTC 2 took
-      // R12/R13 on the line C4 = R4, C9 = R9 (17.4.3)
-      const unsigned short first = (type == CRTC::UM6845R) ? (kOffset + 11 * 40) & 0x3FFF : kOffset;
+      // First additional line : both go on in memory. CRTC 1 takes R12/R13 on a frame start only (17.4.2), CRTC 2 on
+      // C0 = R1 of the last line of the frame, which is the last additional one (17.4.3, photos of #01FA to #0215)
+      const unsigned short first = (kOffset + 11 * 40) & 0x3FFF;
       EXPECT_EQ(first, crtc.ma_ & 0x3FFF);
       EXPECT_EQ(Line(11, 1), NextLine(crtc));
       AdvanceUntilHccEquals(crtc, 10);
@@ -5852,6 +6141,38 @@ TEST(Compendium_11, Crtc12AdjustmentWithC9ReachingR9EndsOnTheOffset)
       for (size_t i = 0; i < row_start.size(); ++i)
          EXPECT_EQ((first + 40 * (i + 1)) & 0x3FFF, row_start[i]) << "C4 = " << 12 + i;
       EXPECT_EQ(kOffset, crtc.ma_ & 0x3FFF);
+   }
+}
+
+// 12.3, 12.4.1, 15.6 : R4 (or R9) written with the current C4 (C9), R5 = 0, on each C0 of the line up to C0 = R0. The
+// comparator is taken until the edge that ends the line : the frame ends, except for a write on a character of the
+// HSYNC on CRTC 2, exactly (the character before it and the one after it count). SHAKER A R4 & R9 CHECK #00C3 ("3F=00")
+// and SHAKER C LAST LINE COND #02BF (R2 = 46, R3l = 14) on photos of CRTC 1 and 2
+TEST(Compendium_12, Crtc12LastLineMadeByAWriteOnEachPositionOfTheLine)
+{
+   for (CRTC::TypeCRTC type : { CRTC::UM6845R, CRTC::MC6845 })
+   {
+      for (int reg : { 4, 9 })
+      {
+         for (int c0 = 1; c0 <= 63; ++c0)
+         {
+            SCOPED_TRACE(std::string(TypeName(type)) + " R" + std::to_string(reg) + " C0=" + std::to_string(c0));
+            CRTC crtc; CSig sig;
+            TypedScreen(crtc, sig, type, reg == 4 ? 38 : 4, 0, reg == 4 ? 4 : 7);
+            WriteRegister(crtc, 2, 46);
+            WriteRegister(crtc, 3, 14);
+            ASSERT_TRUE(ReachLine(crtc, 0, 0));
+            ASSERT_TRUE(ReachLine(crtc, 4, 4));
+            AdvanceUntilHccEquals(crtc, c0);
+            WriteRegister(crtc, reg, 4);
+            const bool refused = (type == CRTC::MC6845 && c0 >= 46 && c0 <= 59);
+            const Line next = NextLine(crtc);
+            if (refused)
+               EXPECT_EQ(Line(5, 0), next);
+            else
+               EXPECT_EQ(Line(0, 0), next);
+         }
+      }
    }
 }
 

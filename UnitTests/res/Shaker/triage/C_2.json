@@ -68,20 +68,20 @@
   "why": "même image (motifs, positions, texte)"
  },
  "02BF": {
-  "verdict": "doute",
-  "why": "photo d'une autre version de SHAKER (3 lignes de texte différentes : « LASTLINE ACTIVATION ON R9x2 » au lieu de « R9=7 R4=38 C9=C4=0 … ») ; ses 01 sous la HSYNC contredisent le §15.6 (R4/R9 écrits pendant la HSYNC ignorés pour la dernière ligne), que Sugarbox suit (FF sur C0io #2D à #38, HSYNC R2=#2E R3=#0A, SHAKE27C #87F2). RealCpc README partie 3"
+  "verdict": "ok",
+  "why": "2026-12-21 : SHAKER 2.4 (la version des photos) joué dans Sugarbox donne la page de la photo, caractère pour caractère ; la 2.7 ajoute ou change des tests. Correctif : DL refusée pour une écriture de R4/R9 sur les seuls caractères de la HSYNC (C0 = 46 à 59 : 36 Y, 14 N, 4 Y, 10 N comme la photo)"
  },
  "02C0": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : colonnes de bits d'adresse identiques à la photo au zoom. La ligne additionnelle interlace montre la rangée suivante, pas l'offset : c'est elle la dernière ligne de la trame (17.4.3)"
  },
  "02C1": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : colonnes de bits d'adresse identiques à la photo au zoom. La ligne additionnelle interlace montre la rangée suivante, pas l'offset : c'est elle la dernière ligne de la trame (17.4.3)"
  },
  "02C2": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : colonnes de bits d'adresse identiques à la photo au zoom. La ligne additionnelle interlace montre la rangée suivante, pas l'offset : c'est elle la dernière ligne de la trame (17.4.3)"
  },
  "02C3": {
   "verdict": "ok",

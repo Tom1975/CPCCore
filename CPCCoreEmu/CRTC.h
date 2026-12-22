@@ -122,6 +122,7 @@ public:
    bool interlace_line_;        // CRTC 3/4 : additional interlace line in progress (C9 forced to 0)
    bool parity_c9_;             // CRTC 1/3/4 ParitéC9 (true = odd) : bit 0 of C9 in Interlace Video Mode
    bool rfd_parity_;            // CRTC 1 : R.F.D. armed the parity in the C9==R9 test on C0==R1 until the frame end
+   bool c9_match_delayed_;      // CRTC 0 : C9 == R9 (parity as bit 0) of the line before, for the extra even line of an odd R9
    bool ivm_latched_;           // CRTC 0 : Interlace Video Mode state taken when C0 restarts at 0 (19.8.1)
    bool vsync_line_delay_;      // CRTC 0/3/4 : IVM VSYNC delayed to the next line start (19.5.2, 19.5.5)
    unsigned char c9_ivm_;       // CRTC 2 : C9.IVM counter, used for the address in IVM (19.8.3)
@@ -145,6 +146,12 @@ public:
    // (15.3.3 : R3l rewritten on this character restarts it without resetting C3l)
    bool hsync_ended_on_r2_;
    unsigned char hsync_end_c3l_;
+   // CRTC 3, 4 : the internal HSYNC ended on this character, C3l == R3l (hsync_end_c3l_) : the pin register samples it
+   // on the edge that ends the character, a R3l written before with another value releases it
+   bool hsync_ended_;
+   // CRTC 1 : the HSYNC pin fell and rose again on the start of the previous character (hsync_restart_, 15.3.4), too
+   // short to be seen on the quarters : the GATE ARRAY restarts H06
+   bool hsync_pin_restart_previous_;
    // Internal HSYNC (C0==R2 / C3l==R3l logic) and its events on the current character ; the pin
    // follows it directly on CRTC 0, 1, 2, through a one character delay on CRTC 3, 4 (14.7.2)
    bool hsync_;
@@ -210,14 +217,13 @@ public:
    void ClockHSync(bool& started, bool& ended);
    // The SKEW delay line is clocked by the character clock (19.2.4) : it takes DISPEN at the end of the
    // character and gives it back for a whole character.
-   // CRTC 0/2 : it takes DISPEN of phase A (first half), with the C0 == R0 border of phase B but without the R6 border
-   // set again on phase B. Measured on four real CRTC 0 (cpc-crtc-lab, jobs 16/19/24) : with R6 = 0 on C4 = C9 = 0,
-   // R8 = #10 / #20 shows the whole picture instead of the byte/border alternation (18.3.2), while the C0 == R0 border
-   // byte of R1 > R0 still becomes a whole delayed character (19.2.4)
+   // CRTC 0/2 : that is its second half : with R6 = 0 on C4 = C9 = 0, R8 = #10 / #20 shows the whole picture instead of
+   // the border / byte alternation (18.3.2, measured on four real CRTC 0, cpc-crtc-lab, jobs 16/19/24), and the
+   // C0 == R0 border byte of R1 > R0 becomes a whole delayed character (19.2.4)
    void ClockDispTmg()
    {
       const bool r0_border = (type_crtc_ == HD6845S || type_crtc_ == MC6845) && hcc_ == registers_list_[0];
-      dispen_history_ = (dispen_history_ << 2) | ((dispen_half0_ && !r0_border && !R1BorderNow()) ? 3 : 0);
+      dispen_history_ = (dispen_history_ << 2) | ((dispen_half1_ && !r0_border && !R1BorderNow()) ? 3 : 0);
    }
    // CRTC 0, 1, 2 : the live C0 == R1 comparator gates DISPTMG during the character, with the R1 written in its bus
    // window (17.3, 17.5.1). DISPTMG itself is reset at the end of that character (ClockTick0/1/2). CRTC 3, 4 compare
@@ -225,6 +231,9 @@ public:
    bool R1BorderNow() const { return (type_crtc_ == HD6845S || type_crtc_ == UM6845R || type_crtc_ == MC6845) && hcc_ == registers_list_[1]; }
    void ClockDispEnHalvesCrtc02();
    bool LastAdditionalLine2() const;
+   bool C9IvmEqualsR9() const;
+   bool RowEnd2() const;
+   bool AdditionalLineNext2() const;
    void ClockDispEnHalves() { dispen_half0_ = dispen_half1_ = (ff1_ && ff3_); }
    // DISPEN for the first (half = 0) or the second (half = 1) half of the current character
    bool DispEn(int half = 0) const;
@@ -253,6 +262,7 @@ public:
    // LPSTB (pin 3) rising edge : the refresh address in R16 / R17 (LPEN of the expansion connector, pin 47)
    void LightPenStrobe();
    bool C9EqualsR9() const;
+   bool C9MatchesR9Crtc0() const;
    bool InterlaceOn() const { return (registers_list_[8] & 0x01) != 0; }
    bool InterlaceVideo() const { return (registers_list_[8] & 0x03) == 0x03; }
    unsigned int ParityC9Crtc0() const;
