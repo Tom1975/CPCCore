@@ -378,21 +378,17 @@ void IDisk::WriteBit(int side, int track, unsigned char bit)
 
 unsigned char IDisk::GetNextBit(int side, int track)
 {
-   // Past the last track of the image : an unformatted track, noise under the head, and the index hole goes by at each turn
-   // (it is a hole of the disk, not a recorded mark)
-   if ((unsigned int)track >= side_[side].nb_tracks)
+   // Past the last track of the image, or a track of the image with no bitfield or no cell : an unformatted track, noise
+   // under the head, and the index hole goes by at each turn (it is a hole of the disk, not a recorded mark). Before, such a
+   // track gave no index pulse, the head stayed at the cell 0 (READY of the drive counts the index pulses, P50)
+   if ((unsigned int)track >= side_[side].nb_tracks || side_[side].tracks[track].bitfield == nullptr
+      || side_[side].tracks[track].size == 0)
    {
       unsigned char value = EmuRandom::Next() & 0x1;
       if (head_position_ < 2) value |= BIT_INDEX;
       if (++head_position_ >= BlankTrackSize(side)) head_position_ = 0;
       return value;
    }
-   // Sanity check
-   if (side_[side].tracks[track].bitfield == nullptr)
-   {
-      return (EmuRandom::Next() & 0x1);
-   }
-
    unsigned char value = side_[side].tracks[track].bitfield[head_position_];
 
    if (value & 0xF2)

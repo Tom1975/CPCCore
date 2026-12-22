@@ -827,10 +827,14 @@ INSTANTIATE_TEST_SUITE_P(Slices, FdcTout,
                             return "Tests" + std::to_string(info.param.first) + "To" + std::to_string(info.param.second);
                          });
 
-// FDCTEMPS, on the disk of FDCTOUT (breiztiger) : FDCAUTO3.BIN reads the sector &C5 of the track 39 with a CPU loop that
-// takes a byte every 30, 31, 32, 33, 34, 35, 36, 40, 48 and 64 us, and writes for each the number of bytes read and the
-// result (&9120 + 16 i : bytes, then ST0 ST1 ST2 C H R N from +4). FDCTEMPS.BAS compares them with a real 6128 : bytes
-// within 8, ST1 and ST2 equal.
+// FDCTEMPS, on the disk of FDCTOUT (breiztiger), compared by FDCTEMPS.BAS with a real 6128 :
+// - FDCAUTO.BIN writes the command byte &42 then reads the main status 32 times (&90A0) and the data register 7 times
+//   (&90C0 + 16 i, i = 1 to 7) : RQM at &10 4 to 6 times, the data register at &02 each time ;
+// - FDCAUTO3.BIN reads the sector &C5 of the track 39 with a CPU loop that takes a byte every 30, 31, 32, 33, 34, 35, 36,
+//   40, 48 and 64 us, and writes for each the number of bytes read and the result (&9120 + 16 i : bytes, then ST0 ST1 ST2
+//   C H R N from +4) : bytes within 8, ST1 and ST2 equal. Then it stops the motor x + 5 ms after the ID &C1 (x = 0 to
+//   175 ms, twice), starts it again and counts the SENSE DRIVE STATUS until READY (&91C0 + 4 i, + 2) : READY 370 to
+//   400 ms after the ID (6128 : 382.6 to 390.7).
 namespace
 {
 struct FdcTempsRead { int us; int bytes; unsigned char st1; unsigned char st2; };
@@ -839,7 +843,7 @@ const FdcTempsRead kFdcTempsReads[] = { { 30, 512, 0x80, 0x00 }, { 31, 512, 0x80
                                         { 36, 437, 0x10, 0x00 }, { 40, 405, 0x10, 0x00 }, { 48, 344, 0x10, 0x00 },
                                         { 64, 257, 0x10, 0x00 } };
 
-void RunFdcAuto3(CslMachine& m, const fs::path& dir)
+void RunFdcAuto(CslMachine& m, const fs::path& dir, const std::string& bin)
 {
    std::error_code ec;
    fs::create_directories(dir, ec);
@@ -851,10 +855,10 @@ void RunFdcAuto3(CslMachine& m, const fs::path& dir)
    csl.SetWaitTimeout(300ull * 1000 * 1000);
    const std::string s = "csl_version 1.0\ncrtc_select 1\nreset\nwait 3000000\ndisk_insert 'FDCTOUT.SCP'\n"
                          "key_delay 70000 70000 400000\n"
-                         "key_output 'MEMORY \\&7FFF:LOAD\"FDCAUTO3.BIN\",\\&8000\\(RET)'\nwait 60000000\n"
+                         "key_output 'MEMORY \\&7FFF:LOAD\"" + bin + "\",\\&8000\\(RET)'\nwait 60000000\n"
                          "key_output 'CALL \\&8000:POKE \\&9FFF,\\&A5\\(RET)'\nwait 300000000\n";
-   ASSERT_TRUE(csl.RunText(s, dir / "fdcauto3.csl")) << csl.Error().ToString();
-   ASSERT_EQ(0xA5, m.machine.GetMem()->GetWrite(0x9FFF)) << "FDCAUTO3 did not end";
+   ASSERT_TRUE(csl.RunText(s, dir / "fdcauto.csl")) << csl.Error().ToString();
+   ASSERT_EQ(0xA5, m.machine.GetMem()->GetWrite(0x9FFF)) << bin << " did not end";
 }
 
 void CheckFdcTempsRead(Memory* mem, int i)
@@ -868,15 +872,44 @@ void CheckFdcTempsRead(Memory* mem, int i)
 }
 }
 
-// A byte not read before the next one is assembled is dropped, and the sector ends on a data CRC error ; OR comes one
-// cell later (FDC.cpp, kDataServiceTicks, PROVISIONAL P49)
-TEST(FdcTemps, SlowReadsGiveTheResultsOfARealCpc6128)
+// The command code &02 (without MT, MF, SK) stays in the data register until the next byte (FDC.cpp, PROVISIONAL P51)
+TEST(FdcTemps, DataRegisterAfterACommandByteGivesTheResultsOfARealCpc6128)
 {
    CslMachine m;
-   RunFdcAuto3(m, fs::absolute("fdctemps/reads"));
+   RunFdcAuto(m, fs::absolute("fdctemps/command"), "FDCAUTO.BIN");
    if (HasFatalFailure()) return;
+   Memory* mem = m.machine.GetMem();
+   for (int i = 1; i <= 7; i++)
+      EXPECT_EQ(0x02, mem->GetWrite((unsigned short)(0x90C0 + 16 * i))) << "data register read " << i;
+   int rqm = 0;
+   while (rqm < 32 && mem->GetWrite((unsigned short)(0x90A0 + rqm)) == 0x10) ++rqm;
+   EXPECT_GE(rqm, 4);
+   EXPECT_LE(rqm, 6);
+}
+
+// A byte not read before the next one is assembled is dropped, and the sector ends on a data CRC error ; OR comes one
+// cell later (FDC.cpp, kDataServiceTicks, PROVISIONAL P49). READY comes back on the second index pulse after the motor
+// cut, at the same place of the turn whatever the cut (DiskGen.h, kReadyIndexPulses, PROVISIONAL P50)
+TEST(FdcTemps, SlowReadsAndReadyGiveTheResultsOfARealCpc6128)
+{
+   CslMachine m;
+   RunFdcAuto(m, fs::absolute("fdctemps/reads"), "FDCAUTO3.BIN");
+   if (HasFatalFailure()) return;
+   Memory* mem = m.machine.GetMem();
    for (int i = 0; i < 10; i++)
-      if (kFdcTempsReads[i].us != 32) CheckFdcTempsRead(m.machine.GetMem(), i);
+      if (kFdcTempsReads[i].us != 32) CheckFdcTempsRead(mem, i);
+
+   auto w = [mem](int a) { return mem->GetWrite((unsigned short)a) | (mem->GetWrite((unsigned short)(a + 1)) << 8); };
+   ASSERT_NE(0, w(0x9200)) << "no frame count";
+   const double ms_per_unit = 199680.0 / w(0x9200) / 1000.0;   // FDCTEMPS.BAS : ud = 199680 / FN w(&9200)
+   const int cut[] = { 0, 25, 50, 75, 100, 125, 150, 175 };
+   for (int e = 0; e < 2; e++)
+      for (int i = 0; i < 8; i++)
+      {
+         const double t = cut[i] + 5 + w(0x91C0 + 32 * e + 4 * i + 2) * ms_per_unit;
+         EXPECT_GE(t, 370.0) << "READY after a cut " << cut[i] << " ms after the ID (pass " << e << ")";
+         EXPECT_LE(t, 400.0) << "READY after a cut " << cut[i] << " ms after the ID (pass " << e << ")";
+      }
 }
 
 // Divergence : at 32 us a byte, the real 6128 drops 3 bytes (509, DE + DD), so its bytes came a little faster than every
@@ -885,7 +918,7 @@ TEST(FdcTemps, SlowReadsGiveTheResultsOfARealCpc6128)
 TEST(FdcTemps, DISABLED_ReadAt32MicrosecondsAByteDropsBytesAsOnTheReal6128)
 {
    CslMachine m;
-   RunFdcAuto3(m, fs::absolute("fdctemps/read32"));
+   RunFdcAuto(m, fs::absolute("fdctemps/read32"), "FDCAUTO3.BIN");
    if (HasFatalFailure()) return;
    CheckFdcTempsRead(m.machine.GetMem(), 2);
 }

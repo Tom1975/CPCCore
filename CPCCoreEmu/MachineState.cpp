@@ -877,6 +877,13 @@ void MachineState::WriteDrives(Motherboard* board, std::vector<unsigned char>& o
       memcpy(&bits, &g->time_for_one_bit_, 4); PutU32(out, bits);
       memcpy(&bits, &g->timer_count_, 4);      PutU32(out, bits);
    }
+   // Optional block (older states end before) : READY index counter of each drive
+   for (unsigned int d = 0; d < nb_drives; ++d)
+   {
+      out.push_back((unsigned char)fdc->disk_[d].ready_index_count_);
+      out.push_back(fdc->disk_[d].ready_last_index_ ? 1 : 0);
+      PutU32(out, (unsigned int)fdc->disk_[d].motor_off_ticks_);
+   }
 
    const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
    out[length_at + 0] = payload_size & 0xFF;
@@ -940,6 +947,25 @@ bool MachineState::ReadDrives(Motherboard* board, const unsigned char* p, size_t
       unsigned int bits;
       bits = GetU32(&p[at]); at += 4; memcpy(&g->time_for_one_bit_, &bits, 4);
       bits = GetU32(&p[at]); at += 4; memcpy(&g->timer_count_, &bits, 4);
+   }
+   if (at + 6 * nb_drives <= size)
+   {
+      for (unsigned int d = 0; d < nb_drives; ++d)
+      {
+         fdc->disk_[d].ready_index_count_ = p[at++];
+         fdc->disk_[d].ready_last_index_ = p[at++] != 0;
+         fdc->disk_[d].motor_off_ticks_ = (int)GetU32(&p[at]); at += 4;
+      }
+   }
+   else
+   {
+      // Older state : the drives with the motor on are taken as ready
+      for (unsigned int d = 0; d < nb_drives; ++d)
+      {
+         const bool on = fdc->disk_[d].final_speed_ != SPEED_0;
+         fdc->disk_[d].ready_index_count_ = on ? DiskGen::kReadyIndexPulses : 0;
+         fdc->disk_[d].motor_off_ticks_ = on ? 0 : DiskGen::kReadyDropTicks;
+      }
    }
 
    return (at == size);

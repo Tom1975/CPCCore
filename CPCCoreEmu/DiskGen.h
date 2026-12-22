@@ -168,7 +168,7 @@ public:
 
    void FlipDisk();
 
-   void StartMotor(bool on) { ComputeSpeed(on ? 1 : 2); };
+   void StartMotor(bool on) { if (on) motor_off_ticks_ = 0; ComputeSpeed(on ? 1 : 2); };
    bool IsMotorOn();
 
    IDisk::AutorunType GetAutorun(char* buffer, unsigned int size_of_buffer);
@@ -189,7 +189,7 @@ public:
       else
       {
          return (disk_present_ && (current_speed_ < SPEED_MAX_READY) /*m_CurrentSpeed > ((60.0 * 1000000.0/300)*0.90)*/
-         );
+            && ready_index_count_ >= kReadyIndexPulses);
       }
    }
    ;
@@ -222,6 +222,17 @@ protected:
    // Signals from disk reader to FDC
    // Index
    bool on_index_hole_;
+   // READY of the drive : the index pulses seen with the motor on, counted by the drive ; the count is cleared once MOTOR ON
+   // has stayed off longer than the filter of the input (kReadyDropTicks, 2 us ticks).
+   // PROVISIONAL (RealCpc README, P50) : FDCTEMPS, real 6128, motor stopped 5 ms then on again at any time of the turn :
+   // READY comes back at a fixed place of the turn, about 386 ms after the ID &C1 of the track 39, so on the second
+   // index pulse. Dark Sceptre (CP/M boot) stops the motor 56 us and wants READY at once : the filter is between the two,
+   // 1 ms taken. The Hitachi HFD305S manual gives READY 0.5 ms after MOTOR ON : not the drive of this 6128.
+   static constexpr int kReadyIndexPulses = 2;
+   static constexpr int kReadyDropTicks = 500;
+   int ready_index_count_ = 0;
+   int motor_off_ticks_ = 0;
+   bool ready_last_index_ = false;
    // FLT
    // TR0 - NA
    // WP
@@ -289,6 +300,7 @@ protected:
 
    // Type of speed : 0 = change track; 1 = start; 2 = stop
    void ComputeSpeed(int type_of_speed);
+   void CountReadyIndex ();
    bool new_bit_available_;
 
    int speed_change_counter_;

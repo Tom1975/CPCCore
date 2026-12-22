@@ -168,8 +168,20 @@ void DiskGen::WriteDataBit(unsigned char bit)
    write_bit_ = 14;
 }
 
+// Rising edge of the index sensor, motor on : one more pulse for READY (DiskGen.h, kReadyIndexPulses)
+void DiskGen::CountReadyIndex ()
+{
+   if (on_index_hole_ && !ready_last_index_ && motor_off_ticks_ < kReadyDropTicks && ready_index_count_ < kReadyIndexPulses)
+      ++ready_index_count_;
+   ready_last_index_ = on_index_hole_;
+}
+
 void DiskGen::Tick()
 {
+   // MOTOR ON off longer than the input filter : the READY count is cleared (DiskGen.h, P50)
+   if (final_speed_ == SPEED_0 && motor_off_ticks_ < kReadyDropTicks && ++motor_off_ticks_ == kReadyDropTicks)
+      ready_index_count_ = 0;
+
    if (!motor_on_)
    {
       // Check if Final speed is different from 0
@@ -242,6 +254,7 @@ void DiskGen::Tick()
 
             // Index hole ?
             on_index_hole_ = ((b & BIT_INDEX) == BIT_INDEX);
+            CountReadyIndex ();
 
             // Complete current byte
             current_mfm_byte_ <<= 1;
@@ -280,6 +293,7 @@ void DiskGen::Tick()
 
             // The index sensor sees the hole whether the head reads or writes (as GetNextBit : the first two cells)
             on_index_hole_ = (disk_->GetPos() < 2);
+            CountReadyIndex ();
             disk_->WriteBit(current_side_, current_track_, b);
 
             current_mfm_byte_ <<= 1;

@@ -424,6 +424,10 @@ void FDC::Out (unsigned short addr, unsigned char data)
             sk_ = (data & 0x20)==0x20;
 
             data &= 0x1F;
+            // The command code stays in the data register, without MT, MF, SK, which go to their own flags : a read of the
+            // data register before the next byte gives it. PROVISIONAL (RealCpc README, P51) : FDCTEMPS, real 6128,
+            // &42 written then the data register read 7 times : &02 each time.
+            data_register_ = data;
 
             instruction_ = data;
             parameters_count_ = 0;
@@ -447,6 +451,7 @@ void FDC::Out (unsigned short addr, unsigned char data)
          delay_for_instruction_ = DELAY_INSTR;
          rqm_ = false;
          parameters_[parameters_count_++] = data;
+         data_register_ = data;   // the parameter byte stays in the data register (P51)
 
          if (parameters_count_ == fdc_command_[index_fdc_command_].param_number )
          {
@@ -632,11 +637,8 @@ unsigned char FDC::In ( unsigned short Addr_P )
             nb_data_in_buffer_--;
          rqm_ = false;
       }
-      else
-      {
-         // TODO ??!!!
-         data_register_ = GetStatus3 ();
-      }
+      // Otherwise (command phase, no command) : the data register is read as it is, with the last byte written or
+      // offered (P51). Before, ST3 was given here (FDCTEMPS, real 6128 : &02 after the command byte &42, not ST3)
 
       return data_register_;
    }
