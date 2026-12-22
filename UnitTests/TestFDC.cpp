@@ -304,8 +304,8 @@ TEST(FDC_Result, ReadDataGivesSevenResultBytesReadAtOnce)
 namespace
 {
 // Read Data of the sector &41 of the track 0, each data byte read 'delay' ticks (2 us) after it is
-// offered ; returns ST1.
-unsigned char St1WhenServedAfter(unsigned int delay)
+// offered ; returns ST1, and ST2 and the number of bytes read when asked.
+unsigned char St1WhenServedAfter(unsigned int delay, unsigned char* st2 = nullptr, unsigned int* bytes = nullptr)
 {
    FdcBench bench;
    bench.Command({ 0x46, 0x00, 0x00, 0x00, 0x41, 0x02, 0x41, 0x2A, 0xFF });
@@ -316,22 +316,39 @@ unsigned char St1WhenServedAfter(unsigned int delay)
       const unsigned char st = bench.Status();
       if ((st & 0xF0) == 0xF0)
       {
-         if (++waiting > delay) { bench.fdc_.In(0xFB7F); waiting = 0; }
+         if (++waiting > delay) { bench.fdc_.In(0xFB7F); waiting = 0; if (bytes) ++*bytes; }
       }
       else if ((st & 0xF0) == 0xD0) results.push_back(bench.fdc_.In(0xFB7F));
       else if (!results.empty() && (st & 0x10) == 0) break;
       bench.fdc_.Tick();
    }
+   if (st2) *st2 = results.size() > 2 ? results[2] : 0xFF;
    return results.size() > 1 ? results[1] : 0xFF;
 }
 }
 
-// 64nops, datasheet (13 us in MFM at 8 MHz, 4 MHz on the CPC) : a data byte must be read within 26 us
-TEST(FDC_Overrun, ADataByteMustBeReadWithinTwentySixMicroseconds)
+// The datasheet asks for a read within 13 us at 8 MHz (26 us on the CPC, 64nops) : that is the safe time. A byte read
+// later is still in time up to the next byte (32 us) ; past it, the next byte is dropped and the sector ends with a
+// data CRC error (DE + DD) ; one cell later (34 us), OR (FDC.cpp, kDataServiceTicks ; FDCTEMPS, real 6128 : a CPU loop
+// reading a byte every 33 / 34 us gives &20 &20, every 35 us or more &10 &00).
+TEST(FDC_Overrun, ADataByteReadLateDropsTheNextOneThenOverruns)
 {
-   EXPECT_EQ(0x00, St1WhenServedAfter(12) & 0x10);   // 24 us : in time
-   EXPECT_EQ(0x00, St1WhenServedAfter(13) & 0x10);   // 26 us : in time
-   EXPECT_EQ(0x10, St1WhenServedAfter(14) & 0x10);   // 28 us : overrun
+   unsigned char st2 = 0;
+   unsigned int bytes = 0;
+   EXPECT_EQ(0x80, St1WhenServedAfter(13, &st2, &bytes));   // 26 us : in time
+   EXPECT_EQ(0x00, st2);
+   EXPECT_EQ(512u, bytes);
+   bytes = 0;
+   EXPECT_EQ(0x80, St1WhenServedAfter(15, &st2, &bytes));   // 30 us : still in time
+   EXPECT_EQ(0x00, st2);
+   EXPECT_EQ(512u, bytes);
+   bytes = 0;
+   EXPECT_EQ(0x20, St1WhenServedAfter(16, &st2, &bytes));   // 32 us : about one byte in two dropped, DE
+   EXPECT_EQ(0x20, st2);                                      // DD
+   EXPECT_GT(bytes, 250u);
+   EXPECT_LT(bytes, 300u);
+   EXPECT_EQ(0x10, St1WhenServedAfter(17, &st2));           // 34 us : OR, the data CRC is not checked
+   EXPECT_EQ(0x00, st2);
 }
 
 namespace

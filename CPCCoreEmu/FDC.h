@@ -476,7 +476,7 @@ protected:
    int HandleCRC ( bool data = false );
 
    void InitHandleReadData (int size);
-   int HandleReadData (unsigned char* out_buffer);
+   int HandleReadData (unsigned char* out_buffer, bool add_crc = true);
 
    void InitHandleLoadHead ();
    int HandleLoadHead ();

@@ -827,6 +827,69 @@ INSTANTIATE_TEST_SUITE_P(Slices, FdcTout,
                             return "Tests" + std::to_string(info.param.first) + "To" + std::to_string(info.param.second);
                          });
 
+// FDCTEMPS, on the disk of FDCTOUT (breiztiger) : FDCAUTO3.BIN reads the sector &C5 of the track 39 with a CPU loop that
+// takes a byte every 30, 31, 32, 33, 34, 35, 36, 40, 48 and 64 us, and writes for each the number of bytes read and the
+// result (&9120 + 16 i : bytes, then ST0 ST1 ST2 C H R N from +4). FDCTEMPS.BAS compares them with a real 6128 : bytes
+// within 8, ST1 and ST2 equal.
+namespace
+{
+struct FdcTempsRead { int us; int bytes; unsigned char st1; unsigned char st2; };
+const FdcTempsRead kFdcTempsReads[] = { { 30, 512, 0x80, 0x00 }, { 31, 512, 0x80, 0x00 }, { 32, 509, 0x20, 0x20 },
+                                        { 33, 489, 0x20, 0x20 }, { 34, 463, 0x20, 0x20 }, { 35, 447, 0x10, 0x00 },
+                                        { 36, 437, 0x10, 0x00 }, { 40, 405, 0x10, 0x00 }, { 48, 344, 0x10, 0x00 },
+                                        { 64, 257, 0x10, 0x00 } };
+
+void RunFdcAuto3(CslMachine& m, const fs::path& dir)
+{
+   std::error_code ec;
+   fs::create_directories(dir, ec);
+   ASSERT_TRUE(fs::copy_file(TestWorkspace::Fixture("res/DSK/FDCTOUT.SCP"), dir / "FDCTOUT.SCP",
+                             fs::copy_options::overwrite_existing, ec)) << ec.message();
+   CslScript csl(&m.machine, &m.display);
+   csl.SetDiskDir(dir);
+   csl.SetScreenshotDir(dir);
+   csl.SetWaitTimeout(300ull * 1000 * 1000);
+   const std::string s = "csl_version 1.0\ncrtc_select 1\nreset\nwait 3000000\ndisk_insert 'FDCTOUT.SCP'\n"
+                         "key_delay 70000 70000 400000\n"
+                         "key_output 'MEMORY \\&7FFF:LOAD\"FDCAUTO3.BIN\",\\&8000\\(RET)'\nwait 60000000\n"
+                         "key_output 'CALL \\&8000:POKE \\&9FFF,\\&A5\\(RET)'\nwait 300000000\n";
+   ASSERT_TRUE(csl.RunText(s, dir / "fdcauto3.csl")) << csl.Error().ToString();
+   ASSERT_EQ(0xA5, m.machine.GetMem()->GetWrite(0x9FFF)) << "FDCAUTO3 did not end";
+}
+
+void CheckFdcTempsRead(Memory* mem, int i)
+{
+   const FdcTempsRead& r = kFdcTempsReads[i];
+   const unsigned short a = (unsigned short)(0x9120 + 16 * i);
+   const int bytes = mem->GetWrite(a) | (mem->GetWrite((unsigned short)(a + 1)) << 8);
+   EXPECT_NEAR(r.bytes, bytes, 8) << r.us << " us a byte";
+   EXPECT_EQ(r.st1, mem->GetWrite((unsigned short)(a + 5))) << r.us << " us a byte";
+   EXPECT_EQ(r.st2, mem->GetWrite((unsigned short)(a + 6))) << r.us << " us a byte";
+}
+}
+
+// A byte not read before the next one is assembled is dropped, and the sector ends on a data CRC error ; OR comes one
+// cell later (FDC.cpp, kDataServiceTicks, PROVISIONAL P49)
+TEST(FdcTemps, SlowReadsGiveTheResultsOfARealCpc6128)
+{
+   CslMachine m;
+   RunFdcAuto3(m, fs::absolute("fdctemps/reads"));
+   if (HasFatalFailure()) return;
+   for (int i = 0; i < 10; i++)
+      if (kFdcTempsReads[i].us != 32) CheckFdcTempsRead(m.machine.GetMem(), i);
+}
+
+// Divergence : at 32 us a byte, the real 6128 drops 3 bytes (509, DE + DD), so its bytes came a little faster than every
+// 32 us (about 0.6 % : drive speed, or the data separator). Sugarbox gives a byte every 32 us exactly here, the loop keeps
+// up : 512 bytes, no error. To measure : the byte period on the track 39 of this drive.
+TEST(FdcTemps, DISABLED_ReadAt32MicrosecondsAByteDropsBytesAsOnTheReal6128)
+{
+   CslMachine m;
+   RunFdcAuto3(m, fs::absolute("fdctemps/read32"));
+   if (HasFatalFailure()) return;
+   CheckFdcTempsRead(m.machine.GetMem(), 2);
+}
+
 ////////////////////////////////////////////////////////
 /// CRTC LAB (LambdaMikel & Claude, https://github.com/lambdamikel/cpc-crtc-lab, 2026-12-19)
 //

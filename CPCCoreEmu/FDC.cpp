@@ -38,10 +38,13 @@
 #define SYNC_COUNT (12*8)
 
 #define DELAY_INSTR 30
-// A read data byte must be read within 26 us : 13 us in MFM at 8 MHz (datasheet), 4 MHz on the CPC ;
-// 26 NOPs measured by 64nops. A read on the 26th microsecond is in time (Cosa Nostra reads at 26 us) :
-// the byte is checked on the next FDC tick (2 us), 28 us after it was offered.
-#define kDataServiceTicks 14
+// Service timer of an offered data byte, in ticks of 2 us (one MFM cell). The next byte is assembled 16 cells after it :
+// if the CPU has not read the offered one, the next is dropped (ReadSectorTick, R_READ_DATA). OR is latched one cell
+// later, on the 17th, if the byte is still not read (34 us). The datasheet asks for a read within 13 us at 8 MHz (26 us
+// on the CPC, 64nops) : the time that is safe, not the one of the OR flag.
+// PROVISIONAL (RealCpc README, P49) : 17 is the only value that gives the FDCTEMPS measures of a real 6128 (a CPU loop
+// reading a byte every 33 / 34 us : bytes dropped, DE + DD ; every 35 to 64 us : OR) ; 16 gives OR at 33 us, 18 at 40 us.
+#define kDataServiceTicks 17
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // Result type
@@ -963,7 +966,7 @@ unsigned int FDC::Tick( )
       if (head_unload_edges_ > 0 && --head_unload_edges_ == 0) head_loaded_ = false;
    }
 
-   // A data byte not read in time : overrun (the next one would overwrite it)
+   // A data byte still not read one cell after the next one was dropped : overrun (kDataServiceTicks)
    if (data_service_ticks_ > 0 && --data_service_ticks_ == 0 && state_ == EXEC_PRECISE && nb_data_in_buffer_ > 0
       && fdc_command_[index_fdc_command_].transfer_type == READ)
    {
@@ -1702,46 +1705,47 @@ void FDC::ReadSectorTick ()   // 6
 
    case R_READ_DATA:
       {
-         switch ( HandleReadData (data_buffer_) )
+         {
+         unsigned char assembled = 0;
+         const int read_ret = HandleReadData (&assembled, false);
+         switch ( read_ret )
          {
          case 0:
             break;
          case 1:
-
-            // One data is available. Only the first data_to_return_ bytes go to the CPU (N = 0 : 80), the others are read
-            // for the CRC
-            if (data_to_return_ == 0) break;
-            --data_to_return_;
-            if ( nb_data_in_buffer_ > 0 )
-            {
-               // Overrun
-               or_ = true;
-            }
-
-            nb_data_in_buffer_ = 1;
-            data_service_ticks_ = kDataServiceTicks;   // to be read within 26 us
-
-            state_ = EXEC_PRECISE;
-            rqm_ = true;
-
-            // TO REMOVE ???
-            // m_EXM = true;
-
-            break;
          case 2:
-            // One data, then go to CRC check
-            if (data_to_return_ > 0)
+            // A byte is assembled. Only the first data_to_return_ bytes go to the CPU (N = 0 : 80), the others are read
+            // for the CRC.
+            // PROVISIONAL (RealCpc README, P49) : the sequencer of the uPD765 loads the data register and the CRC checker
+            // with the assembled byte only when the previous one was read (DRQ / RQM down). A byte assembled while the
+            // previous one is still waiting is dropped : not offered, not checked, but counted in the sector length, so
+            // the data CRC of the sector is then wrong (DE + DD), without OR. OR comes from the service timer of the
+            // offered byte only (Tick, kDataServiceTicks). FDCTEMPS, real 6128, CPU loop reading a byte every 33 or 34 us :
+            // 489 / 463 bytes, ST1 &20, ST2 &20 ; every 35 us or more : OR, &10 &00.
+            if (data_to_return_ == 0)
+            {
+               crc_.AddByteToCrc (assembled);
+            }
+            else if ( nb_data_in_buffer_ > 0 )
+            {
+               // Dropped : the CPU has not read the byte before
+               --data_to_return_;
+            }
+            else
             {
                --data_to_return_;
+               crc_.AddByteToCrc (assembled);
+               data_buffer_[0] = assembled;
                nb_data_in_buffer_ = 1;
-               data_service_ticks_ = kDataServiceTicks;   // to be read within 26 us
+               data_service_ticks_ = kDataServiceTicks;
                state_ = EXEC_PRECISE;
                rqm_ = true;
             }
-            // Check for overrun - TODO
+            if (read_ret == 1) break;
             // CRC Check
             InitHandleCRC ();
             break;
+         }
          }
          break;
    default:
@@ -3676,8 +3680,9 @@ int FDC::HandleCRC ( bool bData )
          LOG( "CRC : ");LOGB(read_crc_>>8); LOGB(read_crc_&0xFF);LOGEOL;
 #endif
 
-         if (read_crc_ == crc_.GetCRC () )
+         if (read_crc_ == crc_.GetCRC () || (bData && or_))
          {
+            // After an overrun, the data CRC is not checked (FDCTEMPS, real 6128 : &10 &00, though bytes were dropped)
             ret = 1;
          }
          else
@@ -3992,7 +3997,7 @@ void FDC::InitHandleReadData (int size)
 // 0 : Nothing to process
 // 1 : Data avilable
 // 2 : Last data
-int FDC::HandleReadData (unsigned char* out_buffer)
+int FDC::HandleReadData (unsigned char* out_buffer, bool add_crc)
 {
    int ret = 0;
 
@@ -4012,7 +4017,7 @@ int FDC::HandleReadData (unsigned char* out_buffer)
       if ( bit_count_ == 8 )
       {
          -- data_to_read_;
-         crc_.AddByteToCrc (current_data_byte_);
+         if (add_crc) crc_.AddByteToCrc (current_data_byte_);
          *out_buffer = current_data_byte_;
          bit_count_ = 0;
 
