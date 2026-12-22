@@ -38,10 +38,13 @@
 #define SYNC_COUNT (12*8)
 
 #define DELAY_INSTR 30
-// A read data byte must be read within 26 us : 13 us in MFM at 8 MHz (datasheet), 4 MHz on the CPC ;
-// 26 NOPs measured by 64nops. A read on the 26th microsecond is in time (Cosa Nostra reads at 26 us) :
-// the byte is checked on the next FDC tick (2 us), 28 us after it was offered.
-#define kDataServiceTicks 14
+// Service timer of an offered data byte, in ticks of 2 us (one MFM cell). The next byte is assembled 16 cells after it :
+// if the CPU has not read the offered one, the next is dropped (ReadSectorTick, R_READ_DATA). OR is latched one cell
+// later, on the 17th, if the byte is still not read (34 us). The datasheet asks for a read within 13 us at 8 MHz (26 us
+// on the CPC, 64nops) : the time that is safe, not the one of the OR flag.
+// PROVISIONAL (RealCpc README, P49) : 17 is the only value that gives the FDCTEMPS measures of a real 6128 (a CPU loop
+// reading a byte every 33 / 34 us : bytes dropped, DE + DD ; every 35 to 64 us : OR) ; 16 gives OR at 33 us, 18 at 40 us.
+#define kDataServiceTicks 17
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // Result type
@@ -85,6 +88,7 @@
 // ********** Seek sector
 
 #define DECODE_SIDE\
+   head_select_ = (parameters_[0]&0x04)>>2;\
    disk_[parameters_[0]&0x1].SetSide((parameters_[0]&0x04)>>2); \
    disk_[parameters_[0] & 0x1].SetMfm(mf_ ? DiskGen::CODE_MFM : DiskGen::CODE_FM);\
    if ( !disk_[parameters_[0]&0x1].SideValid ())\
@@ -329,8 +333,8 @@ void FDC::Out (unsigned short addr, unsigned char data)
       // Data register
       if ((state_ == INSTRUCTION )
          &&
-         // If bits 0-4 are set, do not accept read/write commands
-         (  (!seek_track_)
+         // While step pulses are sent, do not accept read/write commands
+         (  (!StepPulsesPending ())
          || (   (fdc_command_ [data&0x1F].transfer_type != WRITE)
          && (fdc_command_ [data&0x1F].transfer_type != READ)
          )
@@ -375,7 +379,7 @@ void FDC::Out (unsigned short addr, unsigned char data)
          if ( (fdc_command_ [data&0x1F].func == NULL)
             // BUSY
             // SEEK TRACK
-            || (   (seek_track_)
+            || (   (StepPulsesPending ())
             && (   (fdc_command_ [data&0x1F].transfer_type == WRITE)
             || (fdc_command_ [data&0x1F].transfer_type == READ)
             )
@@ -420,6 +424,10 @@ void FDC::Out (unsigned short addr, unsigned char data)
             sk_ = (data & 0x20)==0x20;
 
             data &= 0x1F;
+            // The command code stays in the data register, without MT, MF, SK, which go to their own flags : a read of the
+            // data register before the next byte gives it. PROVISIONAL (RealCpc README, P51) : FDCTEMPS, real 6128,
+            // &42 written then the data register read 7 times : &02 each time.
+            data_register_ = data;
 
             instruction_ = data;
             parameters_count_ = 0;
@@ -443,6 +451,7 @@ void FDC::Out (unsigned short addr, unsigned char data)
          delay_for_instruction_ = DELAY_INSTR;
          rqm_ = false;
          parameters_[parameters_count_++] = data;
+         data_register_ = data;   // the parameter byte stays in the data register (P51)
 
          if (parameters_count_ == fdc_command_[index_fdc_command_].param_number )
          {
@@ -628,11 +637,8 @@ unsigned char FDC::In ( unsigned short Addr_P )
             nb_data_in_buffer_--;
          rqm_ = false;
       }
-      else
-      {
-         // TODO ??!!!
-         data_register_ = GetStatus3 ();
-      }
+      // Otherwise (command phase, no command) : the data register is read as it is, with the last byte written or
+      // offered (P51). Before, ST3 was given here (FDCTEMPS, real 6128 : &02 after the command byte &42, not ST3)
 
       return data_register_;
    }
@@ -962,7 +968,7 @@ unsigned int FDC::Tick( )
       if (head_unload_edges_ > 0 && --head_unload_edges_ == 0) head_loaded_ = false;
    }
 
-   // A data byte not read in time : overrun (the next one would overwrite it)
+   // A data byte still not read one cell after the next one was dropped : overrun (kDataServiceTicks)
    if (data_service_ticks_ > 0 && --data_service_ticks_ == 0 && state_ == EXEC_PRECISE && nb_data_in_buffer_ > 0
       && fdc_command_[index_fdc_command_].transfer_type == READ)
    {
@@ -1093,6 +1099,10 @@ bool FDC::CheckOverrun (bool bRead)
       results_[i++] = hd_;
       results_[i++] = ls_;
       results_[i++] = sz_;
+      // The result phase is offered to the CPU, as at the other ends of a command (before, RQM / DIO stayed as in the
+      // execution phase)
+      interrupt_occured_ = true;
+      dio_ = true; exm_ = false; rqm_ = true;
       state_ = RESULT;
       return true;
    }
@@ -1173,7 +1183,9 @@ void FDC::ReadIdTick ()
          results_[0] = status_0_; // m_Status0;
          results_[1] = status_1_;
          results_[2] = status_2_;
-         results_[3] = tr_;// disk_[current_drive_].GetCurrentTrack() /*m_CurrentTrack*/; //TR;
+         // No ID read : C is the PCN, H and N stay as they were (FDCTOUT, real 6128 : &23 after a READ DATA with C = &12 on
+         // the track 35, &1F on the track 31)
+         results_[3] = tp_;
          // Result phase
          interrupt_occured_ = true;
          dio_ = true; exm_ = false; rqm_ = true;
@@ -1258,15 +1270,15 @@ void FDC::ReadIdTick ()
       case R_CHECK_CRC:
          {
             unsigned int retCrc = HandleCRC ();
-            if (retCrc != 0)
+            if (retCrc == 2)
             {
-               if (retCrc == 2)
-               {
-                  status_1_ |= 0x4;
-                  nd_ = true;
-                  status_2_ = status_2_ | 0x2;
-               }
-
+               // CRC error in the ID : READ ID gives "the first correct ID" (uPD765 datasheet), it goes on to the next one
+               // (FDCTOUT, real 6128 : on the track 15, whose first ID has a wrong CRC, READ ID always ends with ST0 = 0)
+               de_ = false;
+               InitHandleSyncField ();
+            }
+            else if (retCrc != 0)
+            {
                // Let's have a return !
                results_[0] = status_0_; // m_Status0;
                results_[1] = status_1_;
@@ -1333,6 +1345,8 @@ void FDC::ReadSector ()   // 6
    }
    read_track_ = false;
    read_sector_state_ = 0;
+   id_mark_seen_ = false;
+   search_st2_ = 0;
    index_hole_encountered_ = 0;
    on_index_ = false;
    InitHandleLoadHead ();
@@ -1348,6 +1362,20 @@ void FDC::ReadSectorTick ()   // 6
       LOGEOL;
    }
 
+   if (bOnIndex && (!on_index_) && current_command_phase_ == R_FIND_DAM && dam_bits_ > (kDamClose + 1) * 16)
+   {
+      // The index hole while the data mark is awaited, after the window closed : the sector is not found (FDCTOUT, real
+      // 6128 : an ID with no data field after it, track 30, or whose data mark came too early to be seen and is the last of
+      // the track, track 27 C9, give ND, ST2 = 0). In the window it changes nothing : the data field of the last sector may
+      // go over the index (MikeEtMoko_FaceA.raw, track 35, sector &45 : the hole is 36 bytes after the ID, the A1 next).
+      // PROVISIONAL : that the hole is only heard once the window closed is what fits the two, not measured (RealCpc P45).
+      on_index_ = bOnIndex;
+      nd_ = true;
+      ma_ = false;
+      status_2_ &= ~0x01;
+      do { READ_END(false) } while (false);
+      return;
+   }
    if ( ( bOnIndex && (!on_index_)) && ( current_command_phase_ != R_READ_DATA/*read_sector_state_ == 0*/) )
    {
 
@@ -1356,9 +1384,18 @@ void FDC::ReadSectorTick ()   // 6
       // Encountered twice ?
       if (index_hole_encountered_ >= 2)
       {
-         if (!nd_)
+         if (!id_mark_seen_)
          {
-            status_2_ &= ~0x2;
+            // Not one ID address mark in two turns : MA, not ND (uPD765 datasheet ; FDCTOUT, real 6128 : a track of 4E only,
+            // track 31, and FM sectors read by the MFM data separator, track 32, give ST1 = &01)
+            ma_ = true;
+            nd_ = false;
+         }
+         else
+         {
+            ma_ = false;
+            // WC and BC go with ND (uPD765 datasheet) : they tell why the sector was not found
+            if (nd_) status_2_ |= search_st2_;
          }
 
          interrupt_code_ = 0x1;
@@ -1428,16 +1465,24 @@ void FDC::ReadSectorTick ()   // 6
          InitHandleIDAM ();
       }
       break;
+   case R_FIND_DAM:
    case R_FIND_IDAM:
    case R_FIND_ADRESS_MARK:
    case R_FIND_IDAM_FOUND:
-      switch ( HandleIDAM (&car_buffer) )
+      switch ((current_command_phase_ == R_FIND_DAM) ? HandleDataMark(&car_buffer) : HandleIDAM (&car_buffer) )
       {
       case 0: break;
+      case 3:
+         // The first mark seen after the ID is not a data mark, or comes too late : MA, MD (FDCTOUT, real 6128)
+         ma_ = true;
+         nd_ = false;
+         status_2_ |= 0x01;
+         READ_END(false);
       case 1:
 
          if (read_sector_state_ == 0 && car_buffer == 0xFE)
          {
+            id_mark_seen_ = true;
             InitHandleCHRN ();
          }
          else if (read_sector_state_ == 1 )
@@ -1487,7 +1532,7 @@ void FDC::ReadSectorTick ()   // 6
                      tc_ = true;
                      //int size = 0x80<<(( Sz == 0 )?SL:Sz);
                      int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                     data_to_return_ = (sz_ == 0) ? (((sl_ & 1) == 0) ? 0x50 : 0x28) : (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
+                     data_to_return_ = DataBytesToTransfer();
                      InitHandleReadData ( size );
                   }
                }
@@ -1496,8 +1541,7 @@ void FDC::ReadSectorTick ()   // 6
                   // Normal behaviour
                   //int size = 0x80<<(( Sz == 0 )?SL:Sz);
                   int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                  data_to_return_ = (sz_ == 0) ? (((sl_ & 1) == 0) ? 0x50 : 0x28) : (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                  //int size = (Sz == 0) ? SL : (0x80 << Sz);
+                  data_to_return_ = DataBytesToTransfer();
                   InitHandleReadData ( size );
                }
             }
@@ -1530,7 +1574,13 @@ void FDC::ReadSectorTick ()   // 6
          case 1: // Nothing
             break;
          case 2: // Check CRC
-            // Check WC and BC flags of status 2
+            // WC, BC : the C of every ID that goes by is compared with the one of the command, whatever its R (FDCTOUT, real
+            // 6128, track 18 : the R = C1 not found gives BC, set by the ID C2 whose C is FF). They are given with ND only.
+            if (results_[3] != tr_)
+            {
+               search_st2_ |= 0x10;
+               if (results_[3] == 0xFF) search_st2_ |= 0x02;
+            }
             // Set the next phase, if CHRN are ok :
             if (
                results_[4] == hd_
@@ -1540,23 +1590,12 @@ void FDC::ReadSectorTick ()   // 6
             {
                if (results_[3] == tr_)
                {
-                  //m_Status1 &= (~0x4); // Remove the ND flag
                   nd_ = false;
-                  //m_Status1 |= 0x1;
-                  ma_ = true;
-
+                  search_st2_ = 0;
                   InitHandleCRC ();
                }
                else
                {
-                  if (results_[3] == 0xFF)
-                  {
-                     // BC set !
-                     status_2_ |= 0x2;
-                  }
-                  // WC is set
-                  status_2_ |= 0x10;
-
                   InitHandleSyncField ();
                }
             }
@@ -1583,8 +1622,14 @@ void FDC::ReadSectorTick ()   // 6
 
             if (read_sector_state_ == 0)
             {
+               if (retCrc == 2)
+               {
+                  // CRC error in the ID of the sector : the command ends, DE, no data (FDCTOUT, real 6128, track 15 :
+                  // &40 &20 &00 ; an ID with a wrong CRC that is not the one searched for is passed over)
+                  READ_END(false);
+               }
                read_sector_state_ = 1; // DATA phase
-               InitHandleSyncField ();
+               InitHandleDataMark ();
             }
             else
             {
@@ -1662,39 +1707,47 @@ void FDC::ReadSectorTick ()   // 6
 
    case R_READ_DATA:
       {
-         switch ( HandleReadData (data_buffer_) )
+         {
+         unsigned char assembled = 0;
+         const int read_ret = HandleReadData (&assembled, false);
+         switch ( read_ret )
          {
          case 0:
             break;
          case 1:
-
-            // One data is available
-            if ( nb_data_in_buffer_ > 0 )
-            {
-               // Overrun
-               or_ = true;
-            }
-
-            nb_data_in_buffer_ = 1;
-            data_service_ticks_ = kDataServiceTicks;   // to be read within 26 us
-
-            state_ = EXEC_PRECISE;
-            rqm_ = true;
-
-            // TO REMOVE ???
-            // m_EXM = true;
-
-            break;
          case 2:
-            // One data, then go to CRC check
-            nb_data_in_buffer_ = 1;
-            data_service_ticks_ = kDataServiceTicks;   // to be read within 26 us
-            state_ = EXEC_PRECISE;
-            rqm_ = true;
-            // Check for overrun - TODO
+            // A byte is assembled. Only the first data_to_return_ bytes go to the CPU (N = 0 : 80), the others are read
+            // for the CRC.
+            // PROVISIONAL (RealCpc README, P49) : the sequencer of the uPD765 loads the data register and the CRC checker
+            // with the assembled byte only when the previous one was read (DRQ / RQM down). A byte assembled while the
+            // previous one is still waiting is dropped : not offered, not checked, but counted in the sector length, so
+            // the data CRC of the sector is then wrong (DE + DD), without OR. OR comes from the service timer of the
+            // offered byte only (Tick, kDataServiceTicks). FDCTEMPS, real 6128, CPU loop reading a byte every 33 or 34 us :
+            // 489 / 463 bytes, ST1 &20, ST2 &20 ; every 35 us or more : OR, &10 &00.
+            if (data_to_return_ == 0)
+            {
+               crc_.AddByteToCrc (assembled);
+            }
+            else if ( nb_data_in_buffer_ > 0 )
+            {
+               // Dropped : the CPU has not read the byte before
+               --data_to_return_;
+            }
+            else
+            {
+               --data_to_return_;
+               crc_.AddByteToCrc (assembled);
+               data_buffer_[0] = assembled;
+               nb_data_in_buffer_ = 1;
+               data_service_ticks_ = kDataServiceTicks;
+               state_ = EXEC_PRECISE;
+               rqm_ = true;
+            }
+            if (read_ret == 1) break;
             // CRC Check
             InitHandleCRC ();
             break;
+         }
          }
          break;
    default:
@@ -1706,9 +1759,17 @@ void FDC::ReadSectorTick ()   // 6
 
 ///////////////////////////////////////////
 // cSpecifySPDDMA
+// Time between two step pulses, in ticks of 2 us. The step timer counts SRT units of 8192 periods of the 4 MHz clock of the
+// CPC (a 13 bit prescaler : the 1 ms of the datasheet at 8 MHz is 2.048 ms here) : (16 - SRT) x 2.048 ms (FDCTEMPS, real
+// 6128 : SRT C, A, 8, 6 give 8.19, 12.29, 16.39, 20.48 ms a step)
+unsigned int FDC::StepTicks ()
+{
+   return step_rate_ * 1024;
+}
+
 void FDC::SpecifySpdDma()
 {
-   // b 4..7 : steprate (16-n)*2ms
+   // b 4..7 : steprate (16-n) units of 2.048 ms (StepTicks)
    unsigned char n = parameters_[0] >> 4;
    step_rate_ = (16-n);
    hut_ = parameters_[0] & 0x0F;
@@ -1801,7 +1862,11 @@ void FDC::SenseIntState () // 08
 
    }
 
+   const bool no_interrupt = (results_count_ == 1);
    HandleResult( R_S0|R_TP);
+   // No interrupt to report : the command is invalid, ST0 is exactly #80 (uPD765 datasheet), whatever the drive,
+   // the side and the ready line. A program that empties the interrupts waits for this value (acid fdctest).
+   if (no_interrupt) results_[0] = 0x80;
    seek_end_ = false;
 
 
@@ -2288,13 +2353,8 @@ void FDC::Recalib () // 07
                                           // than set  in the specify command by as much as 1 ms"
       move_size_ = (track_seeded_ > tp_) ? 1 : -1;
       step_count_ = abs(track_seeded_ - tp_);
-      seek_count_ = step_rate_ * 500; // steprate in ms ; tick is in 2us;
+      seek_count_ = kSeekStartTicks;
 
-      if (true) // CHEAT HERE ! TODO : Compute real value
-      {
-         seek_count_ -= 500;
-         seek_count_ += 1;
-      }
 
       if (notifier_ != NULL) notifier_->TrackChanged(track_seeded_ - tp_);
 
@@ -2402,7 +2462,7 @@ void FDC::FormatTrack()
    fb_ = parameters_[4] ;  // FB
 
    format_sector_count_ = 0;
-   format_c_ = 0;
+   format_index_seen_ = false;
 
    status_1_ |= disk_[current_drive_].IsWriteProtected()?0x02:0;
 
@@ -2417,9 +2477,11 @@ void FDC::FormatTrack()
       results_[i++] = status_0_; // m_Status0;
       results_[i++] = status_1_;
       results_[i++] = status_2_;
+      // As a FORMAT done, with the track for C as no ID is given (acid fdctest, "format (not ready)" : &14 04 01 02 for
+      // N = 2, SC = 1 on the track 20)
       results_[i++] = disk_[current_drive_].GetCurrentTrack () /*m_CurrentTrack*/; //TR;
-      results_[i++] = hd_;
-      results_[i++] = format_sector_count_;
+      results_[i++] = (unsigned char)(1 << (sz_ & 0x07));
+      results_[i++] = nm_;
       results_[i++] = sz_;
       interrupt_occured_ = true;
       dio_ = true; exm_ = false; rqm_ = true;
@@ -2440,8 +2502,8 @@ void FDC::FormatTrackTick ()
       results_[i++] = status_1_;
       results_[i++] = status_2_;
       results_[i++] = disk_[current_drive_].GetCurrentTrack() /*m_CurrentTrack*/; //TR;
-      results_[i++] = hd_;
-      results_[i++] = format_sector_count_;
+      results_[i++] = (unsigned char)(1 << (sz_ & 0x07));
+      results_[i++] = nm_;
       results_[i++] = sz_;
       interrupt_occured_ = true;
       dio_ = true; exm_ = false; rqm_ = true;
@@ -2466,11 +2528,24 @@ void FDC::FormatTrackTick ()
       if (bOnIndex)
       {
          // Begin formating
+         on_index_ = true;
          InitHandleFormat (MFM_GAP4_A);
       }
       break;
    case R_FORMAT:
-      switch (HandleFormat ())
+   {
+      // Index latch : set by the next index pulse. The GAP 4B is written up to it ; if the sectors already went past it (a
+      // track longer than a turn : 10 x 512, or N = 6), the FORMAT ends after the GAP 3 of the last sector (FDCTOUT, real
+      // 6128 : after 10 x 512 the first and the last sectors are read back, after N = 6 the data field has covered its
+      // own ID). Before, the GAP 4B ran up to the end of the bitfield and wiped the whole track.
+      const bool index_pulse = bOnIndex && !on_index_;
+      on_index_ = bOnIndex;
+      if (index_pulse)
+      {
+         format_index_seen_ = true;
+         if (format_phase_ == MFM_GAB4_B) next_phase_ = MFM_END;
+      }
+      switch ((index_pulse && format_phase_ == MFM_GAB4_B) ? 1 : HandleFormat ())
       {
       case 0 :break;
       case 1: // Next
@@ -2482,11 +2557,12 @@ void FDC::FormatTrackTick ()
             results_[i++] = status_1_;
             results_[i++] = status_2_;
 
-            // C H R N of the result : "no meaning" for the datasheet. A real CPC (disquettes de test FDCRES, 2026-11-19 ;
-            // track 20, N = 0 to 4, SC = 9, 4, 2, 1, 5) gives C = the C of the IDs (&14), H = 2^N (the sector length in
-            // units of 128 bytes : 01 02 04 08 10), R = the number of sectors formatted, N = N. PROVISIONAL for H : the
-            // register is taken as reused by the byte count, not documented.
-            results_[i++] = format_c_;
+            // C H R N of the result : "no meaning" for the datasheet. A real 6128 gives C = the PCN, the cylinder the head
+            // is on (FDCTOUT : IDs with C = &0A written on the track 33 give &21 ; FDCRES, track 20 with IDs C = &14, could
+            // not tell them apart), H = 2^N (the sector length in units of 128 bytes : 01 02 04 08 10, FDCRES), R = the
+            // number of sectors formatted, N = N. PROVISIONAL for H (RealCpc P48) : the register is taken as reused by the byte count,
+            // not documented.
+            results_[i++] = tp_;
             results_[i++] = (unsigned char)(1 << (sz_ & 0x07));
             results_[i++] = format_sector_count_;
             results_[i++] = sz_;
@@ -2506,9 +2582,9 @@ void FDC::FormatTrackTick ()
          // TODO
          break;
       }
-   default:
       break;
-
+   }
+   default:
       break;
    }
 }
@@ -2534,12 +2610,10 @@ void FDC::SeekTrackN()   // 0F
          return;
       }
 
+      // NCN : the FDC steps the head up to it, whatever the disk holds (it only counts its step pulses). The drive stops the
+      // head at its mechanical stop (DiskGen). Before, the NCN was cut to the last track of the image (FDCTOUT : SEEK 33 on
+      // a 33 track disk stayed on the track 32)
       track_seeded_ = parameters_[1]; // TP
-      unsigned char head_number = ((parameters_[0] & 0x04) >> 2);
-      if ( track_seeded_ >= disk_[current_drive_].GetNbTracks(head_number))
-      {
-         track_seeded_ = (disk_[current_drive_].GetNbTracks(head_number) != 0)?disk_[current_drive_].GetNbTracks(head_number)-1:0;
-      }
 
       tp_ = disk_[current_drive_].GetCurrentTrack ();
       if ( tp_ == track_seeded_)
@@ -2566,13 +2640,8 @@ void FDC::SeekTrackN()   // 0F
          // than set  in the specify command by as much as 1 ms"
          move_size_ = (track_seeded_ > tp_) ? 1 : -1;
          step_count_ = abs(track_seeded_ - tp_);
-         seek_count_ = /*m_StepCount * */ step_rate_ * 500 ; // steprate in ms ; tick is in 2us;
+         seek_count_ = kSeekStartTicks;
 
-         if (true) // CHEAT HERE ! TODO : Compute real value
-         {
-            seek_count_ -= 500;
-            seek_count_ += 1;
-         }
 
          if (notifier_ != NULL) notifier_->TrackChanged(track_seeded_ - tp_);
 
@@ -2606,42 +2675,45 @@ void FDC::SeekTrackN()   // 0F
 
 void FDC::SeekTrackNTick()   // 0F
 {
-   if (--seek_count_ == 0)
+   if (--seek_count_ != 0) return;
+
+   if (track_seeded_ != tp_)
    {
+      // A step pulse starts the step period : the head is on the next track at once, the FDC then waits for the end of the
+      // period (FDCTEMPS, real 6128 : n x SRT + 1.5 ms ; Titan : its loader sends READ 7.7 ms after a one track SEEK with
+      // SRT = A, before the end of the period, and the real 6128 reads the new track). Before, the head moved at the end.
       tp_ += move_size_;
       disk_[current_drive_].SetCurrentTrack(tp_);
-      if (track_seeded_ == tp_)
+      if (!disk_[current_drive_].IsDiskReady())
       {
-         //m_CB = false;
-         // End
-         //disk_[current_drive_].SetCurrentTrack(m_TrackSeeked);
-         tp_ = track_seeded_;
+         // Not ready during the seek : NR, the command ends with IC = 01 (uPD765 datasheet, SEEK). Before, the step counter
+         // was left at 0 and the seek never ended (Basun : SEEK 38 from 39 while the motor spins up, looped on SEEK)
+         seek_not_ready_ = true;
          interrupt_occured_ = true;
          seek_end_ = true;
          seek_track_ = false;
-         rqm_ = true;
-         interrupt_code_ = 0x00;
+         interrupt_code_ = 0x01;
+         if (state_ != EXEC && state_ != EXEC_PRECISE && state_ != TIMING_BEFORE && state_ != TIMING_AFTER) rqm_ = true;
+         return;
       }
-      else
-      {
-         if (!disk_[current_drive_].IsDiskReady())
-         {
-            ready_line_changed_ = true;
-            //interrupt_occured_ = true;
-            //seek_track_ = false;
-            rqm_ = true;
-            interrupt_code_ = 0x02;
-            tp_ = track_seeded_; // Force it !
-         }
-         else
-         {
-            seek_count_ = step_rate_ * 500;
-         }
-      }
+      seek_count_ = StepTicks ();
+      return;
    }
-   else
-   {
-   }
+
+   // End of the last step period : seek end
+   interrupt_occured_ = true;
+   seek_end_ = true;
+   seek_track_ = false;
+   interrupt_code_ = 0x00;
+   // A READ / WRITE accepted after the last step pulse may be running : its own request line stays as it is
+   if (state_ != EXEC && state_ != EXEC_PRECISE && state_ != TIMING_BEFORE && state_ != TIMING_AFTER) rqm_ = true;
+}
+
+// SEEK, RECALIBRATE : step pulses still to send. No other command can be issued while the FDC sends them (uPD765
+// datasheet, SEEK) ; after the last one, during the end of its step period, a READ / WRITE is taken (Titan)
+bool FDC::StepPulsesPending ()
+{
+   return seek_track_ && tp_ != track_seeded_;
 }
 
 
@@ -2714,6 +2786,8 @@ void FDC::Scan()
       nd_ = false;
       HandleResult (R_S0|R_S1|R_S2|R_TR|R_HD|R_LS|R_SZ);
       sz_ = 0;
+      // SCAN writes to the FDC (DIO = 0) : back to a read for the result phase
+      dio_ = true; exm_ = false; rqm_ = true;
       state_ = RESULT;
       return;
 
@@ -2754,6 +2828,7 @@ void FDC::ScanTick()
 
             // Result phase
             on_index_ = bOnIndex;
+            dio_ = true; exm_ = false; rqm_ = true;
             state_ = RESULT;
             return;
          }
@@ -2863,7 +2938,7 @@ void FDC::ScanTick()
                      tc_ = true;
                      //int size = 0x80<<(( Sz == 0 )?SL:Sz);
                      int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8 )));
-                     data_to_return_ = (sz_ == 0) ? (((sl_ & 1) == 0) ? 0x50 : 0x28) : (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
+                     data_to_return_ = DataBytesToTransfer();
                      InitHandleReadData ( size );
                   }
                }
@@ -2872,7 +2947,7 @@ void FDC::ScanTick()
                   // Normal behaviour
                   //int size = 0x80<<(( Sz == 0 )?SL:Sz);
                   int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                  data_to_return_ = (sz_ == 0) ? (((sl_ & 1) == 0) ? 0x50 : 0x28) : (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
+                  data_to_return_ = DataBytesToTransfer();
                   //int size = (Sz == 0) ? SL : (0x80 << Sz);
                   InitHandleReadData ( size );
                }
@@ -3063,7 +3138,10 @@ void FDC::ScanTick()
             }
             else
             {
-               if (data_from_fdc != data_buffer_[0])
+               // A byte #FF from the CPU is a "don't care" : it matches any byte of the sector (uPD765 datasheet ; acid
+               // fdctest, "scan ... (cpu=ff, sector=pattern)" : ST2 = #08, scan hit, for the three scans). A byte #FF of the
+               // sector is compared as data ("cpu=pattern, sector=ff" passes so).
+               if (data_from_fdc != data_buffer_[0] && data_buffer_[0] != 0xFF)
                {
                   // Remove the Scan hit bit
                   status_2_ &= ~0x8;
@@ -3322,7 +3400,7 @@ void FDC::ReadTrackTick ()
                      //  - Otherwise, dont skip.
                      //int size = 0x80<<(( Sz == 0 )?SL:Sz);
                      int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                     data_to_return_ = (sz_ == 0) ? (((sl_ & 1) == 0) ? 0x50 : 0x28) : (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
+                     data_to_return_ = DataBytesToTransfer();
                      first_sector_found_ = true;
                      //m_ND = (results_[5] != SC);
                      InitHandleReadData(size);
@@ -3334,7 +3412,7 @@ void FDC::ReadTrackTick ()
                   //int size = 0x80<<(( Sz == 0 )?SL:(Sz&0x7));
 
                   int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                  data_to_return_ = (sz_ == 0) ? (((sl_ & 1) == 0) ? 0x50 : 0x28) : (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
+                  data_to_return_ = DataBytesToTransfer();
                   // CHANGE : USE CHRN INSTEAD !
                   //int size = 0x80<<(( Sz == 0 )?SL:Sz); a a
                   first_sector_found_ = true;
@@ -3604,8 +3682,9 @@ int FDC::HandleCRC ( bool bData )
          LOG( "CRC : ");LOGB(read_crc_>>8); LOGB(read_crc_&0xFF);LOGEOL;
 #endif
 
-         if (read_crc_ == crc_.GetCRC () )
+         if (read_crc_ == crc_.GetCRC () || (bData && or_))
          {
+            // After an overrun, the data CRC is not checked (FDCTEMPS, real 6128 : &10 &00, though bytes were dropped)
             ret = 1;
          }
          else
@@ -3774,6 +3853,84 @@ int FDC::HandleIDAM (unsigned char *next_byte)
    return ret;
 }
 
+void FDC::InitHandleDataMark ()
+{
+   current_command_phase_ = R_FIND_DAM;
+   dam_bits_ = 0;
+   dam_syncs_ = 0;
+   dam_last_sync_ = 0;
+   dam_run_start_ = 0;
+   dam_mark_ = 0;
+}
+
+// 0 : nothing yet ; 1 : a data mark (F8, FB) in the window, in *mark ; 3 : the first mark is another one, or too late (MA)
+int FDC::HandleDataMark (unsigned char* mark)
+{
+   if (!disk_[current_drive_].NewBitAvailable ()) return 0;
+   const unsigned char c = disk_[current_drive_].GetCurrentBit ();
+   // Position from the end of the ID, in cells (16 a byte), whatever the clock / data phase
+   ++dam_bits_;
+   if (!disk_[current_drive_].IsDataBit ()) return 0;
+   // Data shift register : the last 8 data bits
+   dam_mark_ = (unsigned char)((dam_mark_ << 1) | (c & 0x01));
+
+   if (dam_syncs_ == 0)
+   {
+      // The data separator locks on the preamble, taken as 00 : two data bits 1 in a row are in neither 00 nor A1, the
+      // clock and data cells are swapped (as HandleSyncField does ; Discology 6.0 Plus.scp : the data field is not in phase
+      // with its ID ; Harricana [RAW], track 40 : a second preamble out of phase with the first). Only a sync in phase is
+      // seen : the C2 pattern that the end of the preamble and the first A1 make one cell off is not.
+      if ((dam_mark_ & 0x03) == 0x03)
+      {
+         disk_[current_drive_].ShiftDataBit ();
+      }
+      // The sync detector (missing clock pattern) is only listened to once VCO SYNC is high
+      else if (disk_[current_drive_].IsSync () && dam_bits_ >= (kDamOpen + 1) * 16)
+      {
+         dam_syncs_ = 1;
+         dam_run_start_ = dam_bits_ - 16;
+         dam_last_sync_ = 0;
+         crc_.Reset ();
+         crc_.AddByteToCrc (dam_mark_);
+      }
+      return 0;
+   }
+   // Data bits since the last byte
+   if (++dam_last_sync_ != 8) return 0;
+   dam_last_sync_ = 0;
+   crc_.AddByteToCrc (dam_mark_);
+   if (dam_syncs_ < 3)
+   {
+      // As for the ID mark (HandleIDAM), the two bytes after the first sync are taken as the other two, whatever their
+      // clock (secutrack.hfe : only the first A1 of the data field lacks its clock)
+      ++dam_syncs_;
+      return 0;
+   }
+
+   // Fourth byte : the mark
+   *mark = dam_mark_;
+   bit_count_ = 0;
+   if ((dam_mark_ == 0xF8 || dam_mark_ == 0xFB) && dam_run_start_ <= kDamClose * 16) return 1;
+   return 3;
+}
+
+// Bytes of a data field the CPU gives when writing : N = 0, DTL (FDCTOUT, real 6128 : DTL 1, &40, &80 give 1, 64, 128
+// bytes, &FF gives 128, no overrun)
+unsigned int FDC::WriteBytesFromCpu ()
+{
+   if (sz_ == 0) return (sl_ == 0 || sl_ > 0x80) ? 0x80 : sl_;
+   return 0x80u << std::min<unsigned char>(sz_, (unsigned char)0x8);
+}
+
+// Bytes of a data field given to the CPU. N = 0 is not a MFM sector size (FDC9266 technical note 66 : "in MFM mode FDC cannot
+// perform a Read/Write/format operation with 128 bytes sector (N=00)"). A real 6128 gives 80 bytes, whatever DTL (&30, &40,
+// &80, &FF), and checks the CRC after 128 bytes (FDCTOUT : 128 byte fields are read without error, 80 byte ones with DE, DD ;
+// READ TRACK gives 80 bytes too). PROVISIONAL : the counter that stops at 80 is not identified (RealCpc P46). Before, DTL odd gave 40.
+unsigned int FDC::DataBytesToTransfer ()
+{
+   return (sz_ == 0) ? 0x50 : (0x80u << std::min<unsigned char>(sz_, (unsigned char)0x8));
+}
+
 void FDC::InitHandleSyncField ()
 {
 #ifdef LOG_MAX
@@ -3842,7 +3999,7 @@ void FDC::InitHandleReadData (int size)
 // 0 : Nothing to process
 // 1 : Data avilable
 // 2 : Last data
-int FDC::HandleReadData (unsigned char* out_buffer)
+int FDC::HandleReadData (unsigned char* out_buffer, bool add_crc)
 {
    int ret = 0;
 
@@ -3862,7 +4019,7 @@ int FDC::HandleReadData (unsigned char* out_buffer)
       if ( bit_count_ == 8 )
       {
          -- data_to_read_;
-         crc_.AddByteToCrc (current_data_byte_);
+         if (add_crc) crc_.AddByteToCrc (current_data_byte_);
          *out_buffer = current_data_byte_;
          bit_count_ = 0;
 
@@ -3915,6 +4072,7 @@ void FDC::InitHandlePreDataWrite ()
 #endif
    current_command_phase_ = R_PRE_DATA_WRITE;
    write_byte_counter_ = 0;
+   n0_extra_bit_ = false;
    disk_[current_drive_].Write (0x4E);
 }
 
@@ -3942,6 +4100,16 @@ int FDC::HandlePreDataWrite ()
             crc_.Reset ();
          disk_[current_drive_].Write (0xA1, true);
          crc_.AddByteToCrc ( 0xA1 );
+      }
+      // N = 0 : one data bit 1 more after the third A1 (FDCTOUT, track 25 sector C1 written by a real 6128 : A1 A1 A1,
+      // the cells 01, then FB, 128 bytes and their CRC, right but one cell late : the field reads FD AA.., MA MD). It is
+      // not in the CRC. PROVISIONAL (RealCpc P46) : the counter of the serializer that gives it is not identified ; TN-66 : N = 0 is not
+      // a MFM size.
+      else if ( sz_ == 0 && write_byte_counter_ == 37 && !n0_extra_bit_)
+      {
+         n0_extra_bit_ = true;
+         --write_byte_counter_;
+         disk_[current_drive_].WriteDataBit (1);
       }
       // 38 : FB/F8
       else if ( write_byte_counter_ < 38)
@@ -3972,8 +4140,9 @@ void FDC::InitHandleWriteData ()
       nb_data_in_buffer_--;
    state_ = EXEC_PRECISE;
 
-   // Data ready to be read
-   rqm_ = true;
+   // Next byte requested, if the CPU has more to give (N = 0, DTL = 1 : one byte)
+   if (WriteBytesFromCpu () > 1)
+      rqm_ = true;
 }
 
 // 0 : Not finished
@@ -3988,9 +4157,17 @@ int FDC::HandleWriteData ()
    {
       ++write_byte_counter_;
       // End ?
-      if ( write_byte_counter_ == (0x80<<sz_))
+      if ( write_byte_counter_ == (0x80u<<std::min<unsigned char>(sz_, (unsigned char)0x8)))
       {
          return 2;
+      }
+      if (write_byte_counter_ >= WriteBytesFromCpu ())
+      {
+         // N = 0 : after the DTL bytes of the CPU the field is filled with 00 (uPD765 datasheet, DTL), no request
+         disk_[current_drive_].Write (0x00);
+         crc_.AddByteToCrc (0x00);
+         state_ = EXEC_PRECISE;
+         return 1;
       }
       else
       {
@@ -4009,10 +4186,7 @@ int FDC::HandleWriteData ()
          else*/
          {
             int ret = 0;
-            if ( sz_ != 0 || (write_byte_counter_ < sl_))
-            {
-               disk_[current_drive_].Write( data_buffer_[0] );
-            }
+            disk_[current_drive_].Write( data_buffer_[0] );
             crc_.AddByteToCrc ( data_buffer_[0] );
             // Get sector corresponding to CHRN
             if (nb_data_in_buffer_ <= 0)
@@ -4027,7 +4201,7 @@ int FDC::HandleWriteData ()
             state_ = EXEC_PRECISE;
 
             // Data ready to be read
-            if ( write_byte_counter_+1 == (0x80<<sz_))
+            if ( write_byte_counter_+1 >= WriteBytesFromCpu ())
             {
             }
             else
@@ -4150,7 +4324,6 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
          // This should be checked...
          if (chrn_byte_count_ == 1)
          {
-            format_c_ = byte_to_write_;
             rqm_ = true;
          }
          else if (chrn_byte_count_ == 2)
@@ -4226,7 +4399,7 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
       break;
    case MFM_DATA:
       byte_is_sync_ = false;
-      write_byte_counter_ = (unsigned int)(0x80<<sz_ ); // +1 for FB
+      write_byte_counter_ = (unsigned int)(0x80 << std::min<unsigned char>(sz_, 8)); // N > 8 : as 8, like the reads
       byte_to_write_ = fb_;
       next_phase_ = MFM_CRC2;
       crc_cyte_ = 0;
@@ -4250,17 +4423,16 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
 
    case MFM_GAP3:
       byte_is_sync_ = false;
-      write_byte_counter_ = gp_;
+      // GPL = 0 : the byte counter of the FDC is 8 bits, taken as 256 bytes (PROVISIONAL, not measured). Before, the counter
+      // wrapped to 2^32 and the FORMAT never ended (acid fdctest, "format (all GPL)")
+      write_byte_counter_ = (gp_ == 0) ? 256 : gp_;
       byte_to_write_ = 0x4E;
       if ( ++format_sector_count_ >= nm_)
       {
          // Track size
          //int sizeOfTrack = disk_[current_drive_].GetSizeOfTrack(HU, TP);
 
-         if ( (disk_[current_drive_].GetPos()) + gp_ >= 6249)
-            next_phase_ = MFM_END;
-         else
-            next_phase_ = MFM_GAB4_B;
+         next_phase_ = format_index_seen_ ? MFM_END : MFM_GAB4_B;
       }
       else
       {
@@ -4271,12 +4443,9 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
       // GAP 4B : the 4E bytes up to the index hole, which ends the command (uPD765 datasheet, FORMAT). Without it the end
       // of the previous track stays : a FORMAT with fewer or smaller sectors left the old sectors after the new ones, READ ID
       // found them (disquettes de test FDCRES, photo of a real CPC : READ ID gives the first new sector, C1, with the new N)
+      // (the index pulse ends it, in FormatTrackTick ; the count is only a bound)
       byte_is_sync_ = false;
-      {
-         const int track_bytes = disk_[current_drive_].GetSizeOfCurrentTrack() / 16;
-         const int pos = disk_[current_drive_].GetPos();
-         write_byte_counter_ = (pos < track_bytes) ? (track_bytes - pos) : 1;
-      }
+      write_byte_counter_ = disk_[current_drive_].GetSizeOfCurrentTrack() / 16 + 1;
       byte_to_write_ = 0x4E;
       next_phase_ = MFM_END;
       break;
@@ -4340,10 +4509,16 @@ unsigned char FDC::GetStatus0 ()
    // US1 - Not connected
    st0 |= hu_;
 
-   // HD
-   if (disk_[current_drive_].GetSide() == 1)st0|= 0x04;
-   // NR
-   if (( !disk_[current_drive_].IsDiskReady() && rw_command_)
+   // HD : the head of the command, also on a single sided drive, where the side stays 0 (acid fdctest, "format (ss)" :
+   // READ ID with HD = 1 gives ST0 = #04)
+   if (head_select_ == 1)st0|= 0x04;
+   // NR (a seek ended by the drive not ready keeps it until it is sensed)
+   if (seek_not_ready_)
+   {
+      st0 |= 0x08;
+      seek_not_ready_ = false;
+   }
+   else if (( !disk_[current_drive_].IsDiskReady() && rw_command_)
       ||(!disk_[current_drive_].IsDiskReady(true) && recalibrate_))
       st0|= 0x08;
 
@@ -4487,6 +4662,5 @@ void FDC::HandleResult ( int resultNeeded )
    {
       results_[index_result++] = tp_; //disk_[current_drive_].GetCurrentTrack();
    }
-
 }
 

@@ -659,6 +659,18 @@ void MachineState::WriteFdc(Motherboard* board, std::vector<unsigned char>& out)
    PutU32(out, f->data_service_ticks_);               // added later : optional when read
    PutU32(out, f->result_gap_);                       // added later : optional when read
    out.push_back(f->result_last_ ? 1 : 0);
+   // Data mark window, FORMAT index latch, head of the command (added later : optional when read)
+   out.push_back(f->head_select_);
+   out.push_back(f->format_index_seen_ ? 1 : 0);
+   PutU32(out, f->dam_bits_);
+   PutU32(out, f->dam_syncs_);
+   PutU32(out, f->dam_last_sync_);
+   PutU32(out, f->dam_run_start_);
+   out.push_back(f->dam_mark_);
+   out.push_back(f->search_st2_);
+   out.push_back(f->id_mark_seen_ ? 1 : 0);
+   out.push_back(f->n0_extra_bit_ ? 1 : 0);
+   out.push_back(f->seek_not_ready_ ? 1 : 0);
 
    const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
    out[length_at + 0] = payload_size & 0xFF;
@@ -792,6 +804,20 @@ bool MachineState::ReadFdc(Motherboard* board, const unsigned char* p, size_t si
       f->result_gap_ = GetU32(&p[at]); at += 4;
       f->result_last_ = p[at++] != 0;
    }
+   if (at + 23 <= size)
+   {
+      f->head_select_ = p[at++];
+      f->format_index_seen_ = p[at++] != 0;
+      f->dam_bits_ = GetU32(&p[at]); at += 4;
+      f->dam_syncs_ = GetU32(&p[at]); at += 4;
+      f->dam_last_sync_ = GetU32(&p[at]); at += 4;
+      f->dam_run_start_ = GetU32(&p[at]); at += 4;
+      f->dam_mark_ = p[at++];
+      f->search_st2_ = p[at++];
+      f->id_mark_seen_ = p[at++] != 0;
+      f->n0_extra_bit_ = p[at++] != 0;
+      f->seek_not_ready_ = p[at++] != 0;
+   }
 
    // Writer and reader must agree byte for byte; if they ever drift apart this
    // catches it here rather than in a machine that quietly runs wrong.
@@ -850,6 +876,13 @@ void MachineState::WriteDrives(Motherboard* board, std::vector<unsigned char>& o
       unsigned int bits;
       memcpy(&bits, &g->time_for_one_bit_, 4); PutU32(out, bits);
       memcpy(&bits, &g->timer_count_, 4);      PutU32(out, bits);
+   }
+   // Optional block (older states end before) : READY index counter of each drive
+   for (unsigned int d = 0; d < nb_drives; ++d)
+   {
+      out.push_back((unsigned char)fdc->disk_[d].ready_index_count_);
+      out.push_back(fdc->disk_[d].ready_last_index_ ? 1 : 0);
+      PutU32(out, (unsigned int)fdc->disk_[d].motor_off_ticks_);
    }
 
    const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
@@ -914,6 +947,25 @@ bool MachineState::ReadDrives(Motherboard* board, const unsigned char* p, size_t
       unsigned int bits;
       bits = GetU32(&p[at]); at += 4; memcpy(&g->time_for_one_bit_, &bits, 4);
       bits = GetU32(&p[at]); at += 4; memcpy(&g->timer_count_, &bits, 4);
+   }
+   if (at + 6 * nb_drives <= size)
+   {
+      for (unsigned int d = 0; d < nb_drives; ++d)
+      {
+         fdc->disk_[d].ready_index_count_ = p[at++];
+         fdc->disk_[d].ready_last_index_ = p[at++] != 0;
+         fdc->disk_[d].motor_off_ticks_ = (int)GetU32(&p[at]); at += 4;
+      }
+   }
+   else
+   {
+      // Older state : the drives with the motor on are taken as ready
+      for (unsigned int d = 0; d < nb_drives; ++d)
+      {
+         const bool on = fdc->disk_[d].final_speed_ != SPEED_0;
+         fdc->disk_[d].ready_index_count_ = on ? DiskGen::kReadyIndexPulses : 0;
+         fdc->disk_[d].motor_off_ticks_ = on ? 0 : DiskGen::kReadyDropTicks;
+      }
    }
 
    return (at == size);

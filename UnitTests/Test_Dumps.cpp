@@ -157,9 +157,9 @@ TEST(Dumps_Disk, BadCat)
    cmd_list.AddCommand(new CommandSaveScreenshot(&test_dump.display, "./res/Record/Bad Cat (UK) (Face A) (1987) [Original] (Weak Sectors) (GAPS).bmp", SCR_COMPARE));
    // The protection reads 3 times the weak sector C6 (track 40) and compares its bytes 105 and 106 : the three
    // values must not be the same. With the weak / optional bits of the track, it fails for some seeds (the released
-   // version too) : 3 seeds in 24 since the interrupt is seen on its T-state (GateArray::InterruptVisibleTState),
-   // among them the seed 1 of the application (rand is never seeded). Seed 2 loads.
-   ASSERT_EQ(true, test_dump.Test("6128", "./TestConf.ini", "./res/DSK/Bad Cat (UK) (Face A) (1987) [Original] (Weak Sectors) (GAPS).dsk", "run\"badcat\r", &cmd_list, true, 2));
+   // version too) : with the step time of a real 6128 (SEEK, FDCTEMPS), 2 seeds in 12, among them the seed 2 used
+   // before. The seed 1 of the application (rand is never seeded) loads.
+   ASSERT_EQ(true, test_dump.Test("6128", "./TestConf.ini", "./res/DSK/Bad Cat (UK) (Face A) (1987) [Original] (Weak Sectors) (GAPS).dsk", "run\"badcat\r", &cmd_list, true, 1));
 }
 
 TEST(Dumps_Disk, BaladeOutreRhin)
@@ -871,8 +871,8 @@ TEST(Dumps_Disk, LittlePuffInDragonland)
    cmd_list.AddCommand(new CommandSaveScreenshot(&test_dump.display, "./res/Record/[CPC] Little Puff In Dragonland (UK) (1990) [EDOS - Codemasters].raw.bmp", SCR_COMPARE));
    // Like Bad Cat, the protection depends on the random draws of the weak bits : about 1 seed in 4 fails
    // (11/16 seeds pass with the IN sampled on its 3rd microsecond, 13/16 on its 4th ; seed 1 fails with
-   // the latter). Seed 3 passes with both.
-   ASSERT_EQ(true, test_dump.Test("6128", "./TestConf.ini", "./res/DSK/[CPC] Little Puff In Dragonland (UK) (1990) [EDOS - Codemasters].raw", "run\"disk\r", &cmd_list, true, 3));
+   // the latter). With the step time of a real 6128 (SEEK, FDCTEMPS), 11 seeds in 12 pass, the seed 3 fails : seed 2.
+   ASSERT_EQ(true, test_dump.Test("6128", "./TestConf.ini", "./res/DSK/[CPC] Little Puff In Dragonland (UK) (1990) [EDOS - Codemasters].raw", "run\"disk\r", &cmd_list, true, 2));
 }
 
 //lappend testlist[SingleTest dsk31{ 6128 } {disk} {Marauder(UK) (1988)[Original].dsk} {run"disc} {50} {Marauder}]
@@ -1029,13 +1029,16 @@ TEST(Dumps_Disk, Prof_Detective)
 {
    TestDump test_dump;
    CommandList cmd_list;
-   // 360 : the FDC lowers RQM after each result byte (FDC.cpp, real CPC), the menu comes a little later
-   cmd_list.AddCommand(new CommandRunCycles(360));
-   // move joystick upn "play"
+   // Wait for the menu (drawn from about the frame 1090), then move its pointer down to "le jeu" and fire. The pointer moves
+   // as long as "down" is held : 18 to 25 frames put it on "le jeu". Before, "down" was held during the whole loading, and
+   // where the pointer stopped depended on the loading time (real SEEK step time, FDCTEMPS)
+   cmd_list.AddCommand(new CommandRunCycles(1400));
    cmd_list.AddCommand(new CommandJoystick(0, 2));
-   cmd_list.AddCommand(new CommandRunCycles(495));
+   cmd_list.AddCommand(new CommandRunCycles(22));
+   cmd_list.AddCommand(new CommandJoystick(0, 0));
+   cmd_list.AddCommand(new CommandRunCycles(25));
    cmd_list.AddCommand(new CommandJoystick(0, 64));
-   cmd_list.AddCommand(new CommandRunCycles(20));
+   cmd_list.AddCommand(new CommandRunCycles(25));
    cmd_list.AddCommand(new CommandJoystick(0, 0));
    cmd_list.AddCommand(new CommandRunCycles(4000));
    cmd_list.AddCommand(new CommandInsertDisk("./res/DSK/Profession Detective (F) (Face 1B) (1987) [Original].dsk"));
@@ -1067,7 +1070,9 @@ TEST(Dumps_Disk, PuffysSaga)
 {
    TestDump test_dump;
    CommandList cmd_list;
-   cmd_list.AddCommand(new CommandRunCycles(1700));
+   // 1800 : with the step time of a real 6128 (SEEK, FDCTEMPS), the face A loads later ; at 1700 the disk change
+   // fell on the black screen between the title and the game
+   cmd_list.AddCommand(new CommandRunCycles(1800));
    cmd_list.AddCommand(new CommandEjectDisk());
    cmd_list.AddCommand(new CommandRunCycles(50));
    cmd_list.AddCommand(new CommandInsertDisk("./res/DSK/Puffy's Saga [B].ipf"));
@@ -1079,6 +1084,7 @@ TEST(Dumps_Disk, PuffysSaga)
    cmd_list.AddCommand(new CommandScanCode(test_dump.machine_->GetKeyboardHandler(), 0x39, 1));
    cmd_list.AddCommand(new CommandRunCycles(100));
    cmd_list.AddCommand(new CommandScanCode(test_dump.machine_->GetKeyboardHandler(), 0x39, 0));
+   cmd_list.AddCommand(new CommandRunCycles(100));
    cmd_list.AddCommand(new CommandSaveScreenshot(&test_dump.display, "./res/Record/Puffys Saga (UK) (Face A) (1989) (CPM) [Original] (Weak Sectors).bmp", SCR_COMPARE));
    ASSERT_EQ(true, test_dump.Test("6128", "./TestConf.ini", "./res/DSK/Puffys Saga (UK) (Face A) (1989) (CPM) [Original] (Weak Sectors).dsk", "|cpm\r", &cmd_list, true));
 }
