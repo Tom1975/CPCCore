@@ -588,6 +588,47 @@ TEST(Csl, WaitRunsEmulatedTime)
    EXPECT_EQ(100023u, csl.EmulatedMicroseconds());
 }
 
+// The host is called once a frame of emulated time : an application paces the script there, and can stop it
+TEST(Csl, HostGetsEachFrameAndCanStopTheScript)
+{
+   class PacingHost : public CslHostStub
+   {
+   public:
+      bool OnSlice(uint64_t us) override { slices.push_back(us); return slices.size() < stop_after; }
+      std::vector<uint64_t> slices;
+      size_t stop_after = 1000;
+   };
+   CslMachine m;
+   {
+      PacingHost host;
+      CslScript csl(&m.machine, &host);
+      ASSERT_TRUE(csl.RunText("wait 100000\n", "t.csl")) << csl.Error().ToString();
+      // 100000 us : 5 whole frames reported, the 160 us left are not a frame yet
+      ASSERT_EQ(5u, host.slices.size());
+      for (uint64_t us : host.slices) EXPECT_EQ(19968u, us);
+   }
+   {
+      PacingHost host;
+      host.stop_after = 3;
+      CslScript csl(&m.machine, &host);
+      EXPECT_FALSE(csl.RunText("wait 100000\nwait 100000\n", "t.csl"));
+      EXPECT_EQ(3u, host.slices.size());
+      EXPECT_EQ(1u, csl.Error().line);
+      EXPECT_EQ("stopped by the host", csl.Error().reason);
+      EXPECT_EQ(3u * 19968u, csl.EmulatedMicroseconds());
+   }
+   {
+      // A key held while the host stops the script is released
+      PacingHost host;
+      host.stop_after = 1;
+      CslScript csl(&m.machine, &host);
+      EXPECT_FALSE(csl.RunText("key_delay 70000 70000 70000\nkey_output 'A'\n", "t.csl"));
+      EXPECT_EQ("stopped by the host", csl.Error().reason);
+      for (int line = 0; line < 10; line++)
+         EXPECT_EQ(0xFF, m.machine.GetKeyboardHandler()->GetKeyboardMap(line)) << "line " << line;
+   }
+}
+
 TEST(Csl, CrtcSelectSurvivesPowerOn)
 {
    CslMachine m;

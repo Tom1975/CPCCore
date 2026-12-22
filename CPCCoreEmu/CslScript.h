@@ -31,6 +31,11 @@ public:
 
    // One line of the script log (instruction executed, error)
    virtual void Log(const std::string& /*line*/) {}
+
+   // Called after each frame of emulated time (about 20 ms) the script ran : an application paces
+   // the script to real time here and lets its user interface through. False stops the script
+   // (error "stopped by the host"). By default the script runs on at full speed.
+   virtual bool OnSlice(uint64_t /*emulated_us*/) { return true; }
 };
 
 // What the CSL standard asks the emulator to report when a script stops on an error
@@ -111,8 +116,10 @@ protected:
    bool Execute(const Instruction& ins);
    bool Fail(const Instruction& ins, const std::string& reason);
 
-   // Runs the emulation for 'us' microseconds
-   void Wait(uint64_t us);
+   // Runs the emulation for 'us' microseconds ; false when the host stopped the script
+   bool Wait(uint64_t us);
+   // Runs 'us' microseconds, and gives the host its slice once a frame of emulated time is done
+   bool Advance(uint64_t us);
    // Runs the emulation until 'done' is true, checking it every 'step_us' microseconds
    bool WaitUntil(const std::function<bool()>& done, const Instruction& ins, const char* what, unsigned int step_us = 1);
 
@@ -157,6 +164,8 @@ protected:
    std::vector<SsmEvent> ssm_events_;
    std::vector<std::filesystem::path> screenshots_;
    uint64_t time_us_ = 0;
+   uint64_t host_pending_us_ = 0;     // emulated time not yet reported to the host
+   bool stopped_by_host_ = false;
 
    // SSM : ED <LL> ED <HH> at consecutive addresses
    bool ssm_low_valid_ = false;
