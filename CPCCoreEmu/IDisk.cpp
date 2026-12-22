@@ -96,7 +96,7 @@ IDisk::IDisk(IDisk::DiskType diskType) : IDisk()
 
    // 41 tracks
    side_[0].nb_tracks = 42;
-   side_[0].tracks = new MFMTrack[side_[0].nb_tracks];
+   side_[0].tracks = new MFMTrack[side_[0].nb_tracks]();
    for (unsigned int track = 0; track < side_[0].nb_tracks; track++)
    {
       // One revolution
@@ -113,7 +113,8 @@ IDisk::IDisk(IDisk::DiskType diskType) : IDisk()
 
 IDisk::~IDisk()
 {
-   // todo ?
+   // The tracks, their bitfields and their revolutions belong to the disk
+   CleanDisk();
 }
 
 
@@ -167,7 +168,7 @@ void IDisk::SetWrite(int side, unsigned int track)
       // Copy existing tracks. The tracks between the last one of the image and this one stay unformatted (no bitfield) :
       // they are read as noise by GetNextBit
       const unsigned int new_size = BlankTrackSize(side);
-      side_[side].tracks = new MFMTrack[track + 1];
+      side_[side].tracks = new MFMTrack[track + 1]();
       memset(side_[side].tracks, 0, sizeof(MFMTrack) * (track + 1));
       for (unsigned int i = 0; i < side_[side].nb_tracks; i++)
       {
@@ -326,9 +327,21 @@ void IDisk::CleanSide(int side)
 	{
 		for (unsigned int track = 0; track < side_[side].nb_tracks; track++)
 		{
-			delete[]side_[side].tracks[track].bitfield;
+			MFMTrack& t = side_[side].tracks[track];
+			// Revolutions not merged into the track yet (a revolution may hold the track bitfield itself)
+			if (t.revolution != nullptr)
+			{
+				for (unsigned int rev = 0; rev < t.nb_revolutions; rev++)
+				{
+					if (t.revolution[rev].bitfield != t.bitfield) delete[]t.revolution[rev].bitfield;
+				}
+				delete[]t.revolution;
+			}
+			delete[]t.bitfield;
 		}
 		delete[]side_[side].tracks;
+		side_[side].tracks = nullptr;
+		side_[side].nb_tracks = 0;
 	}
 }
 
@@ -1419,6 +1432,14 @@ void IDisk::CreateSingleTrackFromMultiRevolutions(int side, int track)
 
       if (!CreateTrackFromRevolution(side, track))
       {
+         // The track bitfield is replaced below : freed here, unless it is one of the revolutions freed just after
+         bool held_by_a_revolution = false;
+         for (unsigned int rev = 0; rev < side_[side].tracks[track].nb_revolutions; rev++)
+         {
+            if (side_[side].tracks[track].revolution[rev].bitfield == side_[side].tracks[track].bitfield)
+               held_by_a_revolution = true;
+         }
+         if (!held_by_a_revolution) delete[]side_[side].tracks[track].bitfield;
          for (unsigned int rev = 0; rev < side_[side].tracks[track].nb_revolutions; rev++)
          {
             delete[]side_[side].tracks[track].revolution[rev].bitfield;

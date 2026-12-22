@@ -79,5 +79,8 @@ protected:
    } Side;
 
 
-   Side side_[2]; // Max two side
+   Side side_[2] = {}; // Max two side
+
+   // The sectors read from the image are only needed while the disk is built : freed after, and before a new load
+   void ReleaseSides();
 };

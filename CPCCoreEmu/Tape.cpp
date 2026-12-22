@@ -132,6 +132,7 @@ CTape::CTape(void) : tape_changed_(false), pending_tape_(false), tape_buffer_to_
 
 CTape::~CTape(void)
 {
+   ClearList();
    delete[]block_list_;
    delete []tape_array_;
 }
@@ -218,6 +219,12 @@ void CTape::Eject ()
 }
 void CTape::ClearList ()
 {
+   // The text descriptions of the blocks (TZX block 0x30) belong to the list
+   for (int i = 0; i < (int)nb_blocks_; i++)
+   {
+      delete[] block_list_[i].description;
+      block_list_[i].description = nullptr;
+   }
    nb_blocks_ = 0;
 }
 
@@ -1236,12 +1243,14 @@ int CTape::LoadVOC(unsigned char* voc_buffer, size_t size)
       }
 
       }
-      if (header[0] != 0)
+      // The block buffer was allocated for any id but 0 (header[0] is the first byte of the size by now)
+      if (id != 0)
       {
          delete[]buffer;
       }
       // Next bloc id
       finished = (index_pos + 1 > size);
+      if (finished) break;   // the file ends : no block id to read past its last byte
       memcpy(header, &voc_buffer[index_pos], 1);
       index_pos += 1;
 
@@ -1451,6 +1460,7 @@ int CTape::LoadTZX(unsigned char* buffer, size_t size)
             size_of_blocklist_ += 50;
             block_list_ = new BlockList[size_of_blocklist_];
             memcpy(block_list_, tmp, sizeof(BlockList) * nb_blocks_);
+            delete[] tmp;
          }
          block_list_[nb_blocks_++] = block;
          

@@ -59,6 +59,30 @@ FormatTypeEDSK::FormatTypeEDSK()
 
 FormatTypeEDSK::~FormatTypeEDSK()
 {
+   ReleaseSides();
+}
+
+void FormatTypeEDSK::ReleaseSides()
+{
+   for (Side& s : side_)
+   {
+      if (s.tracks != nullptr)
+      {
+         for (unsigned int t = 0; t < s.nb_tracks; t++)
+         {
+            if (s.tracks[t].sectors == nullptr) continue;
+            for (unsigned int k = 0; k < s.tracks[t].nb_sector; k++)
+            {
+               delete[] s.tracks[t].sectors[k].data;
+               delete[] s.tracks[t].sectors[k].mfm_data;
+            }
+            delete[] s.tracks[t].sectors;
+         }
+         delete[] s.tracks;
+      }
+      s.tracks = nullptr;
+      s.nb_tracks = 0;
+   }
 }
 
 bool FormatTypeEDSK::CanLoad(const char* file_path)
@@ -118,6 +142,7 @@ int FormatTypeEDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& c
 {
    if (memcmp(buffer, "EXTENDED", 8) == 0)
    {
+      ReleaseSides();
       IDisk* new_disk = new IDisk();
 
       // Extended
@@ -142,7 +167,7 @@ int FormatTypeEDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& c
          side_[i].nb_tracks = m_NbTracks;
          new_disk->side_[i].nb_tracks = m_NbTracks;
          side_[i].tracks = new Track[m_NbTracks];
-         new_disk->side_[i].tracks = new IDisk::MFMTrack[m_NbTracks < 42 ? 42 : m_NbTracks];
+         new_disk->side_[i].tracks = new IDisk::MFMTrack[m_NbTracks < 42 ? 42 : m_NbTracks]();
          memset(new_disk->side_[i].tracks, 0, (sizeof(IDisk::MFMTrack)) * m_NbTracks);
          memset(side_[i].tracks, 0, (sizeof(Track)) * m_NbTracks);
          for (j = 0; j < m_NbTracks; j++)
@@ -198,7 +223,7 @@ int FormatTypeEDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& c
                side_[i].tracks[tn].nb_sector = header[0x15];
                side_[i].tracks[tn].gap3 = header[0x16];
                side_[i].tracks[tn].gap3_filler = 0x4E; // header [0x17];
-               side_[i].tracks[tn].sectors = new Sector[side_[i].tracks[tn].nb_sector];
+               side_[i].tracks[tn].sectors = new Sector[side_[i].tracks[tn].nb_sector]();
                // Sector info
                unsigned int count = 0;
                unsigned int offset = 0;
@@ -360,6 +385,7 @@ int FormatTypeEDSK::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& c
       }
 
       new_disk->CreateTrackFromMultiRevolutions();
+      ReleaseSides();
 
       created_disk = new_disk;
 

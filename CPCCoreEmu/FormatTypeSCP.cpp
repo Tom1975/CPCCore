@@ -123,7 +123,7 @@ int FormatTypeSCP::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
          }
 
          new_disk->side_[side].nb_tracks = nbtracks;
-         new_disk->side_[side].tracks = new IDisk::MFMTrack[nbtracks];
+         new_disk->side_[side].tracks = new IDisk::MFMTrack[nbtracks]();
          memset(new_disk->side_[side].tracks, 0, sizeof(IDisk::MFMTrack) * nbtracks);
          for (int tr = 0; tr < nbtracks; tr++)
          {
@@ -143,6 +143,7 @@ int FormatTypeSCP::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
             if (memcmp(&track_buffer[0], "TRK", 3) != 0)
             {
                // Error : No valid SCP file
+               delete new_disk;
                return -3;
             }
 
@@ -153,6 +154,7 @@ int FormatTypeSCP::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& cr
             if (track >= new_disk->side_[side].nb_tracks)
             {
                // TODO : Do Something here !
+               delete new_disk;
                return -1;
             }
 

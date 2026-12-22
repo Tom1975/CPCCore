@@ -1358,7 +1358,9 @@ TEST(Dumps_Disk, TheFury)
 TEST(Dumps_Disk, UDisk21_SideA)
 {
     DiskGen disk;
-    ASSERT_EQ ( true, disk.CreateDisk(TestWorkspace::Fixture("./res/DSK/UDisk21_SideA.scp").c_str(), nullptr, nullptr) != nullptr );
+    IDisk* created = disk.CreateDisk(TestWorkspace::Fixture("./res/DSK/UDisk21_SideA.scp").c_str(), nullptr, nullptr);
+    ASSERT_NE(nullptr, created);
+    delete created;
 }
 
 

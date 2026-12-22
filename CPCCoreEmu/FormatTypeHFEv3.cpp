@@ -170,7 +170,7 @@ int FormatTypeHFEv3::LoadDisk(const unsigned char* buffer, size_t size, IDisk*& 
       for (int side = 0; side < new_disk->nb_sides_; side++)
       {
          new_disk->side_[side].nb_tracks = header.number_of_track;
-         new_disk->side_[side].tracks = new IDisk::MFMTrack[new_disk->side_[side].nb_tracks];
+         new_disk->side_[side].tracks = new IDisk::MFMTrack[new_disk->side_[side].nb_tracks]();
          memset(new_disk->side_[side].tracks, 0, sizeof(IDisk::MFMTrack) * new_disk->side_[side].nb_tracks);
       }
 
