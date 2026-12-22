@@ -141,7 +141,12 @@ public:
    static bool NoWeakBits(unsigned char* buffer, int offset, int size);
 
    virtual int GetPos() { return head_position_; };
-   int GetSizeOfTrack(int side, int track) { return side_[side].tracks[track].size; }
+   // A track the image does not hold (the head stepped past its last track) is an unformatted area of the disk
+   int GetSizeOfTrack(int side, int track)
+   {
+      return ((unsigned int)track < side_[side].nb_tracks) ? side_[side].tracks[track].size : (int)BlankTrackSize(side);
+   }
+   unsigned int BlankTrackSize(int side);
 
    int AddByteToSpecificTrack(int side, unsigned int track, unsigned int index, unsigned char byte, int size = 16);
    static int AddByteToTrack(unsigned char* track, unsigned int index, unsigned char byte, int size = 8,

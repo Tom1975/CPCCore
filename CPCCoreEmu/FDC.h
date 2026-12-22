@@ -439,6 +439,36 @@ protected:
    void InitHandleIDAM ();
    int HandleIDAM (unsigned char *next_byte);
 
+   // Data address mark after an ID (READ DATA). After the CRC of the ID the FDC drops VCO SYNC (uPD765 application note,
+   // 1979, "Data recovery circuits") : the data separator is held at its centre frequency and no sync is seen. A byte counter
+   // runs from the end of the ID ; the A1 A1 A1 run is seen only if it starts on byte kDamOpen or later, and the first mark
+   // seen decides : a data mark (F8 / FB) whose run starts on byte kDamClose at the latest gives the data field, any other
+   // mark (an ID, or a data mark too late) ends the command with MA, MD. Measured on a real 6128 (FDCTOUT, tracks 27 and 28,
+   // gaps of 4E and 00 between the ID and the data field) : runs on bytes 24 and 28 are missed, 30 to 41 are read, 43 is MA,
+   // 41 and 42 are random (DE, MA). PROVISIONAL : the exact bytes on which VCO SYNC rises and the window closes are not
+   // measured, kDamOpen is 29 or 30, kDamClose 41 or 42 (RealCpc README, P44).
+   static constexpr unsigned int kDamOpen = 29;
+   static constexpr unsigned int kDamClose = 41;
+   void InitHandleDataMark ();
+   int HandleDataMark (unsigned char* mark);
+   unsigned int DataBytesToTransfer ();
+   unsigned int WriteBytesFromCpu ();
+   unsigned int StepTicks ();
+   bool StepPulsesPending ();
+   bool seek_not_ready_ = false;       // SEEK / RECALIBRATE ended by the drive not ready : NR until sensed
+   // SEEK, RECALIBRATE : time that is not in the steps, from the command to the end of the seek (FDCTEMPS, real 6128 : 1.46
+   // to 1.54 ms whatever SRT, with SENSE INTERRUPT polled). PROVISIONAL : put before the first step pulse, each pulse
+   // starting its step period ; where the pulses fall and what makes this time is not measured (RealCpc README, P47).
+   static constexpr unsigned int kSeekStartTicks = 690;
+   bool n0_extra_bit_ = false;         // N = 0 write : the data bit 1 after the third A1 is written
+   unsigned int dam_bits_ = 0;         // cells since the end of the ID CRC
+   unsigned int dam_syncs_ = 0;        // A1 of the run seen so far
+   unsigned int dam_last_sync_ = 0;    // data bits since the last byte of the run
+   unsigned int dam_run_start_ = 0;    // first cell of the run
+   unsigned char dam_mark_ = 0;
+   unsigned char search_st2_ = 0;      // WC, BC of the IDs gone by during the search of a sector
+   bool id_mark_seen_ = false;         // an ID address mark was seen since the start of the command
+
    void InitHandleCHRN ();
    int HandleCHRN ( unsigned char* out_buffer );
 
@@ -471,7 +501,7 @@ protected:
    bool crc_on_;
 
    int chrn_byte_count_ ;
-   unsigned char format_c_;          // C of the last ID written by FORMAT (its result)
+   bool format_index_seen_ = false;  // FORMAT : the index hole went by since the start of the track
    int crc_cyte_;
 
    // Delayed loading

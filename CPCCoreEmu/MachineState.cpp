@@ -659,6 +659,18 @@ void MachineState::WriteFdc(Motherboard* board, std::vector<unsigned char>& out)
    PutU32(out, f->data_service_ticks_);               // added later : optional when read
    PutU32(out, f->result_gap_);                       // added later : optional when read
    out.push_back(f->result_last_ ? 1 : 0);
+   // Data mark window, FORMAT index latch, head of the command (added later : optional when read)
+   out.push_back(f->head_select_);
+   out.push_back(f->format_index_seen_ ? 1 : 0);
+   PutU32(out, f->dam_bits_);
+   PutU32(out, f->dam_syncs_);
+   PutU32(out, f->dam_last_sync_);
+   PutU32(out, f->dam_run_start_);
+   out.push_back(f->dam_mark_);
+   out.push_back(f->search_st2_);
+   out.push_back(f->id_mark_seen_ ? 1 : 0);
+   out.push_back(f->n0_extra_bit_ ? 1 : 0);
+   out.push_back(f->seek_not_ready_ ? 1 : 0);
 
    const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
    out[length_at + 0] = payload_size & 0xFF;
@@ -791,6 +803,20 @@ bool MachineState::ReadFdc(Motherboard* board, const unsigned char* p, size_t si
    {
       f->result_gap_ = GetU32(&p[at]); at += 4;
       f->result_last_ = p[at++] != 0;
+   }
+   if (at + 23 <= size)
+   {
+      f->head_select_ = p[at++];
+      f->format_index_seen_ = p[at++] != 0;
+      f->dam_bits_ = GetU32(&p[at]); at += 4;
+      f->dam_syncs_ = GetU32(&p[at]); at += 4;
+      f->dam_last_sync_ = GetU32(&p[at]); at += 4;
+      f->dam_run_start_ = GetU32(&p[at]); at += 4;
+      f->dam_mark_ = p[at++];
+      f->search_st2_ = p[at++];
+      f->id_mark_seen_ = p[at++] != 0;
+      f->n0_extra_bit_ = p[at++] != 0;
+      f->seek_not_ready_ = p[at++] != 0;
    }
 
    // Writer and reader must agree byte for byte; if they ever drift apart this

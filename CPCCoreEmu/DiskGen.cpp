@@ -121,20 +121,15 @@ int DiskGen::GetNbTracks(int /*side*/)
 void DiskGen::SetCurrentTrack(int track)
 {
    if (disk_ == nullptr) return; 
+   // The head goes where it is stepped to, up to the mechanical stop of the drive, whatever the number of tracks of the
+   // image : past it, the disk is unformatted (FDCTOUT, real 6128 : tracks 33 to 38 of a 33 track disk are formatted and
+   // read back). Before, the head stayed on the last track of the image and the FORMAT wrote over it.
+   current_track_ = (track < 0) ? 0 : ((track > kLastTrack) ? kLastTrack : track);
    if (disk_present_)
    {
       // Get next single bit
-      disk_->ChangeTrack(current_side_, track);
+      disk_->ChangeTrack(current_side_, current_track_);
       ComputeSpeed(0);
-   }
-
-   if (track <= (int)disk_->side_[current_side_].nb_tracks)
-   {
-      current_track_ = track;
-   }
-   else
-   {
-      current_track_ = disk_->side_[current_side_].nb_tracks-1;
    }
    
 }
@@ -163,6 +158,14 @@ void DiskGen::Write(unsigned char byte, bool bSync)
    //LOGB(byte);
 
    write_bit_ = 0;
+}
+
+void DiskGen::WriteDataBit(unsigned char bit)
+{
+   read_ = false;
+   sync_write_ = false;
+   byte_to_write_ = bit & 0x01;
+   write_bit_ = 14;
 }
 
 void DiskGen::Tick()
@@ -275,6 +278,8 @@ void DiskGen::Tick()
                b = byte_to_write_ >> (15 - write_bit_) & 0x01;
             }
 
+            // The index sensor sees the hole whether the head reads or writes (as GetNextBit : the first two cells)
+            on_index_hole_ = (disk_->GetPos() < 2);
             disk_->WriteBit(current_side_, current_track_, b);
 
             current_mfm_byte_ <<= 1;

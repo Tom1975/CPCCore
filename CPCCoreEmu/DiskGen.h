@@ -99,6 +99,8 @@ public:
 
    virtual int GetNbTracks(int side);
    void SetCurrentTrack(int track);
+   // Last track the head can reach (mechanical stop) : 42 tracks, as the blank disks of IDisk. Not measured.
+   static constexpr int kLastTrack = 41;
    int GetCurrentTrack() { return current_track_; }
    int GetCurrentSide() { return current_side_; }
    bool DoubleSided() { return (disk_ != nullptr) ? ((disk_->GetNumberOfSide() == 2) ? true : false) : false; };
@@ -152,6 +154,8 @@ public:
    // Set sync data
    void ShiftDataBit() { data_bit_ = !data_bit_; };
    void Write(unsigned char byte, bool sync = false);
+   // One data bit alone : its clock cell and its data cell (the last two cells of a byte)
+   void WriteDataBit(unsigned char bit);
    bool IsWriteOver() { return read_; };
 
    bool IsDiskModified() { return (disk_ != nullptr) ? disk_->IsDiskModified() : false; };

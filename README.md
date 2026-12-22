@@ -66,6 +66,7 @@ make -j$(sysctl -n hw.logicalcpu)
 ## Unit tests
 
 The test suite covers FDC emulation, copy-protection schemes (Speedlock, Alkatraz, CodeMasters…), tape loading, and CPU correctness.
+The FDC is checked with breiztiger's `FDCTOUT`: 251 commands whose results come from a real 6128 (`Slices/FdcTout.*`).
 
 Build with tests enabled:
 
@@ -112,3 +113,4 @@ Run (Windows):
 
 - **Longshot (Serge Querné) and Logon System**, for the Amstrad CPC CRTC Compendium and SHAKER: years of measurements on real machines, without which an accurate CRTC emulation would not be possible.
 - Everyone who ran SHAKER on their own CPC and shared the results.
+- **breiztiger**, for `FDCTOUT` and `FDCTEMPS`: 251 µPD765 tests and timing measures checked on a real 6128.

@@ -771,6 +771,63 @@ TEST(Csl, RunScriptFromEnvironment)
 }
 
 ////////////////////////////////////////////////////////
+/// FDCTOUT : 251 tests of the uPD765 (AmstradRessources, 05 - FDC/FDCTOUT_ESSAIS.md), every one passes on a real 6128.
+//
+// res/DSK/FDCTOUT.SCP holds the program (FDCTOUT.BIN, FDCDATA.BIN) and the tracks it reads ; it formats and writes the
+// tracks 33 to 38, so it runs on a copy. CALL &8000,n runs the test n : verdict at &9800+n (1 OK), what was obtained at
+// &9A00+12n (ST0 ST1 ST2 C H R N, bytes, first byte, sum). Each test must pass at the first call (the BASIC of the disk
+// tries three times). The 251 tests are run in 8 slices, one machine each.
+namespace
+{
+class FdcTout : public ::testing::TestWithParam<std::pair<int, int>>
+{
+};
+}
+
+TEST_P(FdcTout, EveryTestPassesAtTheFirstCall)
+{
+   const int first = GetParam().first, last = GetParam().second;
+   const fs::path dir = fs::absolute(fs::path("fdctout") / (std::to_string(first) + "_" + std::to_string(last)));
+   std::error_code ec;
+   fs::create_directories(dir, ec);
+   const fs::path disk = dir / "FDCTOUT.SCP";
+   ASSERT_TRUE(fs::copy_file(TestWorkspace::Fixture("res/DSK/FDCTOUT.SCP"), disk, fs::copy_options::overwrite_existing, ec))
+      << ec.message();
+
+   CslMachine m;
+   CslScript csl(&m.machine, &m.display);
+   csl.SetDiskDir(dir);
+   csl.SetScreenshotDir(dir);
+   csl.SetWaitTimeout(300ull * 1000 * 1000);
+   std::ostringstream s;
+   s << "csl_version 1.0\ncrtc_select 1\nreset\nwait 3000000\ndisk_insert 'FDCTOUT.SCP'\n"
+     << "key_delay 70000 70000 400000\n"
+     << "key_output 'MEMORY \\&1FFF:LOAD\"FDCTOUT.BIN\",\\&8000:LOAD\"FDCDATA.BIN\",\\&2000\\(RET)'\nwait 20000000\n"
+     << "key_output '10 FOR n=" << first << " TO " << last << ":CALL \\&8000,n\\(RET)'\n"
+     << "key_output '20 NEXT:POKE \\&99FF,\\&A5\\(RET)RUN\\(RET)'\n"
+     << "wait " << ((last - first + 1) * 6000000 + 20000000) << "\n";
+   ASSERT_TRUE(csl.RunText(s.str(), dir / "fdctout.csl")) << csl.Error().ToString();
+
+   Memory* mem = m.machine.GetMem();
+   ASSERT_EQ(0xA5, mem->GetWrite(0x99FF)) << "the slice did not end";
+   for (int n = first; n <= last; n++)
+   {
+      std::ostringstream got;
+      for (int i = 0; i < 12; i++)
+         got << std::hex << std::uppercase << (int)mem->GetWrite((unsigned short)(0x9A00 + 12 * n + i)) << " ";
+      EXPECT_EQ(1, mem->GetWrite((unsigned short)(0x9800 + n))) << "test " << n << " : " << got.str();
+   }
+}
+
+INSTANTIATE_TEST_SUITE_P(Slices, FdcTout,
+                         ::testing::Values(std::make_pair(0, 24), std::make_pair(25, 48), std::make_pair(49, 72),
+                                           std::make_pair(73, 97), std::make_pair(98, 133), std::make_pair(134, 168),
+                                           std::make_pair(169, 212), std::make_pair(213, 250)),
+                         [](const ::testing::TestParamInfo<std::pair<int, int>>& info) {
+                            return "Tests" + std::to_string(info.param.first) + "To" + std::to_string(info.param.second);
+                         });
+
+////////////////////////////////////////////////////////
 /// CRTC LAB (LambdaMikel & Claude, https://github.com/lambdamikel/cpc-crtc-lab, 2026-12-19)
 //
 // res/CrtcLab/TEST.ROM is the lab's test ROM (GPL-3.0, see res/CrtcLab/README.md), in ROM slot 1 of a CPC 464.
