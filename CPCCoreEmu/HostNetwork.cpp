@@ -1,6 +1,34 @@
 #include "stdafx.h"
 #include "HostNetwork.h"
 
+#ifdef CPCCORE_NO_HOST_NETWORK
+
+// No host network (bare metal, Circle : no sockets) : every socket fails to open, every lookup and download fails.
+// The M4 Board answers its network commands with an error, as a card without WiFi.
+
+HostNetwork::HostNetwork() {}
+HostNetwork::~HostNetwork() {}
+HostNetwork::Socket HostNetwork::OpenTcp() { return kNoSocket; }
+void HostNetwork::Close(Socket /*socket*/) {}
+bool HostNetwork::Connect(Socket /*socket*/, uint32_t /*ip*/, uint16_t /*port*/) { return false; }
+HostNetwork::Progress HostNetwork::ConnectProgress(Socket /*socket*/) { return Progress::Failed; }
+int HostNetwork::Send(Socket /*socket*/, const unsigned char* /*data*/, int /*size*/) { return kError; }
+int HostNetwork::Receive(Socket /*socket*/, unsigned char* /*data*/, int /*size*/) { return kError; }
+bool HostNetwork::Bind(Socket /*socket*/, uint32_t /*ip*/, uint16_t /*port*/) { return false; }
+bool HostNetwork::Listen(Socket /*socket*/) { return false; }
+HostNetwork::Socket HostNetwork::Accept(Socket /*socket*/, uint32_t& /*ip*/, uint16_t& /*port*/) { return kNoSocket; }
+uint16_t HostNetwork::LocalPort(Socket /*socket*/) { return 0; }
+bool HostNetwork::Resolve(const std::string& /*host*/, uint32_t& /*ip*/) { return false; }
+uint32_t HostNetwork::LocalAddress() { return 0x7F000001; }
+bool HostNetwork::HttpGet(const std::string& /*host*/, uint16_t /*port*/, const std::string& /*path*/, uint64_t /*offset*/,
+                          uint64_t /*size*/, HttpResult& result, int /*timeout_ms*/)
+{
+   result.error = "No network";
+   return false;
+}
+
+#else
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -382,3 +410,5 @@ bool HostNetwork::HttpGet(const std::string& host, uint16_t port, const std::str
       return true;
    }
 }
+
+#endif // CPCCORE_NO_HOST_NETWORK

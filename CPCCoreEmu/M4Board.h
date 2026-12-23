@@ -4,9 +4,9 @@
 #include "HostStorage.h"
 #include "DskImage.h"
 #include "HostNetwork.h"
+#include "HostTask.h"
 
 #include <chrono>
-#include <future>
 #include <map>
 #include <memory>
 #include <string>
@@ -195,12 +195,12 @@ public:
    };
 
    // C_OPEN modes (FatFs)
-   static constexpr unsigned char FA_READ = 0x01;
-   static constexpr unsigned char FA_WRITE = 0x02;
-   static constexpr unsigned char FA_CREATE_NEW = 0x04;
-   static constexpr unsigned char FA_CREATE_ALWAYS = 0x08;
-   static constexpr unsigned char FA_OPEN_ALWAYS = 0x10;
-   static constexpr unsigned char FA_REALMODE = 0x80;
+   static constexpr unsigned char kFaRead = 0x01;
+   static constexpr unsigned char kFaWrite = 0x02;
+   static constexpr unsigned char kFaCreateNew = 0x04;
+   static constexpr unsigned char kFaCreateAlways = 0x08;
+   static constexpr unsigned char kFaOpenAlways = 0x10;
+   static constexpr unsigned char kFaRealMode = 0x80;
 
    // File descriptors : 1 (read) and 2 (write) as AMSDOS, 3-12 in "real mode"
    static constexpr int kReadFd = 1;
@@ -314,7 +314,7 @@ public:
    // Network : allowed by the setting, WiFi powered
    bool NetworkUp() const { return network_allowed_ && wifi_power_; }
    // An HTTP command waits for the host (the card holds /WAIT)
-   bool HttpPending() const { return http_.valid(); }
+   bool HttpPending() const { return http_.Valid(); }
    // The socket structure (16 bytes) of a socket, in the ROM page ; nullptr when the ROM has none
    const unsigned char* SockInfo(int socket) const;
    // A command sent as the ROM does (size byte, command, parameters, then the acknowledge) ; returns the response
@@ -479,7 +479,7 @@ private:
    bool wifi_power_ = true;         // C_WIFIPOW
    std::unique_ptr<HostNetwork> network_;
    NetSocket sockets_[kNbSockets];
-   std::future<std::pair<bool, uint32_t>> lookup_;
+   HostTask<std::pair<bool, uint32_t>> lookup_;
    // |NETSET : the configuration (name, ssid, pw, ip, nm, gw, dns1, dns2, dhcp, tz, ntp)
    std::map<std::string, std::string> net_config_;
    // HTTP command in progress
@@ -491,7 +491,7 @@ private:
       std::string file_name;   // ">name" of C_HTTPGET
    };
    HttpRequest http_request_;
-   std::future<HostNetwork::HttpResult> http_;
+   HostTask<HostNetwork::HttpResult> http_;
    std::chrono::steady_clock::time_point http_start_;
    std::vector<unsigned char> http_buffer_;
 };

@@ -183,8 +183,8 @@ TEST(M4Board, OpenReadWriteSeekAndClose)
    M4Board& m4 = card.m4;
 
    // AMSDOS descriptors : 1 to read, 2 to write ; a name without type tries .BAS
-   EXPECT_EQ(std::make_pair(1, 0), card.Open(M4Board::FA_READ, "HELLO"));
-   EXPECT_EQ(std::make_pair(0xFF, 20), card.Open(M4Board::FA_READ, "HELLO.BAS")) << "descriptor 1 already open";
+   EXPECT_EQ(std::make_pair(1, 0), card.Open(M4Board::kFaRead, "HELLO"));
+   EXPECT_EQ(std::make_pair(0xFF, 20), card.Open(M4Board::kFaRead, "HELLO.BAS")) << "descriptor 1 already open";
    std::vector<unsigned char> out = m4.Send(M4Board::C_READ, { 1, 4, 0 });
    ASSERT_EQ(5u, out.size());
    EXPECT_EQ(0, out[0]);
@@ -204,24 +204,24 @@ TEST(M4Board, OpenReadWriteSeekAndClose)
    EXPECT_EQ(std::vector<unsigned char>({ 0xFF }), m4.Send(M4Board::C_CLOSE, { 1 })) << "not open : 255 (init_count of the ROM)";
 
    // Long names and 8.3 aliases, paths, missing files
-   EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::FA_READ | M4Board::FA_REALMODE, "/games/LONGNA~1.BIN"));
-   EXPECT_EQ(std::make_pair(4, 0), card.Open(M4Board::FA_READ | M4Board::FA_REALMODE, "games/long name.bin"));
-   EXPECT_EQ(4, card.Open(M4Board::FA_READ, "NOTHERE").second) << "FR_NO_FILE";
-   EXPECT_EQ(5, card.Open(M4Board::FA_READ, "NODIR/FILE").second) << "FR_NO_PATH";
-   EXPECT_EQ(4, card.Open(M4Board::FA_READ, "GAMES").second) << "a directory is not a file";
+   EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::kFaRead | M4Board::kFaRealMode, "/games/LONGNA~1.BIN"));
+   EXPECT_EQ(std::make_pair(4, 0), card.Open(M4Board::kFaRead | M4Board::kFaRealMode, "games/long name.bin"));
+   EXPECT_EQ(4, card.Open(M4Board::kFaRead, "NOTHERE").second) << "FR_NO_FILE";
+   EXPECT_EQ(5, card.Open(M4Board::kFaRead, "NODIR/FILE").second) << "FR_NO_PATH";
+   EXPECT_EQ(4, card.Open(M4Board::kFaRead, "GAMES").second) << "a directory is not a file";
 
    // Writing : create, write in chunks, close
-   EXPECT_EQ(std::make_pair(2, 0), card.Open(M4Board::FA_WRITE | M4Board::FA_CREATE_ALWAYS, "OUT.BIN"));
+   EXPECT_EQ(std::make_pair(2, 0), card.Open(M4Board::kFaWrite | M4Board::kFaCreateAlways, "OUT.BIN"));
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_WRITE, With(2, Bytes("abc", false))));
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_WRITE, With(2, Bytes("de", false))));
    EXPECT_EQ(std::vector<unsigned char>({ 7 }), m4.Send(M4Board::C_WRITE, With(3, Bytes("x", false)))) << "read only descriptor";
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_CLOSE, { 2 }));
    EXPECT_EQ("abcde", sd.Content("OUT.BIN"));
-   EXPECT_EQ(8, card.Open(M4Board::FA_WRITE | M4Board::FA_CREATE_NEW, "out.bin").second) << "FR_EXIST";
+   EXPECT_EQ(8, card.Open(M4Board::kFaWrite | M4Board::kFaCreateNew, "out.bin").second) << "FR_EXIST";
 
    // A write protected card
    m4.Card()->SetReadOnly(true);
-   EXPECT_EQ(10, card.Open(M4Board::FA_WRITE | M4Board::FA_CREATE_ALWAYS, "NEW.BIN").second) << "FR_WRITE_PROTECTED";
+   EXPECT_EQ(10, card.Open(M4Board::kFaWrite | M4Board::kFaCreateAlways, "NEW.BIN").second) << "FR_WRITE_PROTECTED";
 }
 
 TEST(M4Board, MicroSdCardImage)
@@ -250,13 +250,13 @@ TEST(M4Board, MicroSdCardImage)
    EXPECT_EQ("", m4.SettingNote("SdImage"));
    EXPECT_EQ("not used : the other medium is in the microSD slot", m4.SettingNote("SdCard"));
 
-   EXPECT_EQ(4, card.Open(M4Board::FA_READ, "FOLDER.TXT").second) << "the folder is out";
-   EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::FA_READ | M4Board::FA_REALMODE, "/games/LONGNA~1.BIN"));
+   EXPECT_EQ(4, card.Open(M4Board::kFaRead, "FOLDER.TXT").second) << "the folder is out";
+   EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::kFaRead | M4Board::kFaRealMode, "/games/LONGNA~1.BIN"));
    std::vector<unsigned char> out = m4.Send(M4Board::C_READ, { 3, 3, 0 });
    ASSERT_EQ(4u, out.size());
    EXPECT_EQ("ABC", std::string(out.begin() + 1, out.end()));
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_CLOSE, { 3 }));
-   EXPECT_EQ(std::make_pair(2, 0), card.Open(M4Board::FA_WRITE | M4Board::FA_CREATE_ALWAYS, "Saved by the CPC.bin"));
+   EXPECT_EQ(std::make_pair(2, 0), card.Open(M4Board::kFaWrite | M4Board::kFaCreateAlways, "Saved by the CPC.bin"));
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_WRITE, With(2, Bytes("xyz", false))));
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_CLOSE, { 2 }));
    // Its long name when it fits, else the short name of the FAT
@@ -307,7 +307,7 @@ TEST(M4Board, DirectoryEntriesAndPaths)
    // CD, GETPATH, ".." ; an unknown directory : 255
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_CD, Bytes("games")));
    EXPECT_EQ("/GAMES", Text(m4.Send(M4Board::C_GETPATH, {})));
-   EXPECT_EQ(std::make_pair(1, 0), card.Open(M4Board::FA_READ, "PROG"));
+   EXPECT_EQ(std::make_pair(1, 0), card.Open(M4Board::kFaRead, "PROG"));
    EXPECT_EQ(std::vector<unsigned char>({ 0xFF }), m4.Send(M4Board::C_CD, Bytes("nothing")));
    EXPECT_EQ(std::vector<unsigned char>({ 0 }), m4.Send(M4Board::C_CD, Bytes("..")));
    EXPECT_EQ("/", Text(m4.Send(M4Board::C_GETPATH, {})));
@@ -520,17 +520,17 @@ TEST(M4Board, DskImageAsADirectory)
    EXPECT_EQ("\r\n174K free\r\n\r\n", Text(m4.Send(M4Board::C_FREE, {})));
 
    // Read : "PROG" finds PROG.BAS (AMSDOS types), a system file opens
-   EXPECT_EQ(std::make_pair(1, 0), card.Open(M4Board::FA_READ, "prog"));
+   EXPECT_EQ(std::make_pair(1, 0), card.Open(M4Board::kFaRead, "prog"));
    EXPECT_EQ(std::vector<unsigned char>({ 0, 5, 0, 0 }), m4.Send(M4Board::C_FSIZE, { 1 }));
    std::vector<unsigned char> out = m4.Send(M4Board::C_READ, { 1, 0, 8 });
    ASSERT_EQ(1281u, out.size());
    EXPECT_EQ(prog, std::string(out.begin() + 1, out.end())) << "the two blocks, across tracks 0 and 1";
    EXPECT_EQ(std::vector<unsigned char>({ 1 }), m4.Send(M4Board::C_EOF, { 1 }));
-   EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::FA_READ | M4Board::FA_REALMODE, "HIDDEN.BIN"));
+   EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::kFaRead | M4Board::kFaRealMode, "HIDDEN.BIN"));
    EXPECT_EQ(128u, m4.Send(M4Board::C_FSTAT, Bytes("hidden.bin"))[1]);
 
    // Read only : no file written, erased or renamed in the image
-   EXPECT_EQ(std::make_pair(0xFF, 10), card.Open(M4Board::FA_WRITE | M4Board::FA_CREATE_ALWAYS, "NEW.BIN"));
+   EXPECT_EQ(std::make_pair(0xFF, 10), card.Open(M4Board::kFaWrite | M4Board::kFaCreateAlways, "NEW.BIN"));
    EXPECT_EQ(10, m4.Send(M4Board::C_ERASEFILE, Bytes("PROG.BAS"))[0]);
    EXPECT_EQ(10, m4.Send(M4Board::C_RENAME, Bytes(std::string("A.BAS\0PROG.BAS", 14)))[0]);
    // ... but copied out of it, to a path that leaves it
@@ -594,10 +594,10 @@ TEST(M4Board, SavedStateKeepsFilesDirectoryAndSlots)
       m4.Send(M4Board::C_ROMSUPDATE, {});
       m4.Send(M4Board::C_CONFIG, { 3, 0x77 });
       m4.IoWrite(0xDF00, 2);
-      EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::FA_READ | M4Board::FA_REALMODE, "data.bin"));
+      EXPECT_EQ(std::make_pair(3, 0), card.Open(M4Board::kFaRead | M4Board::kFaRealMode, "data.bin"));
       m4.Send(M4Board::C_READ, { 3, 4, 0 });
       m4.Send(M4Board::C_CD, Bytes("game.dsk"));
-      EXPECT_EQ(std::make_pair(1, 0), card.Open(M4Board::FA_READ, "PROG.BAS"));
+      EXPECT_EQ(std::make_pair(1, 0), card.Open(M4Board::kFaRead, "PROG.BAS"));
       m4.Send(M4Board::C_READ, { 1, 128, 0 });
       ASSERT_TRUE(m4.HasState());
       m4.SaveState(state);
@@ -757,7 +757,7 @@ TEST(M4Board, Write2AndCopyFile2OfTheHackMenu)
    sd.Write("M4/src.bin", "0123456789");
    Card c(sd);
    // C_WRITE2 : fd, size (2 bytes), data
-   const std::pair<int, int> fd = c.Open(M4Board::FA_CREATE_ALWAYS | M4Board::FA_WRITE | M4Board::FA_REALMODE, "/M4/w2.bin");
+   const std::pair<int, int> fd = c.Open(M4Board::kFaCreateAlways | M4Board::kFaWrite | M4Board::kFaRealMode, "/M4/w2.bin");
    ASSERT_EQ(0, fd.second);
    EXPECT_EQ(std::vector<unsigned char>({ 0 }),
              c.m4.Send(M4Board::C_WRITE2, { static_cast<unsigned char>(fd.first), 3, 0, 'a', 'b', 'c' }));

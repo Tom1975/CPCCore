@@ -36,6 +36,10 @@ namespace fs = std::filesystem;
 #include <filesystem>
 // fs does not exist there
 namespace fs = std::filesystem;
+
+#include <strings.h>
+#define stricmp strcasecmp
+#define strnicmp strncasecmp
 #else
 
 
