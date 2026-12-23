@@ -37,3 +37,5 @@ for f in menu crtc ga moniteur fdc plus; do "$RASM" $f.asm -eo; done
 "$RASM" plusdma2.asm -o plusdma2
 # 6128 Plus cartridge : L3 of the CRTC LAB (GPL-3.0), plusl3.cpr
 "$RASM" plusl3.asm -o plusl3
+# 6128 Plus cartridge : P43 (where in the line the Z80 takes the INT of each DMA channel), plusp43.cpr
+"$RASM" plusp43.asm -o plusp43
