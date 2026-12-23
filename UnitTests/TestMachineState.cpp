@@ -354,6 +354,32 @@ TEST(MachineStateTest, RejectsSomethingThatIsNotAState)
    delete machine;
 }
 
+// A program stopped on DI : HALT keeps the Z80 running M1 cycles that each end an
+// instruction. The immediate snapshot waits for such an end : it must find one
+// there instead of running forever (a libretro save state froze RetroArch).
+TEST(MachineStateTest, ImmediateSnapshotOnDiHalt)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine =
+      NewBootedMachine(dirImp, display, log, soundFactory, conf_manager, "6128");
+
+   unsigned char* ram = machine->GetMotherboard()->GetRamBuffer();
+   ram[0x4000] = 0xF3;   // DI
+   ram[0x4001] = 0x76;   // HALT
+   machine->GetProc()->PrepareForFetch(0x4000);
+   for (int i = 0; i < 3; ++i)
+      machine->RunTimeSlice(false);
+
+   std::vector<unsigned char> sna;
+   ASSERT_TRUE(machine->SaveSnapshotNow(sna));
+   ASSERT_GT(sna.size(), 0x24u);
+   const unsigned int pc = sna[0x23] | (sna[0x24] << 8);
+   EXPECT_TRUE(pc == 0x4001 || pc == 0x4002) << std::hex << pc;
+
+   delete machine;
+}
+
 // The other half of keeping media out of the state: a head position only means
 // something against the disk it was recorded on. Swap the disk and the state
 // must be refused, not applied to whatever happens to be in the drive.

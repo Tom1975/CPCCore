@@ -475,6 +475,10 @@ unsigned int Z80::Opcode_CCF()
 unsigned int Z80::Opcode_HALT()
 {
    int nextcycle;
+   // While halted the Z80 keeps running M1 cycles (a NOP re-fetched at PC). Each of them ends an instruction :
+   // INT and NMI are sampled there, like at the end of any opcode. Marking it lets the debugger, the step and the
+   // immediate snapshot stop on a DI : HALT (they wait for new_instruction_ and would otherwise never get it).
+   new_instruction_ = true;
    if (sig_->nmi_) { SET_NMI; }
    else {
       if (sig_->int_ && iff1_) { SET_INT; }
