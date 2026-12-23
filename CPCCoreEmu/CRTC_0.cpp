@@ -24,6 +24,8 @@
 //                     it does not prevent the increment (10.3.1). Set, not cleared, as adjust_end_.
 // - c9_managed_       C9 handling, enabled when C0 reaches 1, disabled when C0 restarts at 0. With R0=0
 //                     C0 never reaches 1 : C9, C3h and the C4 increment latch freeze (13.2.4, 13.2.6).
+// - c9_match_delayed_ Interlace Video Mode : C9==R9 (bit 0 = ParitéC9) of the line before, clocked and reset with C9.
+//                     With R9 odd it replaces the comparator on even lines : one line more (19.5.2, C9EqualsR9).
 // - last_line_        C4==R4 && C9==R9, sampled at the end of characters 0 and 1 only (12.2).
 // - adjust_           additional management, armed as soon as last_line_ is sampled true. At the end of
 //                     character 2 it is cancelled if it is the last line and no line is to be added
@@ -58,6 +60,13 @@
 //                     (R0 enlarged on C0 = 1, 13.7.2.2) : C9 is not loaded.
 // - vsync_allowed_    set at the end of character 2, cleared on the C0 reset : C4==R7 starts a VSYNC only
 //                     if C0 reached 2 since (13.2.2, 16.4.1).
+// - v_no_sync_        a VSYNC is possible : cleared when C4==R7 is taken, with or without a VSYNC (blocked, 16.4.1.1).
+//                     Set again by C4!=R7 sampled at each line start only : a blocked VSYNC stays blocked if R7 is
+//                     changed then set back to C4 within the line (SHAKER A LOST & DEAD VSYNC #0091 : R7 = 16 on
+//                     C0 = 17, R7 = C4 on C0 = 25, no VSYNC), and R7 changed over a line start allows a new VSYNC on
+//                     the same C4 (SHAKER D VSYNC GATE ARRAY PG 3 #02F2, VSYNC PROTECTION #02EA).
+// - frame_started_    first line of a frame : loaded with the frame end on each C0 reset. It lifts the R6 border
+//                     (ClockDispEnHalvesCrtc02, 18.3.2, SHAKER B #021B).
 //
 ///////////////////////////////////////////////////////////////
 
@@ -72,9 +81,11 @@ void CRTC::ClockTick0 ()
    bool ff4_reset = false;
 
    const unsigned char prev = hcc_;
+   const unsigned char prev_c4 = vcc_;
 
    // Comparators on the character that ends
    const bool c9_eq_r9 = C9EqualsR9();
+   const bool c9_match = InterlaceVideo() && C9MatchesR9Crtc0();
 
    // C0 == R1 on the character that ends, with the R1 written during it : the register is latched in the bus
    // window at the start of the character, the comparator is sampled by this edge (17.3, 17.5.1 : OUT R1,0
@@ -200,6 +211,9 @@ void CRTC::ClockTick0 ()
             }
          }
 
+         // Match of the line that ends, for the extra even line of an odd R9 in Interlace Video Mode : reset with C9
+         c9_match_delayed_ = c9_match && !c9_eq_r9;
+
          // C9 : returns to 0 on R9, except in a confirmed additional management compared with R5
          if (c9_eq_r9 && !(r5_mode && adjust_confirmed_))
             vlc_ = 0;
@@ -233,6 +247,11 @@ void CRTC::ClockTick0 ()
 
       // Next frame : ParitéFrame = ParitéR6 (19.5.2)
       even_field_ = !parity_r6_;
+      frame_started_ = true;
+   }
+   else if (c0_reset)
+   {
+      frame_started_ = false;
    }
 
    ///////////////////////////////
@@ -329,8 +348,9 @@ void CRTC::ClockTick0 ()
          v_no_sync_ = false;
       }
    }
-   else
+   else if (c0_reset || vcc_ != prev_c4)
    {
+      // C4 != R7 sampled at the line start (C4 can also change without the C0 reset, 13.7.2)
       v_no_sync_ = true;
    }
    if (c0_reset)

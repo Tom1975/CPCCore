@@ -20,8 +20,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "03A5": {
-  "verdict": "doute",
-  "why": "colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). colonne étroite saumon, référence acceptée (utilisateur) ; la couleur de cette colonne change d'une image à l'autre et la photo ne la départage pas. Doute : photos à refaire sur la machine réelle"
  },
  "0007": {
   "verdict": "doute",
@@ -40,20 +40,20 @@
   "why": "même image (motifs, positions, texte)"
  },
  "000B": {
-  "verdict": "doute",
-  "why": "re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
  },
  "000C": {
-  "verdict": "doute",
-  "why": "re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
  },
  "000D": {
-  "verdict": "doute",
-  "why": "re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
  },
  "000E": {
-  "verdict": "doute",
-  "why": "re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). re-tri 2026-11-16 : barres droites comme sur la photo (la déformation venait de l'ancien modèle du moniteur) ; reste une 13e colonne et une bande multicolore au bord droit, hors de la zone visible de la photo : rien pour comparer"
  },
  "000F": {
   "verdict": "ok",
@@ -360,8 +360,8 @@
   "why": "rectangle aux mêmes étiquettes que la photo ; effet moniteur reproduit (coin arrondi, bord biseauté)"
  },
  "00C2": {
-  "verdict": "moniteur",
-  "why": "deux C-HSYNC en plus : la photo montre une forte déformation du moniteur (bandes en chevron), Sugarbox deux rectangles en place ; seul le moniteur diffère"
+  "verdict": "ok",
+  "why": "mêmes blocs, bords aux mêmes colonnes que la photo ; la photo est en chevrons parce que le moniteur décroche : comportement du moniteur, à reprendre avec lui"
  },
  "00C4": {
   "verdict": "ok",
@@ -376,8 +376,8 @@
   "why": "rectangle aux mêmes étiquettes que la photo ; effet moniteur reproduit (coin arrondi, bord biseauté)"
  },
  "00C7": {
-  "verdict": "doute",
-  "why": "OUT R3,#03 pendant la HSYNC : la photo CRTC 3 n'a ni rectangle ni déformation, même sur #0B-#0C qui précèdent l'écriture de R3 (une écriture plus tardive ne peut pas effacer ce noir) ; les photos R3=#01 #02 #04 #05 et la photo CRTC 4 ont le rectangle. Photo à refaire (2026-11-10)",
+  "verdict": "ok",
+  "why": "2026-12-21 : photo prise avant le début du test. Sugarbox affiche la même page (texte et damier, sans rectangle ni déformation) l'image d'avant ; établie, elle a le rectangle comme la photo du CRTC 4 et celles de R3=#01 #02 #04 #05 du CRTC 3",
   "zones": [
    {
     "on": "sb",
@@ -406,8 +406,8 @@
   "why": "rectangle aux mêmes étiquettes que la photo ; effet moniteur reproduit (coin arrondi, bord biseauté)"
  },
  "00C3": {
-  "verdict": "doute",
-  "why": "2026-11-17, SHAKE27A désassemblé : la page actuelle a un test de plus que la photo (« PREV R9=7 R4=1 >> UPD R9=0, UPD R4=0 », chaîne en #9E98), affiché aussi par Amspirit-lite et Syntax Error : la photo vient d'une version plus ancienne de SHAKER. Les valeurs C0vsio (CRTC 1 : 3F=01 contre 00) ne sont pas comparables sans la même version ; à refaire sur un vrai CPC avec SHAKER 2.7"
+  "verdict": "ok",
+  "why": "2026-12-21 : SHAKER 2.4 (la version des photos) joué dans Sugarbox donne la page de la photo, caractère pour caractère ; la 2.7 a un test de plus"
  },
  "0092": {
   "verdict": "ok",
@@ -426,8 +426,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "0096": {
-  "verdict": "ko",
-  "why": "R1 STORIES : les étiquettes affichées « (Ln)AT #C000+(n x80) » valent 5,6,7 chez Sugarbox et 4,5,6 sur la photo : chaque ligne montrée est la suivante en mémoire (une ligne de caractères d'avance sur le pointeur vidéo) ; revu 2026-11-17 : toujours KO. Photo CRTC 4 = 5,6,7 comme Sugarbox ; seul le vrai CRTC 3 montre une mise à jour de VMA' en moins. Les écritures de R1 (OUT (C),r8 sur &BD01, T-state 1, C0=4) sont les mêmes sur 3 et 4 : la règle A13 ne s'applique pas, pas de piste dans le compendium",
+  "verdict": "ok",
+  "why": "R1 STORIES : positions, coin bleu et bandes identiques à la photo. Le chiffre des étiquettes (5,6,7 ici, 4,5,6 sur la photo du CRTC 3) est du texte fixe du programme, « (L1)AT #C000+(5x80) » dans SHAKER 2.4 et 2.7 : la photo vient d'une autre version",
   "zones": [
    {
     "on": "sb",
@@ -440,8 +440,8 @@
   ]
  },
  "0097": {
-  "verdict": "ko",
-  "why": "R1 STORIES : les étiquettes affichées « (Ln)AT #C000+(n x80) » valent 5,6,6,7 chez Sugarbox et 4,5,5,6 sur la photo : chaque ligne montrée est la suivante en mémoire (une ligne de caractères d'avance sur le pointeur vidéo) ; revu 2026-11-17 : toujours KO. Photo CRTC 4 = 5,6,7 comme Sugarbox ; seul le vrai CRTC 3 montre une mise à jour de VMA' en moins. Les écritures de R1 (OUT (C),r8 sur &BD01, T-state 1, C0=4) sont les mêmes sur 3 et 4 : la règle A13 ne s'applique pas, pas de piste dans le compendium",
+  "verdict": "ok",
+  "why": "R1 STORIES : positions, coin bleu et bandes identiques à la photo. Le chiffre des étiquettes (5,6,7 ici, 4,5,6 sur la photo du CRTC 3) est du texte fixe du programme, « (L1)AT #C000+(5x80) » dans SHAKER 2.4 et 2.7 : la photo vient d'une autre version",
   "zones": [
    {
     "on": "sb",
@@ -454,8 +454,8 @@
   ]
  },
  "0098": {
-  "verdict": "ko",
-  "why": "R1 STORIES : les étiquettes affichées « (Ln)AT #C000+(n x80) » valent 6,7 chez Sugarbox et 5,6 sur la photo : chaque ligne montrée est la suivante en mémoire (une ligne de caractères d'avance sur le pointeur vidéo) ; revu 2026-11-17 : toujours KO. Photo CRTC 4 = 5,6,7 comme Sugarbox ; seul le vrai CRTC 3 montre une mise à jour de VMA' en moins. Les écritures de R1 (OUT (C),r8 sur &BD01, T-state 1, C0=4) sont les mêmes sur 3 et 4 : la règle A13 ne s'applique pas, pas de piste dans le compendium",
+  "verdict": "ok",
+  "why": "R1 STORIES : positions, coin bleu et bandes identiques à la photo. Le chiffre des étiquettes (5,6,7 ici, 4,5,6 sur la photo du CRTC 3) est du texte fixe du programme, « (L1)AT #C000+(5x80) » dans SHAKER 2.4 et 2.7 : la photo vient d'une autre version",
   "zones": [
    {
     "on": "sb",
@@ -522,5 +522,33 @@
  "00AE": {
   "verdict": "ok",
   "why": "même image (motifs, positions, texte)"
+ },
+ "0037": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "008D": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "008E": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "008F": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "0090": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "0091": {
+  "verdict": "doute",
+  "why": "2026-12-21 : identique à la photo sauf le bit 7 du port B (#DE/#DF sur la photo, #5E/#5F chez Sugarbox) : entrée cassette, absente du 6128 Plus ; même cas que #02CD et #02EA. À mesurer sur un 6128 Plus"
+ },
+ "03A6": {
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). couleurs des colonnes étroites différentes de la photo ; même cas que #03A5 (la couleur change d'une image à l'autre)"
  }
 }

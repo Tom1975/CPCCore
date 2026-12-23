@@ -48,8 +48,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "02D8": {
-  "verdict": "ko",
-  "why": "INTERLACE VSYNC NIGHTMARE : colonne de droite en marches fines (rangées IVM) sur toute la hauteur de la photo ; Sugarbox seulement sur le tiers haut, puis des marches de 8 lignes. Référence retirée le 2026-11-12 (l'ancienne n'avait que des marches de 8 lignes)"
+  "verdict": "ok",
+  "why": "INTERLACE VSYNC NIGHTMARE : mêmes rangées que la photo, comptées colonne par colonne (3 lignes, 8 rangées hautes, 8 rangées serrées), bascules des colonnes de droite à la même place. Le KO de novembre 2026 était périmé"
  },
  "02D9": {
   "verdict": "doute",

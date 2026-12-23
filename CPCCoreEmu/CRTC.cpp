@@ -168,6 +168,7 @@ void CRTC::Reset()
    parity_c9_ = false;
    rfd_parity_ = false;
    ivm_latched_ = false;
+   c9_match_delayed_ = false;
    vsync_line_delay_ = false;
    c9_ivm_ = 0;
    io_pending_ = false;
@@ -177,6 +178,8 @@ void CRTC::Reset()
    hsync_quarters_previous_ = 0;
    hsync_ended_on_r2_ = false;
    hsync_end_c3l_ = 0;
+   hsync_ended_ = false;
+   hsync_pin_restart_previous_ = false;
    hsync_ = false;
    hsync_rise_ = false;
    hsync_fall_ = false;
@@ -280,6 +283,7 @@ void CRTC::ClockHSync(bool& started, bool& ended)
    started = ended = false;
    const bool c0_is_r2 = (hcc_ == registers_list_[2]);
    hsync_ended_on_r2_ = false;
+   hsync_ended_ = false;
 
    if (hsync_)
    {
@@ -310,6 +314,7 @@ void CRTC::ClockHSync(bool& started, bool& ended)
             // C3l==R3l holds (see HSyncEndComparatorChanged)
             ended = true;
             hsync_ended_on_r2_ = c0_is_r2;
+            hsync_ended_ = true;
             hsync_end_c3l_ = horinzontal_pulse_;
          }
       }
@@ -447,6 +452,17 @@ void CRTC::HSyncEndComparatorChanged(unsigned int t_state)
          // The register samples the internal HSYNC on the edge that ends the character
          hsync_pin_stage_ = false;
       }
+      // The other way : C3l has just reached R3l, R3l written with another value during this character releases the
+      // comparator before that edge. The HSYNC goes on, C3l too. SHAKER D #030E (R0 = 1, R2 = 0, R3 1 -> 6 on the
+      // character where the HSYNC of 1 us ends) : the C-HSYNC is not moved, the band is straight on the photos of
+      // CRTC 3 and 4 ; also #0306 to #030D and #0381. PROVISIONAL (RealCpc README, P42) : one write position only
+      else if (hsync_ended_ && !hsync_ && r3l != hsync_end_c3l_)
+      {
+         hsync_ended_ = false;
+         hsync_ = true;
+         horinzontal_pulse_ = hsync_end_c3l_;
+         hsync_pin_stage_ = true;
+      }
       return;
    }
    if (!HSyncPinFollowsComparators()) return;
@@ -504,24 +520,33 @@ bool CRTC::DispEn(int half) const
 
 // CRTC 0/2 : DISPEN over the two halves of a character. The outputs are latched on both edges of the
 // character clock (17.6, 18.2.2, 18.3.2) :
-// - phase A (character start) : the R6 border is cleared on the first line of a frame (C4=C9=0) while the
-//   R1 border is not active, else set by C4==R6 ;
-// - phase B (half character) : C4==R6 sets the R6 border ; C0==R0 sets the border for the second half only
-//   (cleared by the next character) : when R1>R0 it replaces C0==R1.
-// On the first line with R6=0 both happen on every character : one displayed byte, one border byte.
+// - phase A (character start) : C4==R6 sets the R6 border, else the first line of a frame (C4=C9=0) clears it while
+//   the R1 border is not active ;
+// - phase B (half character) : the first line clears the R6 border, else C4==R6 sets it ; C0==R0 sets the border for
+//   the second half only (cleared by the next character) : when R1>R0 it replaces C0==R1.
+// On the first line with R6=0 both happen on every character : one border byte, then one displayed byte. It is the
+// order of the two steps of 18.3.2 (border set by C4 = R6, then cleared by the new frame) ; its sentence "ON at the
+// start of the character, OFF 0.5 us later" says the opposite. SHAKER A R6 STORIES #009C, photos of CRTC 0 and 2 : in
+// mode 2 the dashes show the odd characters of the title, the first one starts one byte after the edge of the window.
 void CRTC::ClockDispEnHalvesCrtc02()
 {
+   // The first line is a latch loaded by the line end (frame_started_), not a decode of C4 = C9 = 0.
+   // CRTC 0 : each C0 reset loads it with the end of the frame. With R0 = 0 on the first line, the next C0 reset clears
+   // it although C4 and C9 stay frozen at 0 : R6 = 0 written then sets the border until the next frame, also when R6 and
+   // R0 are set back (SHAKER B CRT000LL #021B, photo)
    // CRTC 2, PROVISIONAL (RealCpc/README.md, P3) : the R6 border is cleared by the first line of a frame that
    // really started (C4 returned to 0 by the last line), not by a C4 that overflowed back to 0 : 15.5.2 "as long
    // as C4 never reached R6", and the screens of 15.6 that stay border while C4 overflows
-   if (vcc_ == 0 && vlc_ == 0 && ff1_ && !R1BorderNow() && (type_crtc_ != MC6845 || frame_started_))
-      ff3_ = true;
-   else if (vcc_ == registers_list_[6])
+   const bool first_line = (vcc_ == 0 && vlc_ == 0 && ff1_ && !R1BorderNow() && frame_started_);
+   const bool r6_eq = (vcc_ == registers_list_[6]);
+   if (r6_eq)
       ff3_ = false;
+   else if (first_line)
+      ff3_ = true;
    dispen_half0_ = ff1_ && ff3_;
 
-   if (vcc_ == registers_list_[6])
-      ff3_ = false;
+   if (first_line)
+      ff3_ = true;
    dispen_half1_ = ff1_ && ff3_ && hcc_ != registers_list_[0];
 }
 
@@ -531,20 +556,37 @@ unsigned int CRTC::ParityC9Crtc0() const
    return (even_field_ ? 0 : 1) ^ (registers_list_[9] & vcc_ & 1);
 }
 
+// CRTC 0, Interlace Video Mode : 5-bit comparator between C9 and R9, the bit 0 of both sides being ParitéC9 (19.8.1).
+// The IVM state of C9 is taken at the line start : C9 as it is on the line where R8 = 3 is written, C9 x 2 afterwards,
+// its high bit lost : C9 = 3 and C9 = 19 both match R9 = 6
+bool CRTC::C9MatchesR9Crtc0() const
+{
+   const unsigned int parity = ParityC9Crtc0();
+   const unsigned int c9 = ivm_latched_ ? (((vlc_ << 1) | parity) & 0x1F) : vlc_;
+   return c9 == ((registers_list_[9] & 0x1Eu) | parity);
+}
+
 // End of character comparator (C9==R9), Interlace Video Mode included (19.8)
 bool CRTC::C9EqualsR9() const
 {
    const unsigned char r9 = registers_list_[9];
    if (type_crtc_ == HD6845S)
    {
-      // CRTC 0 : the IVM state of the address is taken at the line start, the parity in the R9 test at once :
-      // IVM entered during the line, C9 is compared with R9 | ParitéFrame ; IVM left during the line,
-      // C9.VMA is compared with R9 without the parity (19.8.1)
-      const bool ivm_now = InterlaceVideo();
-      if (!ivm_latched_)
-         return vlc_ == (ivm_now ? (r9 | (even_field_ ? 0 : 1)) : r9);
-      if (!ivm_now)
-         return AddressC9() == r9;
+      // R9 odd, even line : the match of the line before, registered at the line start
+      const bool delayed_line = (r9 & 1) != 0 && ParityC9Crtc0() == 0;
+      // CRTC 0 : the IVM state of the address is taken at the line start, the parity in the R9 test at once.
+      // IVM left during the line, C9.VMA is compared with R9 without the parity (19.8.1). The registered match does
+      // not depend on R8 any more : R8 = 0 written on the additional line of an even row (R9 = 5, C9 = 3) still ends
+      // the row (SHAKER B #013A, 4 lines less on the photo, and its AUTOSYNC R5 = #05 on #03ED)
+      if (!InterlaceVideo())
+         return AddressC9() == r9 || (delayed_line && c9_match_delayed_);
+      // R9 odd, even lines : one line more than the comparator gives (R9 = 7 : 0 2 4 6 8, 19.5.2). It comes from a
+      // stage that delays the match by one line, clocked with C9 : R9 = 5 and R8 = 3 written on C9 = 4 end the
+      // character on the next line, on C9 = 5 they miss it and C9 overflows, on C9 = 2 it ends on C9 = 19 and not
+      // on 3 (SHAKER B #0180, #0184, #0186, bands measured on the photos)
+      if (delayed_line)
+         return c9_match_delayed_;
+      return C9MatchesR9Crtc0();
    }
    else if (!InterlaceVideo())
    {
@@ -553,11 +595,6 @@ bool CRTC::C9EqualsR9() const
 
    switch (type_crtc_)
    {
-   case HD6845S:
-      // C9 counts the lines of one field and the address uses C9.VMA = 2 x C9 | ParitéC9 : the character
-      // ends when C9.VMA reaches R9 rounded to the parity, i.e. C9 == (R9 + 1 - ParitéC9) / 2. The comparator
-      // takes C9 x 2 on 5 bits : its high bit is lost, C9 = 3 and C9 = 19 both match R9 = 6 (19.8.1)
-      return (vlc_ & 0x0F) == (((r9 + 1 - ParityC9Crtc0()) >> 1) & 0x0F);
    case UM6845R:
       // C9 carries the parity and counts by 2 : compared without its bit 0, after adding !R9.0 (19.8.2)
       return ((vlc_ + ((r9 & 1) ? 0 : 1)) & 0x1E) == (r9 & 0x1E);
@@ -646,19 +683,25 @@ unsigned char CRTC::ReadRegister()
       }
       case 3: // Status 2 (R11) - 21.3.4.2
       {
-         const bool c9_eq_r9 = (vlc_ == registers_list_[9]);
+         // "C9 = R9" is the output of the comparator that ends the character : a magnitude one, C9 >= R9 (10.3.4). In
+         // IVM the odd frames end their characters on C9 = R9 + 1 when R9 is even : the output is set there too
+         // (SHAKER D #03E2, R9 = 6 : bit 5 = 0 on C9 = 6 of the even frames and on C9 = 7 of the odd ones, photos)
+         const bool c9_eq_r9 = (vlc_ >= registers_list_[9]);
          const bool last_char_of_line = c9_eq_r9 && hcc_ == registers_list_[0];
-         // Bit 4 ("always 1", 21.3.4.2) : the output of a magnitude comparator "C5 next >= R5", the one that ends the
-         // additional lines (C9 >= R5, 11.2.6 ; magnitude comparators as C9 >= R9, 10.3.4). C5 is C9 counting the
-         // additional lines ; out of them its path gives 0. "Next" is the incrementer output : the count + 1 on the
-         // last character of a line (C0 = R0), when the counter is about to take it. Without R5 (0 >= 0) the bit
-         // stays 1 ; with R5 it is 0 except on the last character of the last additional line.
-         // PROVISIONAL (RealCpc/README.md, P7), from the SHAKER code : STATUS FIESTA (SHAKE27D #9736) expects, with
-         // R4 = 37 and R5 = 8, a 0 on the microseconds 0 to #4DFE of the frame and a 1 on #4DFF ; the R5 search
-         // (#835A) counts the lines up to that 1 ; photos D3 #03D7 (R5 = 0 : 1), #03DD (R5 = 8 : 0). The additional
-         // interlace line (19.6.4) is not known to take part : no term for it (D3 #03E1, IVM, in doubt)
-         const unsigned char c5_next = adjust_ ? ((vlc_ + ((hcc_ == registers_list_[0]) ? 1 : 0)) & 0x1F) : 0;
-         unsigned char status = (c5_next >= registers_list_[5]) ? 0x10 : 0x00;
+         // Bit 4 ("always 1", 21.3.4.2) : the output of the magnitude comparator that ends the lines added after
+         // C4 = R4, "C9 >= number of lines to add" (11.2.6). C9 counts these lines ; the number is R5, plus the
+         // interlace line of the even frames (19.6.4). It reads the input of the C9 register : on C0 = R0, the value
+         // C9 is about to take. The bit is then 1 without R5 ; with R5 = 8 it is 0 but on the last character of the
+         // frame ; in IVM without R5 it is 0 on C9 = 0 of the even frames only.
+         // PROVISIONAL (RealCpc/README.md, P7), from SHAKER : STATUS FIESTA (SHAKE27D #9736, R4 = 37, R5 = 8) expects
+         // a 0 on the microseconds 0 to #4DFE of the frame and a 1 on #4DFF ; the R5 search (#835A) counts, from
+         // C4 = R4, C9 = R9, the lines up to that 1 ; photos D #03D7 (R5 = 0 : 1), #03DD (R5 = 8 : 0) and #03E1
+         // (IVM, R5 = 0 : 0 where bit 7 of #03E4 shows C9 = 0)
+         const bool last_char = hcc_ == registers_list_[0];
+         const int c9_step = (!adjust_ && !interlace_line_ && InterlaceVideo()) ? 2 : 1;
+         const int c9_next = !last_char ? vlc_ : (last_char_of_line && !adjust_ && !interlace_line_) ? 0 : vlc_ + c9_step;
+         const int lines_to_add = registers_list_[5] + ((InterlaceOn() && even_field_) ? 1 : 0);
+         unsigned char status = (c9_next >= lines_to_add) ? 0x10 : 0x00;
          // Bit 0 : the last character of the last line (C4 = R4, C9 = R9, C0 = R0). During the additional lines C9
          // is compared with R5, not R9 (11.2.6), and the additional interlace line is not a last line (19.6.4) :
          // STATUS FIESTA (SHAKE27D #9339 : R4 = 37, R5 = 8) expects 0 on #4BFF only, 1 on the 512 us of the
@@ -941,6 +984,7 @@ void CRTC::WriteBus (unsigned short address, unsigned char data, unsigned int t_
 void CRTC::DefinirTypeCRTC(TypeCRTC type_crtc)
 {
    type_crtc_ = type_crtc;
+   hsync_restart_ = false;     // only cleared by the CRTC 1
    switch (type_crtc_)
    {
    case 0:
@@ -993,6 +1037,7 @@ void CRTC::ClockHSyncPin()
 void CRTC::ClockCharacter()
 {
    hsync_quarters_previous_ = hsync_quarters_;
+   hsync_pin_restart_previous_ = hsync_restart_ && (hsync_quarters_ & 0x1) != 0;
    (this->*(TickFunction))();
    ClockHSyncPin();
    hsync_quarters_ = signals_->h_sync_ ? 0x0F : 0x00;

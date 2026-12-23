@@ -57,6 +57,7 @@ EmulatorEngine::EmulatorEngine() :
 
 EmulatorEngine::~EmulatorEngine(void)
 {
+   delete current_settings_;
 }
 
 void EmulatorEngine::Stop()

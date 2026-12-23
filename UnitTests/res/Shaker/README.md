@@ -50,6 +50,11 @@ puis lancer `--fetch-real` et `--report-only` en local.
 Pré-tri visuel (`triage/<case>.json`) : `ok`, `moniteur` (le CPC est juste, seul l'effet moniteur
 diffère de la photo), `doute`, `ko`. Seuls les `ok` validés deviennent des références.
 
+Critères (2026-12-21) : SHAKER ne teste pas le moniteur, une page dont le contenu et les positions sont ceux de
+la photo est `ok` même si l'ampleur de la déformation diffère. Une page animée (défilement) ou dont une couleur
+change d'une image à l'autre est `ok` si tous les éléments de la photo y sont. Une déformation qui change de sens
+d'un CRTC à l'autre n'est pas le moniteur : `ko`.
+
 Les références des modules B à E viennent du pré-tri, sans relecture à la main pour l'instant : elles
 fixent un état stable et servent à détecter les régressions, pas à certifier que l'écran est juste. Le
 pré-tri a lu les valeurs au zoom seulement sur les pages suspectes. Le module E n'a pas de photo sur le

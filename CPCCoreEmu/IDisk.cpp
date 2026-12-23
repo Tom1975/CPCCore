@@ -96,7 +96,7 @@ IDisk::IDisk(IDisk::DiskType diskType) : IDisk()
 
    // 41 tracks
    side_[0].nb_tracks = 42;
-   side_[0].tracks = new MFMTrack[side_[0].nb_tracks];
+   side_[0].tracks = new MFMTrack[side_[0].nb_tracks]();
    for (unsigned int track = 0; track < side_[0].nb_tracks; track++)
    {
       // One revolution
@@ -113,7 +113,8 @@ IDisk::IDisk(IDisk::DiskType diskType) : IDisk()
 
 IDisk::~IDisk()
 {
-   // todo ?
+   // The tracks, their bitfields and their revolutions belong to the disk
+   CleanDisk();
 }
 
 
@@ -164,9 +165,11 @@ void IDisk::SetWrite(int side, unsigned int track)
       // Add a track !
       MFMTrack* tmp = side_[side].tracks;
 
-      // Copy existing tracks
-      side_[side].tracks = new MFMTrack[track + 1];
-      memset(side_[side].tracks, 0, sizeof(MFMTrack) * track + 1);
+      // Copy existing tracks. The tracks between the last one of the image and this one stay unformatted (no bitfield) :
+      // they are read as noise by GetNextBit
+      const unsigned int new_size = BlankTrackSize(side);
+      side_[side].tracks = new MFMTrack[track + 1]();
+      memset(side_[side].tracks, 0, sizeof(MFMTrack) * (track + 1));
       for (unsigned int i = 0; i < side_[side].nb_tracks; i++)
       {
          memcpy(&side_[side].tracks[i], &tmp[i], sizeof(MFMTrack));
@@ -178,13 +181,37 @@ void IDisk::SetWrite(int side, unsigned int track)
       // Replace
       side_[side].nb_tracks = track + 1;
 
-      disk_modified_ = true;
-      side_[side].tracks[track].bitfield = new unsigned char [DEFAULT_TRACK_SIZE * 16];
-      side_[side].tracks[track].size = DEFAULT_TRACK_SIZE * 16;
-      memset(side_[side].tracks[track].bitfield, 0, DEFAULT_TRACK_SIZE * 16);
-
-      head_position_ = 0;
+      for (unsigned int i = side_[side].nb_tracks; i <= track; i++)
+      {
+         side_[side].tracks[i].size = new_size;
+      }
+      side_[side].nb_tracks = track + 1;
    }
+   if (side_[side].tracks[track].bitfield == nullptr)
+   {
+      // An unformatted track becomes writable : its length is the one of a turn of the disk, its content is noise until
+      // it is written (the disk keeps turning : the head position is kept)
+      disk_modified_ = true;
+      if (side_[side].tracks[track].size == 0) side_[side].tracks[track].size = BlankTrackSize(side);
+      const unsigned int size = side_[side].tracks[track].size;
+      side_[side].tracks[track].bitfield = new unsigned char[size];
+      for (unsigned int i = 0; i < size; i++) side_[side].tracks[track].bitfield[i] = EmuRandom::Next() & 0x1;
+      if (head_position_ >= size) head_position_ %= size;
+   }
+}
+
+// The length of a turn of the disk, in MFM cells : the one of the last track of the image (the disk turns at the same speed
+// on every track), 6250 bytes at 250 kbit/s and 300 RPM without any
+unsigned int IDisk::BlankTrackSize(int side)
+{
+   for (int s : { side, 1 - side })
+   {
+      for (int t = (int)side_[s].nb_tracks - 1; t >= 0; --t)
+      {
+         if (side_[s].tracks != nullptr && side_[s].tracks[t].size > 0) return side_[s].tracks[t].size;
+      }
+   }
+   return 6250 * 16;
 }
 
 
@@ -278,8 +305,8 @@ void IDisk::ChangeTrack(int side, unsigned int newTrack)
    // Adjust head
    if ( newTrack >= side_[side].nb_tracks)
    {
-      head_position_ = 0;
-      
+      // Past the image : an unformatted track, the disk keeps turning
+      head_position_ %= BlankTrackSize(side);
    }
    else if (head_position_ >= side_[side].tracks[newTrack].size)
    {
@@ -300,9 +327,21 @@ void IDisk::CleanSide(int side)
 	{
 		for (unsigned int track = 0; track < side_[side].nb_tracks; track++)
 		{
-			delete[]side_[side].tracks[track].bitfield;
+			MFMTrack& t = side_[side].tracks[track];
+			// Revolutions not merged into the track yet (a revolution may hold the track bitfield itself)
+			if (t.revolution != nullptr)
+			{
+				for (unsigned int rev = 0; rev < t.nb_revolutions; rev++)
+				{
+					if (t.revolution[rev].bitfield != t.bitfield) delete[]t.revolution[rev].bitfield;
+				}
+				delete[]t.revolution;
+			}
+			delete[]t.bitfield;
 		}
 		delete[]side_[side].tracks;
+		side_[side].tracks = nullptr;
+		side_[side].nb_tracks = 0;
 	}
 }
 
@@ -325,6 +364,11 @@ void IDisk::CleanDisk()
 
 void IDisk::WriteBit(int side, int track, unsigned char bit)
 {
+   // Writing on an unformatted track (past the image, or with no bitfield) : it becomes a track of the disk
+   if ((unsigned int)track >= side_[side].nb_tracks || side_[side].tracks[track].bitfield == nullptr)
+   {
+      SetWrite(side, track);
+   }
    if (head_position_ == 0)
    {
       bit |= BIT_INDEX;
@@ -347,12 +391,17 @@ void IDisk::WriteBit(int side, int track, unsigned char bit)
 
 unsigned char IDisk::GetNextBit(int side, int track)
 {
-   // Sanity check
-   if (side_[side].tracks[track].bitfield == nullptr)
+   // Past the last track of the image, or a track of the image with no bitfield or no cell : an unformatted track, noise
+   // under the head, and the index hole goes by at each turn (it is a hole of the disk, not a recorded mark). Before, such a
+   // track gave no index pulse, the head stayed at the cell 0 (READY of the drive counts the index pulses, P50)
+   if ((unsigned int)track >= side_[side].nb_tracks || side_[side].tracks[track].bitfield == nullptr
+      || side_[side].tracks[track].size == 0)
    {
-      return (EmuRandom::Next() & 0x1);
+      unsigned char value = EmuRandom::Next() & 0x1;
+      if (head_position_ < 2) value |= BIT_INDEX;
+      if (++head_position_ >= BlankTrackSize(side)) head_position_ = 0;
+      return value;
    }
-
    unsigned char value = side_[side].tracks[track].bitfield[head_position_];
 
    if (value & 0xF2)
@@ -1383,6 +1432,14 @@ void IDisk::CreateSingleTrackFromMultiRevolutions(int side, int track)
 
       if (!CreateTrackFromRevolution(side, track))
       {
+         // The track bitfield is replaced below : freed here, unless it is one of the revolutions freed just after
+         bool held_by_a_revolution = false;
+         for (unsigned int rev = 0; rev < side_[side].tracks[track].nb_revolutions; rev++)
+         {
+            if (side_[side].tracks[track].revolution[rev].bitfield == side_[side].tracks[track].bitfield)
+               held_by_a_revolution = true;
+         }
+         if (!held_by_a_revolution) delete[]side_[side].tracks[track].bitfield;
          for (unsigned int rev = 0; rev < side_[side].tracks[track].nb_revolutions; rev++)
          {
             delete[]side_[side].tracks[track].revolution[rev].bitfield;

@@ -193,7 +193,7 @@
  },
  "0113": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0114": {
   "verdict": "ok",
@@ -201,7 +201,7 @@
  },
  "0115": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0116": {
   "verdict": "ok",
@@ -209,7 +209,7 @@
  },
  "0117": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0118": {
   "verdict": "ok",
@@ -217,7 +217,7 @@
  },
  "0119": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "011A": {
   "verdict": "ok",
@@ -225,7 +225,7 @@
  },
  "011B": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "011C": {
   "verdict": "ok",
@@ -233,7 +233,7 @@
  },
  "011D": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "011E": {
   "verdict": "ok",
@@ -241,15 +241,15 @@
  },
  "011F": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0120": {
   "verdict": "ok",
   "why": "même image (motifs, positions, texte)"
  },
  "0121": {
-  "verdict": "ko",
-  "why": "rupture à 72 % de la hauteur chez Sugarbox (WinAPE, CPC-EC aussi), à 56 % sur la photo, Amspirit et Amspirit-lite"
+  "verdict": "ok",
+  "why": "2026-12-21 : 12 rangées sous la bande mauve, comme sur la photo. C9 déborde (R9=6 écrit sur C9=7), C9.IVM a son propre comparateur et continue de tourner (19.8.3)"
  },
  "0122": {
   "verdict": "ok",
@@ -257,7 +257,7 @@
  },
  "0123": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0124": {
   "verdict": "ok",
@@ -265,7 +265,7 @@
  },
  "0125": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "03EB": {
   "verdict": "ok",
@@ -273,7 +273,7 @@
  },
  "03EC": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "00FA": {
   "verdict": "ok",
@@ -285,7 +285,7 @@
  },
  "00FC": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "00FD": {
   "verdict": "ok",
@@ -293,7 +293,7 @@
  },
  "0100": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0101": {
   "verdict": "ok",
@@ -301,7 +301,7 @@
  },
  "0102": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0103": {
   "verdict": "ok",
@@ -309,7 +309,7 @@
  },
  "0104": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0105": {
   "verdict": "ok",
@@ -317,7 +317,7 @@
  },
  "0106": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0107": {
   "verdict": "ok",
@@ -325,7 +325,7 @@
  },
  "0108": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "0109": {
   "verdict": "ok",
@@ -333,15 +333,15 @@
  },
  "010A": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "010B": {
   "verdict": "ok",
   "why": "même image (motifs, positions, texte)"
  },
  "010C": {
-  "verdict": "ko",
-  "why": "rupture à 72 % de la hauteur chez Sugarbox (WinAPE, CPC-EC aussi), à 56 % sur la photo, Amspirit et Amspirit-lite"
+  "verdict": "ok",
+  "why": "2026-12-21 : 12 rangées sous la bande mauve, comme sur la photo. C9 déborde (R9=6 écrit sur C9=7), C9.IVM a son propre comparateur et continue de tourner (19.8.3)"
  },
  "010D": {
   "verdict": "ok",
@@ -349,7 +349,7 @@
  },
  "010E": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "010F": {
   "verdict": "ok",
@@ -357,7 +357,7 @@
  },
  "0110": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "03E9": {
   "verdict": "ok",
@@ -365,7 +365,7 @@
  },
  "03EA": {
   "verdict": "ok",
-  "why": "même image (motifs, positions, texte)"
+  "why": "2026-12-21 : rupture à la même rangée que la photo (rangées comptées : 14 sur #0100). L'ancienne référence, validée à tort, avait la rupture 3 à 4 rangées trop haut : VMA' était chargé sur C9=R9 en IVM, au lieu de C9.IVM=R9 hors parité (19.4.3)"
  },
  "01C7": {
   "verdict": "ok",
@@ -408,8 +408,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "018F": {
-  "verdict": "doute",
-  "why": "bande violette en plus tout en haut chez Sugarbox ; photo et Amspirit : blocs rouges. Page en défilement"
+  "verdict": "ok",
+  "why": "2026-12-21 : phase d'une seule image avant le code #0190 (page stable, conforme) ; mêmes blocs, bande et motifs aux mêmes places que la photo sous la première rangée. Le haut de la capture est la fin de l'image précédente (page en transition)"
  },
  "0190": {
   "verdict": "ok",
@@ -440,20 +440,20 @@
   "why": "même image (motifs, positions, texte)"
  },
  "0198": {
-  "verdict": "ko",
-  "why": "Sugarbox : bruit et grande zone de motifs bleus ; photo : bande noire et barres colorées au centre. Émulateurs divergents (jaune ou page normale)"
+  "verdict": "ok",
+  "why": "FIND C0 MIN : écran qui décroche aussi sur le vrai CRTC 2 (texte de la page : « WHEN C9=5, C9=7 IN HSYNC, SCREEN KO ON REAL CRTC 2 »). Suite de 500 trames : la composition de la photo s'y trouve, mêmes bandes et mêmes longueurs (noir 25, barres, jaune 8, motif) ; seul l'instant du défilement diffère"
  },
  "0199": {
-  "verdict": "ko",
-  "why": "Sugarbox : barres, bruit, grande zone de motifs bleus ; photo : bande noire, une ligne de motifs et jaune"
+  "verdict": "ok",
+  "why": "FIND C0 MIN : écran qui décroche aussi sur le vrai CRTC 2 (texte de la page : « WHEN C9=5, C9=7 IN HSYNC, SCREEN KO ON REAL CRTC 2 »). Suite de 500 trames : la composition de la photo s'y trouve, mêmes bandes et mêmes longueurs (noir 25, barres, jaune 8, motif) ; seul l'instant du défilement diffère"
  },
  "019A": {
-  "verdict": "ko",
-  "why": "Sugarbox : barres et grande zone de motifs bleus en haut ; photo : jaune, bande noire et barres tout en bas"
+  "verdict": "ok",
+  "why": "FIND C0 MIN : écran qui décroche aussi sur le vrai CRTC 2 (texte de la page : « WHEN C9=5, C9=7 IN HSYNC, SCREEN KO ON REAL CRTC 2 »). Suite de 500 trames : la composition de la photo s'y trouve, mêmes bandes et mêmes longueurs (noir 25, barres, jaune 8, motif) ; seul l'instant du défilement diffère"
  },
  "019B": {
-  "verdict": "doute",
-  "why": "Sugarbox, Amspirit, Amspirit-lite : colonnes hachurées larges ; photo : bloc central moins large, colonnes fines à droite. Page en transition"
+  "verdict": "ok",
+  "why": "2026-12-21 : tous les éléments de la photo sont là ; page animée ou dont la couleur ou le bord change d'une image à l'autre (critère utilisateur). Sugarbox, Amspirit, Amspirit-lite : colonnes hachurées larges ; photo : bloc central moins large, colonnes fines à droite. Page en transition"
  },
  "019C": {
   "verdict": "ok",
@@ -584,8 +584,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01CB": {
-  "verdict": "moniteur",
-  "why": "la photo montre un décalage que Sugarbox ne reproduit pas ; peut-être imputable au moniteur (utilisateur, 2026-11-16) ; reste identique"
+  "verdict": "ok",
+  "why": "2026-12-21 : contenu et positions comme la photo, seule l'ampleur de la déformation du moniteur diffère (SHAKER ne teste pas le moniteur). la photo montre un décalage que Sugarbox ne reproduit pas ; peut-être imputable au moniteur (utilisateur, 2026-11-16) ; reste identique"
  },
  "01CF": {
   "verdict": "ok",
@@ -620,8 +620,8 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01DE": {
-  "verdict": "moniteur",
-  "why": "photo déformée par le moniteur (rectangle en parallélogramme) ; texte et rectangle cohérents"
+  "verdict": "ok",
+  "why": "mêmes blocs, bords aux mêmes colonnes que la photo ; la photo est en chevrons parce que le moniteur décroche : comportement du moniteur, à reprendre avec lui"
  },
  "01DF": {
   "verdict": "ok",
@@ -636,12 +636,12 @@
   "why": "même image (motifs, positions, texte)"
  },
  "01E2": {
-  "verdict": "moniteur",
-  "why": "photo déformée par le moniteur (rectangle en parallélogramme) ; texte et rectangle cohérents"
+  "verdict": "ok",
+  "why": "mêmes blocs, bords aux mêmes colonnes que la photo ; la photo est en chevrons parce que le moniteur décroche : comportement du moniteur, à reprendre avec lui"
  },
  "01E3": {
-  "verdict": "doute",
-  "why": "texte coloré chez Sugarbox, texte normal sur la photo ; même cas que B_0 et B_1"
+  "verdict": "ok",
+  "why": "2026-12-21 : texte normal après la barre, comme la photo. OUTI fait tomber la broche HSYNC au début de la 2e µs : H06 du Gate Array est remis à 0, le mode n'est pas pris (14.5.4)"
  },
  "01E4": {
   "verdict": "ok",

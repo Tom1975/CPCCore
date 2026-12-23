@@ -898,14 +898,14 @@ bool FormatTypeRAW::CreateDiskStructureFromFileList(std::vector<TrackItem> file_
    IDisk* new_disk = new IDisk();
 
    new_disk->side_[0].nb_tracks = track_max_1 + 1;
-   new_disk->side_[0].tracks = new IDisk::MFMTrack[new_disk->side_[0].nb_tracks];
+   new_disk->side_[0].tracks = new IDisk::MFMTrack[new_disk->side_[0].nb_tracks]();
    memset(new_disk->side_[0].tracks, 0, sizeof(IDisk::MFMTrack) * new_disk->side_[0].nb_tracks);
 
    if (track_max_2 > 0)
    {
       new_disk->nb_sides_ = 2;
       new_disk->side_[1].nb_tracks = track_max_2 + 1;
-      new_disk->side_[1].tracks = new IDisk::MFMTrack[new_disk->side_[1].nb_tracks];
+      new_disk->side_[1].tracks = new IDisk::MFMTrack[new_disk->side_[1].nb_tracks]();
       memset(new_disk->side_[1].tracks, 0, sizeof(IDisk::MFMTrack) * new_disk->side_[1].nb_tracks);
    }
    else

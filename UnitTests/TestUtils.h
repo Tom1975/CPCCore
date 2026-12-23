@@ -273,6 +273,18 @@ public:
       {
          //return display_->CompareScreenshot(filename_.c_str());
          if (!display_->InitScreenshotDetection(filename_.string().c_str())) return false;
+         // CPCCORE_TEST_RECORD_DIR : the picture at the start of the comparison window is saved there, same file name,
+         // to become the new reference. Taken at the start, the comparison of the next run finds it even on an animated
+         // screen ; the picture of CPCCORE_TEST_SAVE_DIR comes after the window, and is not always seen inside it.
+         const char* record_dir = std::getenv("CPCCORE_TEST_RECORD_DIR");
+         if (record_dir != nullptr && *record_dir != 0)
+         {
+            const std::filesystem::path out = std::filesystem::path(record_dir) / filename_.filename();
+            display_->TakeScreenshot(out.string().c_str());
+            while (display_->IsScreenshotTaken() == true)
+               machine->RunTimeSlice(false);
+            return false;
+         }
          for (int i = 0; i < 100; i++)
          {
             machine->RunTimeSlice(true);

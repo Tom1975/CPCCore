@@ -316,7 +316,7 @@ int CAPSFile::ReadBuffer(const unsigned char* buffer, unsigned int size_of_buffe
          for (int side = 0; side < disk->nb_sides_; side++)
          {
             disk->side_[side].nb_tracks = track_max - track_min + 1;
-            disk->side_[side].tracks = new IDisk::MFMTrack[disk->side_[side].nb_tracks];
+            disk->side_[side].tracks = new IDisk::MFMTrack[disk->side_[side].nb_tracks]();
             for (unsigned int tr = 0; tr < disk->side_[side].nb_tracks; tr++)
             {
                disk->side_[side].tracks[tr].size = 0;
@@ -385,6 +385,8 @@ int CAPSFile::ReadBuffer(const unsigned char* buffer, unsigned int size_of_buffe
          disk->side_[item.side].tracks[item.track_number].nb_revolutions = 0;
          disk->side_[item.side].tracks[item.track_number].revolution = 0;
 
+         // A track described by a second IMGE record : the last one wins
+         delete[] disk->side_[item.side].tracks[item.track_number].bitfield;
          disk->side_[item.side].tracks[item.track_number].bitfield = new unsigned char[item.track_bits];
          disk->side_[item.side].tracks[item.track_number].size = item.track_bits;
          memset(disk->side_[item.side].tracks[item.track_number].bitfield, 0xFF,
@@ -415,11 +417,13 @@ int CAPSFile::ReadBuffer(const unsigned char* buffer, unsigned int size_of_buffe
             max_side = trackit->head;
       }
 
+      // The tracks made from the INFO block, if any, are replaced
+      disk->CleanDisk();
       disk->nb_sides_ = max_side + 1;
       for (int side = 0; side < disk->nb_sides_; side++)
       {
          disk->side_[side].nb_tracks = max_track + 1;
-         disk->side_[side].tracks = new IDisk::MFMTrack[disk->side_[side].nb_tracks];
+         disk->side_[side].tracks = new IDisk::MFMTrack[disk->side_[side].nb_tracks]();
 
          for (unsigned int tr = 0; tr < disk->side_[side].nb_tracks; tr++)
          {
@@ -485,12 +489,8 @@ int CAPSFile::ReadBuffer(const unsigned char* buffer, unsigned int size_of_buffe
 
       if (!do_not_remove)
       {
-         for (unsigned int tr = 0; tr < disk->side_[1].nb_tracks; tr++)
-         {
-            if (disk->side_[1].tracks[tr].revolution != NULL)
-               delete[]disk->side_[1].tracks[tr].revolution;
-         }
-         delete[]disk->side_[1].tracks;
+         // Its tracks, bitfields and revolutions are freed
+         disk->CleanSide(1);
          disk->nb_sides_ = 1;
       }
    }
@@ -961,8 +961,8 @@ int CAPSFile::DecompressData(IDisk* disk, DWORD ctype, DWORD cyl, DWORD head, Da
    int track_buf_size = ExtractInt(&imageItem.buffer[offset]);
    offset += 4;
 
-   // First pack is density information
-   ExtractDensity(&imageItem.buffer[offset], density_buf_size, ctype, cyl, head);
+   // First pack is density information (not used yet : the decoded buffer is freed)
+   delete[] ExtractDensity(&imageItem.buffer[offset], density_buf_size, ctype, cyl, head);
    offset += density_buf_size;
 
    // Second one is track informations

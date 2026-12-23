@@ -155,6 +155,40 @@ public:
 };
 }
 
+// acid fdctest (Kevin Thacker, disquettes_test/ACID/disc_fdctest3) empties the interrupts until SENSE INTERRUPT STATUS
+// gives #80 : without a pending interrupt the command is invalid and ST0 is exactly #80, also when the drive is not ready
+TEST(FDC_SenseInterrupt, WithoutInterruptGivesExactly80)
+{
+   FdcBench bench;
+   bench.Command({ 0x4A, 0x00 });    // Read ID : a read command, then the motor off
+   bench.ReadResults();
+   bench.fdc_.Out(0xFA7E, 0);
+   bench.Run(3000000);
+   unsigned char st0 = 0;
+   for (int i = 0; i < 5; i++)
+   {
+      bench.Command({ 0x08 });
+      bench.WaitStatus(0xC0, 0xC0);
+      st0 = bench.fdc_.In(0xFB7F);
+      bench.ReadResults();
+   }
+   EXPECT_EQ(0x80, st0);
+}
+
+// acid fdctest, "scan equal (sector not found)" : the FDC never went from the write direction to the result phase
+TEST(FDC_Scan, SectorNotFoundReachesTheResultPhase)
+{
+   FdcBench bench;
+   bench.Command({ 0x51, 0x00, 0x00, 0x00, 0x7F, 0x02, 0x7F, 0x2A, 0x01 });
+   bench.WaitStatus(0xC0, 0xC0);
+   ASSERT_EQ(0xC0, bench.Status() & 0xC0);
+   EXPECT_EQ(0x40, bench.fdc_.In(0xFB7F));    // ST0 : abnormal end
+   bench.fdc_.Tick();
+   bench.WaitStatus(0xC0, 0xC0);
+   EXPECT_EQ(0x04, bench.fdc_.In(0xFB7F));    // ST1 : no data
+   bench.ReadResults();
+}
+
 TEST(FDC_HeadLoad, ReadIdWithTheHeadUnloadedWaitsTwoToFourMilliseconds)
 {
    FdcBench bench;
@@ -270,8 +304,8 @@ TEST(FDC_Result, ReadDataGivesSevenResultBytesReadAtOnce)
 namespace
 {
 // Read Data of the sector &41 of the track 0, each data byte read 'delay' ticks (2 us) after it is
-// offered ; returns ST1.
-unsigned char St1WhenServedAfter(unsigned int delay)
+// offered ; returns ST1, and ST2 and the number of bytes read when asked.
+unsigned char St1WhenServedAfter(unsigned int delay, unsigned char* st2 = nullptr, unsigned int* bytes = nullptr)
 {
    FdcBench bench;
    bench.Command({ 0x46, 0x00, 0x00, 0x00, 0x41, 0x02, 0x41, 0x2A, 0xFF });
@@ -282,22 +316,39 @@ unsigned char St1WhenServedAfter(unsigned int delay)
       const unsigned char st = bench.Status();
       if ((st & 0xF0) == 0xF0)
       {
-         if (++waiting > delay) { bench.fdc_.In(0xFB7F); waiting = 0; }
+         if (++waiting > delay) { bench.fdc_.In(0xFB7F); waiting = 0; if (bytes) ++*bytes; }
       }
       else if ((st & 0xF0) == 0xD0) results.push_back(bench.fdc_.In(0xFB7F));
       else if (!results.empty() && (st & 0x10) == 0) break;
       bench.fdc_.Tick();
    }
+   if (st2) *st2 = results.size() > 2 ? results[2] : 0xFF;
    return results.size() > 1 ? results[1] : 0xFF;
 }
 }
 
-// 64nops, datasheet (13 us in MFM at 8 MHz, 4 MHz on the CPC) : a data byte must be read within 26 us
-TEST(FDC_Overrun, ADataByteMustBeReadWithinTwentySixMicroseconds)
+// The datasheet asks for a read within 13 us at 8 MHz (26 us on the CPC, 64nops) : that is the safe time. A byte read
+// later is still in time up to the next byte (32 us) ; past it, the next byte is dropped and the sector ends with a
+// data CRC error (DE + DD) ; one cell later (34 us), OR (FDC.cpp, kDataServiceTicks ; FDCTEMPS, real 6128 : a CPU loop
+// reading a byte every 33 / 34 us gives &20 &20, every 35 us or more &10 &00).
+TEST(FDC_Overrun, ADataByteReadLateDropsTheNextOneThenOverruns)
 {
-   EXPECT_EQ(0x00, St1WhenServedAfter(12) & 0x10);   // 24 us : in time
-   EXPECT_EQ(0x00, St1WhenServedAfter(13) & 0x10);   // 26 us : in time
-   EXPECT_EQ(0x10, St1WhenServedAfter(14) & 0x10);   // 28 us : overrun
+   unsigned char st2 = 0;
+   unsigned int bytes = 0;
+   EXPECT_EQ(0x80, St1WhenServedAfter(13, &st2, &bytes));   // 26 us : in time
+   EXPECT_EQ(0x00, st2);
+   EXPECT_EQ(512u, bytes);
+   bytes = 0;
+   EXPECT_EQ(0x80, St1WhenServedAfter(15, &st2, &bytes));   // 30 us : still in time
+   EXPECT_EQ(0x00, st2);
+   EXPECT_EQ(512u, bytes);
+   bytes = 0;
+   EXPECT_EQ(0x20, St1WhenServedAfter(16, &st2, &bytes));   // 32 us : about one byte in two dropped, DE
+   EXPECT_EQ(0x20, st2);                                      // DD
+   EXPECT_GT(bytes, 250u);
+   EXPECT_LT(bytes, 300u);
+   EXPECT_EQ(0x10, St1WhenServedAfter(17, &st2));           // 34 us : OR, the data CRC is not checked
+   EXPECT_EQ(0x00, st2);
 }
 
 namespace
@@ -362,3 +413,144 @@ TEST(FDC_Format, ResultAndReadIdFollowTheNewFormat)
       EXPECT_EQ(c.n, id[6]);
    }
 }
+
+namespace
+{
+// FORMAT of the current track with the IDs given (4 bytes a sector) ; returns the result
+std::vector<unsigned char> FormatIds(FdcBench& bench, unsigned char n, unsigned char gpl, const std::vector<unsigned char>& ids)
+{
+   bench.Command({ 0x4D, 0x00, n, (unsigned char)(ids.size() / 4), gpl, 0xE5 });
+   size_t next = 0;
+   std::vector<unsigned char> results;
+   for (unsigned int g = 0; g < 3000000; g++)
+   {
+      const unsigned char st = bench.Status();
+      if ((st & 0xF0) == 0xB0 && next < ids.size()) bench.fdc_.Out(0xFB7F, ids[next++]);
+      else if ((st & 0xF0) == 0xD0) results.push_back(bench.fdc_.In(0xFB7F));
+      else if (!results.empty() && (st & 0x10) == 0) break;
+      bench.fdc_.Tick();
+   }
+   return results;
+}
+
+// READ TRACK of the current track ; the data and the results read at once
+std::vector<unsigned char> ReadTrack(FdcBench& bench, unsigned char n, unsigned char eot, std::vector<unsigned char>& results)
+{
+   bench.Command({ 0x42, 0x00, 0x00, 0x00, 0x01, n, eot, 0x2A, 0xFF });
+   std::vector<unsigned char> data;
+   for (unsigned int g = 0; g < 6000000; g++)
+   {
+      const unsigned char st = bench.Status();
+      if ((st & 0xF0) == 0xF0) data.push_back(bench.fdc_.In(0xFB7F));
+      else if ((st & 0xF0) == 0xD0) results.push_back(bench.fdc_.In(0xFB7F));
+      else if (!results.empty() && (st & 0x10) == 0) break;
+      bench.fdc_.Tick();
+   }
+   return data;
+}
+
+void SeekTrack20(FdcBench& bench)
+{
+   bench.Command({ 0x0F, 0x00, 0x14 });
+   bench.Run(300000);
+   bench.Command({ 0x08 });
+   bench.ReadResults();
+}
+}
+
+// acid fdctest, "format (all GPL)" : a FORMAT with GPL = 0 never ended (the GAP 3 counter wrapped). It ends now, the GAP 3
+// read back by READ TRACK is the GPL given (256 bytes for 0, PROVISIONAL)
+TEST(FDC_Format, AnyGplEndsAndGivesTheGap3)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   for (unsigned int gpl : { 0x52, 0x00, 0x01, 0x10 })
+   {
+      SCOPED_TRACE(testing::Message() << "GPL = " << gpl);
+      ASSERT_EQ(7u, FormatIds(bench, 2, (unsigned char)gpl, { 0x14, 0, 1, 2, 0x14, 0, 2, 2 }).size());
+      std::vector<unsigned char> results;
+      const std::vector<unsigned char> data = ReadTrack(bench, 3, 1, results);
+      ASSERT_EQ(0x400u, data.size());
+      unsigned int gap3 = 0;
+      for (size_t i = 0x202; i < data.size() && data[i] == 0x4E; i++) gap3++;
+      EXPECT_EQ(gpl == 0 ? 256u : gpl, gap3);
+   }
+}
+
+// acid fdctest, "format (not ready)" : without a disk, C H R N are the ones of a FORMAT done (track, 2^N, SC, N)
+TEST(FDC_Format, NotReadyGivesTheTrackTwoPowerNAndSc)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   bench.fdc_.Out(0xFA7E, 0);   // motor off, as the acid test
+   bench.Run(600000);
+   const std::vector<unsigned char> f = FormatIds(bench, 2, 0x52, { 0, 0, 0x41, 2 });
+   ASSERT_EQ(7u, f.size());
+   EXPECT_EQ(0x08, f[0] & 0x08);   // not ready
+   EXPECT_EQ(0x14, f[3]);
+   EXPECT_EQ(0x04, f[4]);
+   EXPECT_EQ(0x01, f[5]);
+   EXPECT_EQ(0x02, f[6]);
+}
+
+// acid fdctest, "format (ss)" : on a single sided drive, ST0 gives the head of the command (READ ID with HD = 1 : #04),
+// though the side read stays 0
+TEST(FDC_ReadId, St0GivesTheHeadOfTheCommandOnASingleSidedDisk)
+{
+   FdcBench bench;
+   bench.Command({ 0x4A, 0x04 });
+   std::vector<unsigned char> results;
+   for (unsigned int g = 0; g < 3000000; g++)
+   {
+      const unsigned char st = bench.Status();
+      if ((st & 0xF0) == 0xD0) results.push_back(bench.fdc_.In(0xFB7F));
+      else if (!results.empty() && (st & 0x10) == 0) break;
+      bench.fdc_.Tick();
+   }
+   ASSERT_EQ(7u, results.size());
+   EXPECT_EQ(0x04, results[0] & 0x04);
+   EXPECT_EQ(0x00, results[1]);   // the sector is found : the side read is 0
+}
+
+// uPD765 datasheet, acid fdctest "scan ... (cpu=ff, sector=pattern)" : a byte #FF from the CPU matches any byte of the
+// sector, the three scans end with ST2 = #08 (scan hit)
+TEST(FDC_Scan, CpuBytesFFMatchAnySector)
+{
+   for (unsigned char cmd : { 0x51, 0x59, 0x5D })
+   {
+      SCOPED_TRACE(testing::Message() << "command " << std::hex << (int)cmd);
+      FdcBench bench;
+      bench.Command({ cmd, 0x00, 0x00, 0x00, 0x41, 0x02, 0x41, 0x2A, 0x01 });
+      std::vector<unsigned char> results;
+      for (unsigned int g = 0; g < 3000000; g++)
+      {
+         const unsigned char st = bench.Status();
+         if ((st & 0xF0) == 0xB0) bench.fdc_.Out(0xFB7F, 0xFF);
+         else if ((st & 0xF0) == 0xD0) results.push_back(bench.fdc_.In(0xFB7F));
+         else if (!results.empty() && (st & 0x10) == 0) break;
+         bench.fdc_.Tick();
+      }
+      ASSERT_EQ(7u, results.size());
+      EXPECT_EQ(0x08, results[2] & 0x0C);
+   }
+}
+
+
+// A FORMAT whose IDs are not given in time ends in overrun : ST1 OR, with a result phase
+TEST(FDC_Format, IdsNotGivenEndInOverrunWithAResultPhase)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   bench.Command({ 0x4D, 0x00, 0x02, 0x02, 0x52, 0xE5 });
+   std::vector<unsigned char> results;
+   for (unsigned int g = 0; g < 3000000; g++)
+   {
+      const unsigned char st = bench.Status();
+      if ((st & 0xF0) == 0xD0) results.push_back(bench.fdc_.In(0xFB7F));
+      else if (!results.empty() && (st & 0x10) == 0) break;
+      bench.fdc_.Tick();
+   }
+   ASSERT_EQ(7u, results.size());
+   EXPECT_EQ(0x10, results[1] & 0x10);
+}
+

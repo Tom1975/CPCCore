@@ -79,7 +79,21 @@ Z80TYPE ; KUKU en CRTC 1 et 2 ; AYLECT, AYSEQ ; SEEKJIT2.
     partie 0) et « R8 - count lines » : seule la 1re paire de mesures après l'écriture de R8 diffère (R8=1 : 9A 99 au
     lieu de 9A 9A ; R8=3 : 4E 4C au lieu de 4E 4D), la table est celle du type 1. Essai « R8 entrelacé fixe
     ParitéFrame » (0 ou 1) : déplace les écarts, rejeté. Non résolu.
-  - FDCTEST : demande un vrai lecteur et écrit sur la disquette, non lancé.
+  - FDCTEST (`disc_fdctest3/cpc_fdctest.dsk`, 2026-12-21, copie de la disquette, 40 pistes simple face, NEC D765AC-2,
+    MFM seul). Corrigé dans `FDC.cpp` (tests `FDC_*` de `TestFDC.cpp`) : SENSE INTERRUPT sans interruption rend #80 (bloquait
+    « Testing drive... ») ; phase résultat de SCAN quand le secteur manque ; SCAN : un octet #FF du CPU vaut « peu importe » ;
+    FORMAT avec GPL=0 ne finissait jamais (256 octets de GAP 3, PROVISIONAL) ; FORMAT lecteur non prêt : C=piste, H=2^N,
+    R=SC, N ; ST0 donne la tête de la commande, même sur un lecteur simple face.
+    Résultat, toute la table d'une traite : 22 passent, 40 échouent, 2 demandent un lecteur double face, 4 neutralisés
+    (`RET`) car **le programme de test est fautif** d'après le désassemblage : « read track (MFM) » et « read / write data
+    overrun (multi sector) » écrivent leur tableau de comparaison par-dessus le firmware (#BB00) ou le programme ;
+    « format (all GPL) » relit une 2e fois les résultats de READ TRACK et attend sans fin. Parmi les échecs, au moins 9
+    tests n'écrivent aucune valeur attendue (ils comparent aux restes du test précédent : read / write data overrun
+    (single sector), write / read sector avec le mauvais registre, format 512K*9 then 8KB, format (512K * 11), format
+    (force data error), format id/read track (all N)) ; « read track (SK=1 / SK=0) » attendent un compteur sur 4 octets
+    là où le programme en range 2. À reprendre : l'initialisation « Marking deleted data sectors » échoue en piste 12
+    (WRITE DELETED DATA : ST0 #40, ST1 #04) ; « format (ss) » attend pour le 2e FORMAT les C/H/N du 1er (table copiée ?,
+    « format (all filler) » attend C = C des ID) ; « scan ... (sector not found) » attend ST0 = #00.
 - MESURES_A, SERIE : rien à lancer (2026-11-23). Ce sont des regroupements (menu) des essais qui ont chacun leur dossier
   (MESURES_A : CRTCTEST à Z80TYPE ; SERIE : HSYNCPOS, INK*, INTLAT, INTPOS, PALA14*, PPIRACE, VSINT), sans photo propre.
 
