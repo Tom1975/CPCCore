@@ -122,7 +122,7 @@ void Z80::InterruptInit()
    iff1_ = false;
    iff2_ = false;
 
-   sig_->AcqInt();
+   sig_->AcqInt(interrupt_mode_ != 2);   // IM 2 : the vector is read on T3 (M_M1_INT + 5)
 
    // Machine cycle : M1 interrupted
    //machine_cycle_ = M_M1_INT;

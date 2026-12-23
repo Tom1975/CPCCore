@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -226,5 +228,51 @@ TEST(RealCpcPlus, L3BorderOnly)
    ASSERT_TRUE(run.loaded);
    run.Run(200);
    CommandSaveScreenshot shot(&run.display, "./res/plus/screesnhots/realcpc_plusl3.bmp", SCR_COMPARE);
+   EXPECT_TRUE(shot.Action(run.machine));
+}
+
+// The RealCpc cartridges of the 6128 Plus, to compare with the photos (test-work/realcpc/<cartridge>.png)
+TEST(RealCpcPlus, DISABLED_Captures)
+{
+   const std::filesystem::path out = TestWorkspace::WorkRoot() / "realcpc";
+   std::filesystem::create_directories(out);
+   for (const auto& [cartridge, slices] : std::vector<std::pair<std::string, int>>{
+           { "plusc", 400 }, { "plusp42", 300 }, { "plusp43", 100 }, { "plusdma2", 200 }, { "plusl3", 200 }, { "plusd", 7500 } })
+   {
+      CartridgeRun run("./RealCpc/" + cartridge + ".cpr", 0);
+      ASSERT_TRUE(run.loaded) << cartridge;
+      run.Run(slices);
+      run.Save(out / (cartridge + ".png"));
+   }
+}
+
+// RealCpc, 6128 Plus (2026-12-23) : PRINT HEX$(INP(&F500)) at the BASIC, motor never on, reads DE four times : the
+// cassette read line (port B bit 7) is at 1 when no tape drives it (PPI8255::ComposePortB, PROVISIONAL).
+TEST(RealCpcPlus, PortBCassetteLineHighWithoutTape)
+{
+   CartridgeRun run("./RealCpc/plusl3.cpr", 0);
+   ASSERT_TRUE(run.loaded);
+   run.Run(5);
+   EXPECT_EQ(0x80, run.machine->GetPPI()->ComposePortB() & 0x80);
+}
+
+// RealCpc P12 and P13 (plusc.cpr) and P42 (plusp42.cpr) : the pages of the real 6128 Plus (2026-12-23,
+// RealCpc/screenshots/PXL_20261223_140151871.MP.jpg and PXL_20261223_145002332.MP.jpg), value for value. The
+// Sugarbox pictures are the references.
+TEST(RealCpcPlus, P12P13Page)
+{
+   CartridgeRun run("./RealCpc/plusc.cpr", 0);
+   ASSERT_TRUE(run.loaded);
+   run.Run(400);
+   CommandSaveScreenshot shot(&run.display, "./res/plus/screesnhots/realcpc_plusc.bmp", SCR_COMPARE);
+   EXPECT_TRUE(shot.Action(run.machine));
+}
+
+TEST(RealCpcPlus, P42Page)
+{
+   CartridgeRun run("./RealCpc/plusp42.cpr", 0);
+   ASSERT_TRUE(run.loaded);
+   run.Run(300);
+   CommandSaveScreenshot shot(&run.display, "./res/plus/screesnhots/realcpc_plusp42.bmp", SCR_COMPARE);
    EXPECT_TRUE(shot.Action(run.machine));
 }
