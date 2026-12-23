@@ -216,3 +216,15 @@ TEST(RoudoudouCpr, RealCpcP41PenColourTakenOnPixelFive)
    const std::vector<std::string> expected = { "BBBYYYYYYBBB", "BBYYYYYYBBBB" };
    EXPECT_EQ(expected, rows);
 }
+
+// RealCpc L3 (CRTC LAB, part 5) on the CRTC of a 6128 Plus, cartridge plusl3.cpr : R6 = 0 on the first line of the
+// band, the 222 lines are border (yellow), no picture, no layer. Same as the photo of the real Plus
+// (RealCpc/screenshots/PXL_20261223_145110911.jpg, 2026-12-23). The Sugarbox picture is the reference.
+TEST(RealCpcPlus, L3BorderOnly)
+{
+   CartridgeRun run("./RealCpc/plusl3.cpr", 0);
+   ASSERT_TRUE(run.loaded);
+   run.Run(200);
+   CommandSaveScreenshot shot(&run.display, "./res/plus/screesnhots/realcpc_plusl3.bmp", SCR_COMPARE);
+   EXPECT_TRUE(shot.Action(run.machine));
+}
