@@ -154,11 +154,30 @@ p13_vectors: dw p13_dma2, p13_dma1, p13_dma0, p13_other
 p13_lists_src: dw #4030, #4020   ; INT + STOP ; STOP
 
 ; DCSR enable, IVR, INT mask (channels that run INT + STOP)
+   ifdef P13_PAIRS
+; P42 (plusp42.cpr) : several channels ask for the INT on the same HSYNC. On the real Plus, C0+C1+C2 gives the
+; vector of channel 2 (source 00) and Sugarbox the one of channel 1 (02) : which channel does the ASIC name ?
+p13_cases:
+   db 3,1,3 : db 5,1,5 : db 6,1,6 : db 7,1,7
+   db 7,1,3 : db 7,1,5 : db 7,1,6
+   db 0
+P13_NCASES equ 7
+
+p13_names:              ; 16 characters each
+   db "C0+C1 IVR=1     ",0
+   db "C0+C2 IVR=1     ",0
+   db "C1+C2 IVR=1     ",0
+   db "C0+C1+C2 IVR=1  ",0
+   db "3 CANAUX INT C01",0
+   db "3 CANAUX INT C02",0
+   db "3 CANAUX INT C12",0
+   else
 p13_cases:
    db 1,0,1 : db 2,0,2 : db 4,0,4
    db 1,1,1 : db 2,1,2 : db 4,1,4
    db 7,1,7 : db 7,1,4
    db 0
+P13_NCASES equ 8
 
 p13_names:              ; 16 characters each
    db "C0 IVR=0        ",0
@@ -169,13 +188,14 @@ p13_names:              ; 16 characters each
    db "C2 IVR=1        ",0
    db "C0+C1+C2 IVR=1  ",0
    db "3 CANAUX INT C2 ",0
+   endif
 
 p13_show:
    ld hl,txt_res_p13
    call print_str
    ld ix,p13_names
    ld iy,p13_results
-   ld b,8
+   ld b,P13_NCASES
 .case:
    push bc
    ld hl,txt_newline
