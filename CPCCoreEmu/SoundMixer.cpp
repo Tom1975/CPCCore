@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "SoundMixer.h"
 
+#include <cmath>
 #include <stdio.h>
 
 #ifndef RASPPI
@@ -13,7 +14,6 @@
 #ifndef NOFILTER
 
 #include <regex>
-#include <cmath>
 
 #include "mkfilter.h"
 #endif
