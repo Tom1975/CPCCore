@@ -86,6 +86,7 @@ public:
    bool adjust_end_;            // next C9 == R5 : follows the comparator on characters 0 to 2, set only later
    bool r5_mode_reg_;           // adjust_ && C4 != R4, registered at the start of the character
    bool adjust_end_pending_;    // CRTC 0 : end of an unconfirmed adjustment decided on the last line, taken on the next line end
+   bool frame_load_pending_;    // CRTC 0 : C4 returned to 0 without the C0 reset (R0 enlarged on C0 = R0), C9 and VMA are loaded on the next one
    bool vsync_allowed_;         // C4==R7 may start a VSYNC : set at the end of character 2, cleared at C0 reset
    bool c3h_load_;              // VSYNC started during a line : C3h is cleared at the next C0 reset
    // CRTC 1 (see CRTC_1.cpp)

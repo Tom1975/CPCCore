@@ -58,6 +58,9 @@
 //                     the next line end, also when C0 reaches 2 on that line and confirms the adjustment (13.2.5,
 //                     SHAKER B RVNI LTD). Not set while C9 is frozen (R0 = 0, 13.2.6) nor without the C0 reset
 //                     (R0 enlarged on C0 = 1, 13.7.2.2) : C9 is not loaded.
+// - frame_load_pending_ the frame ended without the C0 reset (R0 enlarged on C0 = R0 of its last line) : C4 returns to 0
+//                     at once, C9 and VMA go on until the next C0 reset, which loads them (HD6845S netlist, UnitTests/tools/
+//                     hd6845_sim ; same split of C4 and C0/C9 as 13.7.2, not checked on a real CPC).
 // - vsync_allowed_    set at the end of character 2, cleared on the C0 reset : C4==R7 starts a VSYNC only
 //                     if C0 reached 2 since (13.2.2, 16.4.1).
 // - v_no_sync_        a VSYNC is possible : cleared when C4==R7 is taken, with or without a VSYNC (blocked, 16.4.1.1).
@@ -120,7 +123,13 @@ void CRTC::ClockTick0 ()
    // C4 increment : the registered C9 == R9, which the comparator of the character that ends can still set
    // (R9 written with C9 during the last character, SHAKER E #0405), not clear (10.3.1)
    const bool c4_increment = c4_increment_ || (c9_managed_ && c9_eq_r9);
-   if (line_end_)
+   // C4 is already at 0 : the C0 reset only loads C9 and VMA
+   const bool frame_load = frame_load_pending_ && hcc_ == registers_list_[0];
+   if (frame_load)
+   {
+      c4_increment_ = false;
+   }
+   else if (line_end_)
    {
       // End of an unconfirmed adjustment decided on the line end before (adjust_end_pending_) : taken now, even if
       // C0 reached 2 on this line and confirmed the adjustment (SHAKER B RVNI LTD #01CB)
@@ -238,15 +247,19 @@ void CRTC::ClockTick0 ()
    if (new_frame)
    {
       vcc_ = 0;
-      vlc_ = 0;
       adjust_ = false;
       adjust_confirmed_ = false;
 
-      ma_ = registers_list_[13] + ((registers_list_[12] & 0x3F) << 8);
-      bu_ = ma_;
-
       // Next frame : ParitéFrame = ParitéR6 (19.5.2)
       even_field_ = !parity_r6_;
+      frame_load_pending_ = !c0_reset;
+   }
+   if (frame_load || (new_frame && c0_reset))
+   {
+      frame_load_pending_ = false;
+      vlc_ = 0;
+      ma_ = registers_list_[13] + ((registers_list_[12] & 0x3F) << 8);
+      bu_ = ma_;
       frame_started_ = true;
    }
    else if (c0_reset)

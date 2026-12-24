@@ -1289,6 +1289,31 @@ TEST(Compendium_11, Crtc0R4WrittenOnTheLastCharacterOfTheLastLine)
    }
 }
 
+// R0 enlarged on C0 = R0 of the last line : the line end is registered, C4 returns to 0 at once, but C0 is not reset.
+// C9 and the address go on until C0 reaches the new R0 : they are loaded there, C4 stays at 0 (HD6845S netlist,
+// tools/hd6845_sim : not checked on a real CPC).
+TEST(CRTC_Crtc0Vertical, R0EnlargedOnTheLastCharacterOfTheFrameDelaysTheLoadOfC9)
+{
+   CRTC crtc; CSig sig;
+   Crtc0Screen(crtc, sig, 10, 0, 3);
+   ASSERT_TRUE(ReachLine(crtc, 10, 3));
+   AdvanceUntilHccEquals(crtc, 63);
+   const int ma = crtc.ma_;
+   WriteRegister(crtc, 0, 80);
+   for (int c0 = 64; c0 <= 80; ++c0)
+   {
+      Advance(crtc);
+      ASSERT_EQ(c0, crtc.hcc_);
+      ASSERT_EQ(Line(0, 3), Line(crtc.vcc_, crtc.vlc_)) << "C0 = " << c0;
+      ASSERT_EQ(ma + c0 - 63, crtc.ma_);
+   }
+   Advance(crtc);
+   EXPECT_EQ(0, crtc.hcc_);
+   EXPECT_EQ(Line(0, 0), Line(crtc.vcc_, crtc.vlc_));
+   EXPECT_EQ(crtc.registers_list_[13] + ((crtc.registers_list_[12] & 0x3F) << 8), crtc.ma_);
+   EXPECT_EQ(Line(0, 1), NextLine(crtc));
+}
+
 // 11.2.2, examples p83 : last line C4 = R4 = 38, C9 = R9 = 7, with an additional management (R5 > 0).
 // - R4 written between C0 = 2 and C0 = R0 : C4 != R4, C9 is compared with R5 instead of R9 and counts on ;
 //   the frame ends after the line C9 + 1 == R5 (example 2) ;
