@@ -1278,7 +1278,7 @@ void M4Board::Open(const std::vector<unsigned char>& in, std::vector<unsigned ch
 
    // The descriptor : 1 (read) or 2 (write) as AMSDOS, else the first free one of the "real mode"
    int fd = -1;
-   if (mode & FA_REALMODE)
+   if (mode & kFaRealMode)
    {
       for (int i = kFirstRealFd; i < kNbFds && fd < 0; i++)
          if (files_[i].handle == IHostStorage::kNoHandle) fd = i;
@@ -1286,12 +1286,12 @@ void M4Board::Open(const std::vector<unsigned char>& in, std::vector<unsigned ch
    }
    else
    {
-      fd = (mode & FA_WRITE) ? kWriteFd : kReadFd;
+      fd = (mode & kFaWrite) ? kWriteFd : kReadFd;
       if (files_[fd].handle != IHostStorage::kNoHandle) return fail(kAlreadyOpen);
    }
 
-   const bool writes = (mode & (FA_WRITE | FA_CREATE_NEW | FA_CREATE_ALWAYS)) != 0;
-   const bool creates = (mode & (FA_CREATE_NEW | FA_CREATE_ALWAYS | FA_OPEN_ALWAYS)) != 0;
+   const bool writes = (mode & (kFaWrite | kFaCreateNew | kFaCreateAlways)) != 0;
+   const bool creates = (mode & (kFaCreateNew | kFaCreateAlways | kFaOpenAlways)) != 0;
    std::vector<std::string> parts;
    bool exists = false;
    if (SplitPath(name).empty())
@@ -1302,7 +1302,7 @@ void M4Board::Open(const std::vector<unsigned char>& in, std::vector<unsigned ch
       DskImage::File entry;
       if (writes || creates)
          return fail(FR_WRITE_PROTECTED);
-      if (!FindDskFile(name, !(mode & FA_REALMODE), entry))
+      if (!FindDskFile(name, !(mode & kFaRealMode), entry))
          return fail(FR_NO_FILE);
       OpenFile& file = files_[fd];
       file = OpenFile();
@@ -1317,7 +1317,7 @@ void M4Board::Open(const std::vector<unsigned char>& in, std::vector<unsigned ch
    if (!Resolve(name, creates, parts, exists))
       return fail(FR_NO_PATH);
    // AMSDOS reading a name without a type also tries .BAS then .BIN
-   if (!exists && !(mode & FA_REALMODE) && !writes && SplitPath(name).back().find('.') == std::string::npos)
+   if (!exists && !(mode & kFaRealMode) && !writes && SplitPath(name).back().find('.') == std::string::npos)
    {
       for (const char* type : { ".BAS", ".BIN" })
          if (!exists) Resolve(name + type, false, parts, exists);
@@ -1327,7 +1327,7 @@ void M4Board::Open(const std::vector<unsigned char>& in, std::vector<unsigned ch
       return fail(FR_NO_FILE);
    if (!exists && !creates)
       return fail(FR_NO_FILE);
-   if (exists && (mode & FA_CREATE_NEW))
+   if (exists && (mode & kFaCreateNew))
       return fail(FR_EXIST);
    if (writes || !exists)
    {
@@ -1336,7 +1336,7 @@ void M4Board::Open(const std::vector<unsigned char>& in, std::vector<unsigned ch
    }
 
    IHostStorage::OpenMode open_mode = IHostStorage::OpenMode::Read;
-   if (!exists || (mode & FA_CREATE_ALWAYS)) open_mode = IHostStorage::OpenMode::Create;
+   if (!exists || (mode & kFaCreateAlways)) open_mode = IHostStorage::OpenMode::Create;
    else if (writes) open_mode = IHostStorage::OpenMode::ReadWrite;
    const IHostStorage::Handle handle = card_->Open(Join(parts), open_mode);
    if (handle == IHostStorage::kNoHandle)
@@ -2007,7 +2007,7 @@ void M4Board::Unplugged()
 
 unsigned int M4Board::Tick()
 {
-   if (http_.valid() && http_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+   if (http_.Ready())
       FinishHttp();
    if (network_ != nullptr) PollNetwork();
    return kTickPeriod;
@@ -2058,11 +2058,11 @@ void M4Board::CloseNetwork()
 {
    for (int socket = 0; socket < kNbSockets; socket++) CloseSocket(socket);
    // A lookup or a download in progress is left to end (the threads have their timeout) ; its result is dropped
-   if (lookup_.valid()) lookup_.wait();
-   lookup_ = std::future<std::pair<bool, uint32_t>>();
-   if (http_.valid())
+   lookup_.Wait();
+   lookup_.Reset();
+   if (http_.Valid())
    {
-      http_.wait();
+      http_.Wait();
       FinishHttp();
    }
 }
@@ -2070,9 +2070,9 @@ void M4Board::CloseNetwork()
 void M4Board::PollNetwork()
 {
    // Host name lookup : socket 0
-   if (lookup_.valid() && lookup_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+   if (lookup_.Ready())
    {
-      const std::pair<bool, uint32_t> found = lookup_.get();
+      const std::pair<bool, uint32_t> found = lookup_.Get();
       unsigned char* info = SockInfoAt(0);
       if (info != nullptr && found.first)
          for (int i = 0; i < 4; i++) info[4 + i] = static_cast<unsigned char>(found.second >> (8 * i));
@@ -2338,13 +2338,13 @@ void M4Board::ExecuteNetwork(unsigned short command, const std::vector<unsigned 
    {
       // The lookup runs on the host ; socket 0 : status 5 until the address is at +4. Return 1 : in progress.
       const std::string host = String(in, 0);
-      if (!NetworkUp() || host.empty() || lookup_.valid())
+      if (!NetworkUp() || host.empty() || lookup_.Valid())
       {
          out.push_back(0xFF);
          break;
       }
       SetSockStatus(0, kSockLookup, 2);
-      lookup_ = std::async(std::launch::async, [host]() {
+      lookup_.Start([host]() {
          uint32_t ip = 0;
          const bool found = HostNetwork::Resolve(host, ip);
          return std::make_pair(found, ip);
@@ -2427,7 +2427,7 @@ void M4Board::StartHttp(unsigned short command, const std::vector<unsigned char>
    std::string host, path;
    uint16_t port = 80;
    const bool valid = NetworkUp() && ParseUrl(text, host, port, path);
-   http_ = std::async(std::launch::async, [valid, host, port, path, offset, size]() {
+   http_.Start([valid, host, port, path, offset, size]() {
       HostNetwork::HttpResult result;
       if (!valid)
          result.error = "No network";
@@ -2445,9 +2445,9 @@ void M4Board::StartHttp(unsigned short command, const std::vector<unsigned char>
 
 void M4Board::FinishHttp()
 {
-   if (!http_.valid())
+   if (!http_.Valid())
       return;
-   const HostNetwork::HttpResult result = http_.get();
+   const HostNetwork::HttpResult result = http_.Get();
    std::vector<unsigned char> out;
    const bool ok = result.error.empty();
    if (http_request_.command == C_HTTPGETMEM)
