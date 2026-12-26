@@ -321,20 +321,20 @@ protected:
    } FluxInversion;
 #pragma pack(pop)
 
-   FluxInversion* tape_array_;
-   unsigned int nb_inversions_;
+   FluxInversion* tape_array_ = nullptr;
+   unsigned int nb_inversions_ = 0;
 
    // Internal helper functions
-   unsigned int array_size_;
+   unsigned int array_size_ = 0;
    void IncInversions ();
 
    // Motor is on ?
-   bool motor_on_;
-   bool previous_motor_on_;
+   bool motor_on_ = false;
+   bool previous_motor_on_ = false;
 
    // Shift the start/stop of the motor.
-   bool next_motor_state_;
-   int time_to_change_motor_state_;
+   bool next_motor_state_ = false;
+   int time_to_change_motor_state_ = 0;
    // SetMotorOn was called since the last tick : the delay counts from the call
    bool motor_request_fresh_ = false;
 
@@ -346,38 +346,38 @@ protected:
    bool start_record_ ;
 
    // Tape is inserted ?
-   bool is_tape_inserted_;
+   bool is_tape_inserted_ = false;
 
    // Current stat of reading
-   unsigned int tape_position_;
-   unsigned long long remaining_reversal_flux_;
+   unsigned int tape_position_ = 0;
+   unsigned long long remaining_reversal_flux_ = 0;
 
-   int frequency_;
+   int frequency_ = 0;
 
    // Data format
-   unsigned short pilot_pulse_ ;
-   unsigned short pilot_length_ ;
-   unsigned short zero_ ;
-   unsigned short one_;
+   unsigned short pilot_pulse_ = 0;
+   unsigned short pilot_length_ = 0;
+   unsigned short zero_ = 0;
+   unsigned short one_ = 0;
 
    // Counter
-   unsigned long long counter_us_;
+   unsigned long long counter_us_ = 0;
 
    std::string current_tape_;
 
-   bool current_level_;
-   int current_block_type_;
-   int current_block_;
+   bool current_level_ = true;
+   int current_block_type_ = 0;
+   int current_block_ = 0;
 
    bool polarity_inversion_;
 
-   unsigned int nb_samples_;
-   double sample_rate_;
+   unsigned int nb_samples_ = 0;
+   double sample_rate_ = 0;
 
-   int nb_sample_to_read_ ;
-   double last_time_;
-   int carry_;
-   int oldcarry_;
+   int nb_sample_to_read_ = 0;
+   double last_time_ = 0;
+   int carry_ = 0;
+   int oldcarry_ = 0;
 
    // Block data
    typedef struct
@@ -392,7 +392,7 @@ protected:
    unsigned int size_of_blocklist_;
    BlockList* block_list_;
 
-   IDirectories* directories_;
+   IDirectories* directories_ = nullptr;
    int load_progress_;
 };
 

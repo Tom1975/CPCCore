@@ -208,6 +208,7 @@ void CTape::Eject ()
    delete []tape_array_;
    tape_array_ = NULL;
    nb_inversions_ = 0;
+   array_size_ = 0;   // compared by MachineState::Load : no tape is the same whatever was ejected
 
    remaining_reversal_flux_ = 0;
    tape_position_ = 0;

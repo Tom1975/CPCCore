@@ -6,6 +6,7 @@
 #include "TestUtils.h"
 #include "MachineState.h"
 
+#include <new>
 #include <cstdio>
 #include <cstdlib>
 #ifndef _WIN32
@@ -378,6 +379,49 @@ TEST(MachineStateTest, ImmediateSnapshotOnDiHalt)
    EXPECT_TRUE(pc == 0x4001 || pc == 0x4002) << std::hex << pc;
 
    delete machine;
+}
+
+// The state holds the size of the flux buffer of the tape, compared by Load. Without a tape it has to be the same in
+// every machine : it was not initialised, and kept by an eject, so a state could be refused by another machine.
+namespace
+{
+struct TapeProbe : public CTape
+{
+   unsigned int ArraySize() const { return array_size_; }
+};
+}
+
+TEST(MachineStateTest, TapeStartsTheSameWhateverTheMemoryHeld)
+{
+   alignas(TapeProbe) static unsigned char memory[sizeof(TapeProbe)];
+   for (size_t i = 0; i < sizeof(memory); ++i)
+      static_cast<volatile unsigned char*>(memory)[i] = 0xCD;
+   TapeProbe* tape = new (memory) TapeProbe;
+   EXPECT_EQ(0u, tape->ArraySize());
+   tape->~TapeProbe();
+}
+
+TEST(MachineStateTest, StateTakenAfterAnEjectLoadsIntoAnotherMachine)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   std::vector<unsigned char> state;
+
+   EmulatorEngine* saver =
+      NewBootedMachine(dirImp, display, log, soundFactory, conf_manager, "6128");
+   saver->GetTape()->InsertBlankTape(1000);
+   saver->GetTape()->Eject();
+   for (int i = 0; i < 3; ++i)
+      saver->RunTimeSlice(false);
+   ASSERT_TRUE(MachineState::Save(saver, state));
+   delete saver;
+
+   EmulatorEngine* loader =
+      NewBootedMachine(dirImp, display, log, soundFactory, conf_manager, "6128");
+   for (int i = 0; i < 3; ++i)
+      loader->RunTimeSlice(false);
+   EXPECT_TRUE(MachineState::Load(loader, &state[0], state.size()));
+   delete loader;
 }
 
 // The other half of keeping media out of the state: a head position only means
