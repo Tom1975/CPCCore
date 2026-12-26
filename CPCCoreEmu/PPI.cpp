@@ -55,6 +55,13 @@ unsigned char PPI8255::ComposePortB() const
    }
 
    port_b |= tape_level_;
+   // 6128 Plus : with no tape played, the cassette read line reads 1 (RealCpc 2026-12-23 : PRINT HEX$(INP(&F500)) at the
+   // BASIC, motor never on, gives DE four times ; SHAKER pages of the CRTC 3 : #DE / #DF). The ASIC input is taken as
+   // pulled high when the data recorder does not drive it (motor off, no tape or not playing). PROVISIONAL (RealCpc
+   // README 1 bis, port B bit 7) : no schematic of the Plus cassette input ; what a playing tape gives between its
+   // pulses, and the 464 Plus with its deck, are not measured.
+   if (plus_ && !(tape_ != nullptr && tape_->IsTapeInserted() && tape_->IsPlayOn() && tape_->GetMotor()))
+      port_b |= 0x80;
    // BUSY of the printer connector (pull-up : high when nothing drives it)
    port_b |= (sig_->printer_port_ != NULL) ? (sig_->printer_port_->Busy() ? 0x40 : 0) : 0x40;
    return port_b;

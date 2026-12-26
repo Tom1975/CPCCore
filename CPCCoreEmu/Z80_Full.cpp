@@ -74,6 +74,8 @@ Z80::~Z80(void)
 void Z80::ReinitProc()
 {
 
+   // The acknowledge in progress is dropped : its vector is never read, the DMA requests drive /INT again
+   sig_->dma_vector_pending_ = false;
    t_ = 1;
    mem_ptr_.w = 0;
    q_ = 0;
@@ -122,7 +124,10 @@ void Z80::InterruptInit()
    iff1_ = false;
    iff2_ = false;
 
-   sig_->AcqInt();
+   // The acknowledge is not an instruction boundary : a snapshot taken here would lose the vector (not in the state)
+   new_instruction_ = false;
+
+   sig_->AcqInt(interrupt_mode_ != 2);   // IM 2 : the vector is read on T3 (M_M1_INT + 5)
 
    // Machine cycle : M1 interrupted
    //machine_cycle_ = M_M1_INT;
@@ -475,6 +480,10 @@ unsigned int Z80::Opcode_CCF()
 unsigned int Z80::Opcode_HALT()
 {
    int nextcycle;
+   // While halted the Z80 keeps running M1 cycles (a NOP re-fetched at PC). Each of them ends an instruction :
+   // INT and NMI are sampled there, like at the end of any opcode. Marking it lets the debugger, the step and the
+   // immediate snapshot stop on a DI : HALT (they wait for new_instruction_ and would otherwise never get it).
+   new_instruction_ = true;
    if (sig_->nmi_) { SET_NMI; }
    else {
       if (sig_->int_ && iff1_) { SET_INT; }

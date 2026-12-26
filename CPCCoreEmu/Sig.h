@@ -51,7 +51,11 @@ public:
       irq_ack_hold_ = (irq_ack_hold_ > more) ? irq_ack_hold_ - more : 0;
    }
 
-   void AcqInt ();
+   // Interrupt acknowledge : AcqInt on T1 (/M1 low), AcqIntVector when the Z80 reads the data bus (T3). vector_now :
+   // IM 0 and IM 1, whose acknowledge is run in one step, read the vector at once.
+   void AcqInt (bool vector_now = true);
+   void AcqIntVector ();
+   bool dma_vector_pending_;
 
 
    // From Z80

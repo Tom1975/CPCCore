@@ -6,6 +6,7 @@
 #include "TestUtils.h"
 #include "MachineState.h"
 
+#include <new>
 #include <cstdio>
 #include <cstdlib>
 #ifndef _WIN32
@@ -352,6 +353,75 @@ TEST(MachineStateTest, RejectsSomethingThatIsNotAState)
    EXPECT_FALSE(MachineState::Load(machine, &sna[0], sna.size()));
 
    delete machine;
+}
+
+// A program stopped on DI : HALT keeps the Z80 running M1 cycles that each end an
+// instruction. The immediate snapshot waits for such an end : it must find one
+// there instead of running forever (a libretro save state froze RetroArch).
+TEST(MachineStateTest, ImmediateSnapshotOnDiHalt)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   EmulatorEngine* machine =
+      NewBootedMachine(dirImp, display, log, soundFactory, conf_manager, "6128");
+
+   unsigned char* ram = machine->GetMotherboard()->GetRamBuffer();
+   ram[0x4000] = 0xF3;   // DI
+   ram[0x4001] = 0x76;   // HALT
+   machine->GetProc()->PrepareForFetch(0x4000);
+   for (int i = 0; i < 3; ++i)
+      machine->RunTimeSlice(false);
+
+   std::vector<unsigned char> sna;
+   ASSERT_TRUE(machine->SaveSnapshotNow(sna));
+   ASSERT_GT(sna.size(), 0x24u);
+   const unsigned int pc = sna[0x23] | (sna[0x24] << 8);
+   EXPECT_TRUE(pc == 0x4001 || pc == 0x4002) << std::hex << pc;
+
+   delete machine;
+}
+
+// The state holds the size of the flux buffer of the tape, compared by Load. Without a tape it has to be the same in
+// every machine : it was not initialised, and kept by an eject, so a state could be refused by another machine.
+namespace
+{
+struct TapeProbe : public CTape
+{
+   unsigned int ArraySize() const { return array_size_; }
+};
+}
+
+TEST(MachineStateTest, TapeStartsTheSameWhateverTheMemoryHeld)
+{
+   alignas(TapeProbe) static unsigned char memory[sizeof(TapeProbe)];
+   for (size_t i = 0; i < sizeof(memory); ++i)
+      static_cast<volatile unsigned char*>(memory)[i] = 0xCD;
+   TapeProbe* tape = new (memory) TapeProbe;
+   EXPECT_EQ(0u, tape->ArraySize());
+   tape->~TapeProbe();
+}
+
+TEST(MachineStateTest, StateTakenAfterAnEjectLoadsIntoAnotherMachine)
+{
+   DirectoriesImp dirImp; CDisplay display; Log log;
+   SoundFactory soundFactory; ConfigurationManager conf_manager;
+   std::vector<unsigned char> state;
+
+   EmulatorEngine* saver =
+      NewBootedMachine(dirImp, display, log, soundFactory, conf_manager, "6128");
+   saver->GetTape()->InsertBlankTape(1000);
+   saver->GetTape()->Eject();
+   for (int i = 0; i < 3; ++i)
+      saver->RunTimeSlice(false);
+   ASSERT_TRUE(MachineState::Save(saver, state));
+   delete saver;
+
+   EmulatorEngine* loader =
+      NewBootedMachine(dirImp, display, log, soundFactory, conf_manager, "6128");
+   for (int i = 0; i < 3; ++i)
+      loader->RunTimeSlice(false);
+   EXPECT_TRUE(MachineState::Load(loader, &state[0], state.size()));
+   delete loader;
 }
 
 // The other half of keeping media out of the state: a head position only means

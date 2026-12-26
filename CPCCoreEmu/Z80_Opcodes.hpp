@@ -960,6 +960,7 @@ unsigned int Z80::DefaultTick()
    {
    case M_M1_NMI + 1:
    {
+      new_instruction_ = false;   // as InterruptInit
       INC_R;
 
       q_ = 0;
@@ -1040,6 +1041,7 @@ unsigned int Z80::DefaultTick()
       if (t_ == 5) sig_->irq_ack_hold_ = 0;   // M1 goes high
       if (interrupt_mode_ == 2)
       {
+         if (t_ == 5) sig_->AcqIntVector();   // the data bus (vector) is read : the ASIC encoder is sampled now
          ++t_; return 1;
       }
       else if (interrupt_mode_ == 0)

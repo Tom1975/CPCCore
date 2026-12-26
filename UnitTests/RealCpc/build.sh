@@ -31,3 +31,11 @@ for f in menu crtc ga moniteur fdc plus; do "$RASM" $f.asm -eo; done
 "$RASM" plusp40.asm -o plusp40
 # 6128 Plus cartridge : P41 (pen 0 colour taken on the pixel 5 or 6 of the block ?), plusp41.cpr
 "$RASM" plusp41.asm -o plusp41
+# 6128 Plus cartridge : P42 (vector of the DMA INT when several channels ask together), plusp42.cpr
+"$RASM" plusp42.asm -o plusp42
+# 6128 Plus cartridge : PLUSDMA2 of disquettes_test (plusdma2.bin taken from the disc), plusdma2.cpr
+"$RASM" plusdma2.asm -o plusdma2
+# 6128 Plus cartridge : L3 of the CRTC LAB (GPL-3.0), plusl3.cpr
+"$RASM" plusl3.asm -o plusl3
+# 6128 Plus cartridge : P43 (where in the line the Z80 takes the INT of each DMA channel), plusp43.cpr
+"$RASM" plusp43.asm -o plusp43

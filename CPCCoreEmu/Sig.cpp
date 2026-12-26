@@ -23,6 +23,7 @@ CSig::CSig(void) : interrupt_io_data_(0xFF), plus_(false)
    int_delay_ = 0;
    irq_ack_hold_ = 0;
    irq_ack_raster_ = false;
+   dma_vector_pending_ = false;
    int_ = 0;
    nmi_ = 0;
    hsync_raise_ = false;
@@ -52,6 +53,7 @@ void CSig::Reset ()
    int_delay_ = 0;
    irq_ack_hold_ = 0;
    irq_ack_raster_ = false;
+   dma_vector_pending_ = false;
    int_ = 0;
    nmi_ = 0;
    hsync_raise_ = false;
@@ -86,7 +88,9 @@ void CSig::Propagate()
 
    // /INT of the ASIC : a level, low while one of the request flip-flops of the DMA channels (DCSR D6-D4) is set
    // (Arnold V 2.7 : "it will continue to interrupt until it is acknowledged")
-   if (plus_ && (memory_->GetDCSR() & 0x70) != 0)
+   // During an acknowledge, until the vector is read (AcqIntVector), the request being served is not a new one : the
+   // flip-flop it comes from is only reset then. int_ is a latch here, it would bring the INT back after the handler.
+   if (plus_ && !dma_vector_pending_ && (memory_->GetDCSR() & 0x70) != 0)
       int_ = true;
 
    // ctrl_int
@@ -131,7 +135,7 @@ void CSig::InterruptRaster(unsigned char from_t_state)
    int_is_raster_ = true;
 }
 
-void CSig::AcqInt ()
+void CSig::AcqInt (bool vector_now)
 {
    // /M1 and /IORQ low : the cards that hold /INT answer, in every interrupt mode (the byte is used in IM 0 / IM 2)
    expansion_vector_ = expansion_port_->InterruptAcknowledge();
@@ -148,6 +152,11 @@ void CSig::AcqInt ()
       // flip-flop of that source only (a DMA one when IVR D0 = 0). Another request still set keeps /INT low
       // (Propagate) : it is served after the EI of the handler. Sonic GX : the DMA 0 INT (end of the screen)
       // comes 1 us before the DMA 1 one, both are served, PRI then DMA 2, 1, 0 when they come together.
+      // The DMA side of the encoder is read when the Z80 reads the vector (AcqIntVector, rising edge of T3 of the
+      // IM 2 acknowledge, after T2 and the two Tw), not on T1 : RealCpc P42 / P43 (6128 Plus, 2026-12-23), with the
+      // 3 channels the Z80 acknowledges when the INT of channel 0 comes, about 2 us before the one of channel 2, and
+      // reads the vector of channel 2. PROVISIONAL (RealCpc README 1 bis, P43) : the raster request is still taken
+      // on T1 (the IRQACK hold of the GATE ARRAY needs it there) ; IM 0 / IM 1 read the DMA flags on T1 too.
       unsigned char dcsr = memory_->GetDCSR();
       const bool raster = int_is_raster_ && int_delay_ == 0;
       irq_ack_raster_ = raster;
@@ -162,23 +171,11 @@ void CSig::AcqInt ()
       else
       {
          dcsr &= ~0x80;
-         // DMA 2 (D4), then DMA 1 (D5), then DMA 0 (D6)
-         for (int channel = 2; channel >= 0; --channel)
-         {
-            const unsigned char flag = 0x40 >> channel;
-            if (dcsr & flag)
-            {
-               const unsigned char ivr = memory_->GetIVR();
-               interrupt_io_data_ = (ivr & 0xF8) | ((2 - channel) << 1);
-               if ((ivr & 1) == 0)
-               {
-                  dcsr &= ~flag;
-               }
-               break;
-            }
-         }
+         dma_vector_pending_ = true;
       }
       memory_->SetDCSR(dcsr);
+      if (vector_now)
+         AcqIntVector();
    }
    else
    {
@@ -187,6 +184,30 @@ void CSig::AcqInt ()
          vga_->interrupt_counter_ &= 0x1F;
    }
 
+}
+
+void CSig::AcqIntVector ()
+{
+   if (!dma_vector_pending_)
+      return;
+   dma_vector_pending_ = false;
+   // DMA 2 (D4), then DMA 1 (D5), then DMA 0 (D6) : the flags as they are when the vector is read
+   unsigned char dcsr = memory_->GetDCSR();
+   for (int channel = 2; channel >= 0; --channel)
+   {
+      const unsigned char flag = 0x40 >> channel;
+      if (dcsr & flag)
+      {
+         const unsigned char ivr = memory_->GetIVR();
+         interrupt_io_data_ = (ivr & 0xF8) | ((2 - channel) << 1);
+         if ((ivr & 1) == 0)
+         {
+            dcsr &= ~flag;
+            memory_->SetDCSR(dcsr);
+         }
+         break;
+      }
+   }
 }
 
 void CSig::Out (unsigned short Addr_P, unsigned char Data_P, unsigned int t_state)

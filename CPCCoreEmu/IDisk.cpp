@@ -3,6 +3,7 @@
 #include "EmuRandom.h"
 #include "FDC765.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <filesystem>
 #include <stdio.h>
