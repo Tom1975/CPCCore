@@ -74,6 +74,8 @@ Z80::~Z80(void)
 void Z80::ReinitProc()
 {
 
+   // The acknowledge in progress is dropped : its vector is never read, the DMA requests drive /INT again
+   sig_->dma_vector_pending_ = false;
    t_ = 1;
    mem_ptr_.w = 0;
    q_ = 0;
@@ -121,6 +123,9 @@ void Z80::InterruptInit()
    q_ = 0;
    iff1_ = false;
    iff2_ = false;
+
+   // The acknowledge is not an instruction boundary : a snapshot taken here would lose the vector (not in the state)
+   new_instruction_ = false;
 
    sig_->AcqInt(interrupt_mode_ != 2);   // IM 2 : the vector is read on T3 (M_M1_INT + 5)
 

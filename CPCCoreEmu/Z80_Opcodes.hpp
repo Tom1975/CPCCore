@@ -960,6 +960,7 @@ unsigned int Z80::DefaultTick()
    {
    case M_M1_NMI + 1:
    {
+      new_instruction_ = false;   // as InterruptInit
       INC_R;
 
       q_ = 0;

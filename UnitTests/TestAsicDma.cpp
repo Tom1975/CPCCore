@@ -3,6 +3,7 @@
 #include "TestUtils.h"
 #include "TestWorkspace.h"
 #include "Motherboard.h"
+#include "MachineState.h"
 
 #include <algorithm>
 #include <fstream>
@@ -442,4 +443,58 @@ TEST(AsicDma, AndyListRestartsBeforeItsStopAndClimbsTwoLinesAFrame)
       if (g > 0)
          EXPECT_EQ(310, (lines[4 * g] - lines[4 * (g - 1)] + 312) % 312) << "group " << g;   // 2 lines higher
    }
+}
+
+// The DMA 0 and DMA 1 requests are set, the Z80 leaves DI for EI : HALT. A state saved on any T-state of what follows
+// (the acknowledges, the reads of the vectors, the handlers) gives the same interrupts when it is loaded, also in a
+// machine that is itself between its acknowledge and the read of its vector.
+namespace
+{
+void RequestDma0And1(VectoredMachine& m)
+{
+   m.Program(0, { kInt | kStop });
+   m.Program(1, { kInt | kStop });
+   m.Write(0x6C0F, 0x03);
+   m.Step(130);
+   m.EnableInterrupts();
+}
+
+void StepToTheVectorPending(VectoredMachine& m)
+{
+   for (int i = 0; i < 100 && !m.machine->GetMotherboard()->GetSig()->dma_vector_pending_; ++i)
+      m.machine->GetMotherboard()->DebugNew(1);
+}
+}
+
+TEST(AsicDma, StateSavedDuringAnAcknowledgeKeepsTheRequests)
+{
+   for (int cycles = 0; cycles < 60; ++cycles)
+   {
+      VectoredMachine m(0x00);
+      RequestDma0And1(m);
+      m.machine->GetMotherboard()->DebugNew(cycles);
+      std::vector<unsigned char> state;
+      ASSERT_TRUE(MachineState::Save(m.machine, state));
+
+      m.Step(120);
+      ASSERT_EQ((std::vector<int>{ 2, 4 }), m.Served());
+      ASSERT_TRUE(MachineState::Load(m.machine, state.data(), state.size()));
+      m.Step(120);
+      EXPECT_EQ((std::vector<int>{ 2, 4 }), m.Served()) << "saved after " << cycles << " cycles";
+   }
+}
+
+TEST(AsicDma, StateLoadedDuringAnAcknowledgeKeepsTheRequests)
+{
+   VectoredMachine m(0x00);
+   RequestDma0And1(m);
+   std::vector<unsigned char> state;
+   ASSERT_TRUE(MachineState::Save(m.machine, state));
+
+   StepToTheVectorPending(m);
+   ASSERT_TRUE(m.machine->GetMotherboard()->GetSig()->dma_vector_pending_);
+   ASSERT_TRUE(MachineState::Load(m.machine, state.data(), state.size()));
+   EXPECT_FALSE(m.machine->GetMotherboard()->GetSig()->dma_vector_pending_);
+   m.Step(120);
+   EXPECT_EQ((std::vector<int>{ 2, 4 }), m.Served());
 }
