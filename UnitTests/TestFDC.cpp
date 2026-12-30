@@ -654,6 +654,24 @@ TEST(FDC_Microcode, ASeekLastsItsStepsPlusTheWaitForTheTimer)
    EXPECT_GT(longest - shortest, 400u);
 }
 
+// Basun (runs on a real CPC) : a SEEK of one track just after the motor is stopped ends normally, READY lasts long enough.
+// Later the drive is not ready : NR, the head does not move
+TEST(FDC_Microcode, ASeekJustAfterTheMotorStopsEndsNormally)
+{
+   FdcBench bench;
+   for (int i = 0; i < 5; i++) SenseInterrupt(bench);
+   bench.fdc_.Out(0xFA7E, 0);
+   bench.Run(20);
+   bench.Command({ 0x0F, 0x00, 0x01 });
+   Bytes r;
+   WaitSeekEnd(bench, r);
+   EXPECT_EQ(Bytes({ 0x20, 0x01 }), r);
+   bench.Run(600000);
+   bench.Command({ 0x0F, 0x00, 0x02 });
+   bench.Run(20000);
+   EXPECT_EQ(Bytes({ 0x68, 0x01 }), SenseInterrupt(bench));
+}
+
 // 181 : a SEEK that moves the head unloads it, one to the present cylinder does not
 TEST(FDC_Microcode, ASeekUnloadsTheHead)
 {

@@ -178,8 +178,8 @@ void DiskGen::CountReadyIndex ()
 
 void DiskGen::Tick()
 {
-   // MOTOR ON off longer than the input filter : the READY count is cleared (DiskGen.h, P50)
-   if (final_speed_ == SPEED_0 && motor_off_ticks_ < kReadyDropTicks && ++motor_off_ticks_ == kReadyDropTicks)
+   // READY drops some time after the motor is stopped (DiskGen.h, P50)
+   if (final_speed_ == SPEED_0 && motor_off_ticks_ < kReadyOffTicks && ++motor_off_ticks_ == kReadyOffTicks)
       ready_index_count_ = 0;
 
    if (!motor_on_)

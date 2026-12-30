@@ -9,7 +9,6 @@
 #include <string.h>
 
 #define NB_ROUND_SPEED_MAX 50
-#define SPEED_MAX_READY 203000
 #define SPEED_0 1000000
 
 
@@ -168,7 +167,7 @@ public:
 
    void FlipDisk();
 
-   void StartMotor(bool on) { if (on) motor_off_ticks_ = 0; ComputeSpeed(on ? 1 : 2); };
+   void StartMotor(bool on) { if (on) { if (motor_off_ticks_ >= kReadyDropTicks) ready_index_count_ = 0; motor_off_ticks_ = 0; } ComputeSpeed(on ? 1 : 2); };
    bool IsMotorOn();
 
    IDisk::AutorunType GetAutorun(char* buffer, unsigned int size_of_buffer);
@@ -188,8 +187,8 @@ public:
       }
       else
       {
-         return (disk_present_ && (current_speed_ < SPEED_MAX_READY) /*m_CurrentSpeed > ((60.0 * 1000000.0/300)*0.90)*/
-            && ready_index_count_ >= kReadyIndexPulses);
+         // The second index pulse comes once the speed is reached
+         return (disk_present_ && ready_index_count_ >= kReadyIndexPulses);
       }
    }
    ;
@@ -222,14 +221,18 @@ protected:
    // Signals from disk reader to FDC
    // Index
    bool on_index_hole_;
-   // READY of the drive : the index pulses seen with the motor on, counted by the drive ; the count is cleared once MOTOR ON
-   // has stayed off longer than the filter of the input (kReadyDropTicks, 2 us ticks).
+   // READY of the drive : the index pulses seen with the motor on, counted by the drive ; the count starts again
+   // when the motor is set on after a stop longer than the filter of the input (kReadyDropTicks, 2 us ticks). READY lasts for
+   // a while after the motor is stopped (kReadyOffTicks).
    // PROVISIONAL (RealCpc README, P50) : FDCTEMPS, real 6128, motor stopped 5 ms then on again at any time of the turn :
    // READY comes back at a fixed place of the turn, about 386 ms after the ID &C1 of the track 39, so on the second
    // index pulse. Dark Sceptre (CP/M boot) stops the motor 56 us and wants READY at once : the filter is between the two,
-   // 1 ms taken. The Hitachi HFD305S manual gives READY 0.5 ms after MOTOR ON : not the drive of this 6128.
+   // 1 ms taken. Basun, which runs on a real CPC, stops the motor 40 us before a SEEK of one track (SRT 12 ms) and wants a
+   // normal end : the uPD765 looks at READY up to the end of the last step, so READY lasts at least 14.4 ms. When it drops is
+   // not measured, 20 ms taken. The Hitachi HFD305S manual gives READY 0.5 ms after MOTOR ON : not the drive of this 6128.
    static constexpr int kReadyIndexPulses = 2;
    static constexpr int kReadyDropTicks = 500;
+   static constexpr int kReadyOffTicks = 10000;
    int ready_index_count_ = 0;
    int motor_off_ticks_ = 0;
    bool ready_last_index_ = false;

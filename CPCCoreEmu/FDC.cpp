@@ -1575,7 +1575,7 @@ void FDC::ServiceDrives ()
       if ((state & 0xF0) != 0) continue;       // step period (16 - SRT events)
       if (!ready)
       {
-         // Not ready during the seek : it ends with NR (Basun : SEEK 38 from 39, motor just stopped)
+         // Not ready during the seek : it ends with NR
          state = (state & ~kDriveReady) | kDriveInterrupt;
          continue;
       }

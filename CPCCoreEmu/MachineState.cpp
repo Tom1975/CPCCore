@@ -1020,7 +1020,7 @@ bool MachineState::ReadDrives(Motherboard* board, const unsigned char* p, size_t
       {
          const bool on = fdc->disk_[d].final_speed_ != SPEED_0;
          fdc->disk_[d].ready_index_count_ = on ? DiskGen::kReadyIndexPulses : 0;
-         fdc->disk_[d].motor_off_ticks_ = on ? 0 : DiskGen::kReadyDropTicks;
+         fdc->disk_[d].motor_off_ticks_ = on ? 0 : DiskGen::kReadyOffTicks;
       }
    }
 
