@@ -914,7 +914,7 @@ void CheckFdcTempsRead(Memory* mem, int i)
 }
 
 // The command code &02 (without MT, MF, SK) stays in the data register until the next byte (FDC.cpp, PROVISIONAL P51)
-TEST(FdcTemps, DataRegisterAfterACommandByteGivesTheResultsOfARealCpc6128)
+TEST(FdcTemps, DataRegisterAndSeekTimesGiveTheResultsOfARealCpc6128)
 {
    CslMachine m;
    RunFdcAuto(m, fs::absolute("fdctemps/command"), "FDCAUTO.BIN");
@@ -926,6 +926,30 @@ TEST(FdcTemps, DataRegisterAfterACommandByteGivesTheResultsOfARealCpc6128)
    while (rqm < 32 && mem->GetWrite((unsigned short)(0x90A0 + rqm)) == 0x10) ++rqm;
    EXPECT_GE(rqm, 4);
    EXPECT_LE(rqm, 6);
+
+   // SEEK of 1, 4, 16 and 32 tracks with SRT = C, A, 8 and 6, each one twice (&9010 + 20 s + 4 d) : a step lasts
+   // (16 - SRT) x 2.048 ms, the time that is not in the steps is the wait for the free running timer of the FDC (1.46 to
+   // 1.54 ms on the real 6128). As FDCTEMPS.BAS computes them : unit 199680 / FN w(&9000), slope and offset of a line
+   auto w = [mem](int a) { return mem->GetWrite((unsigned short)a) | (mem->GetWrite((unsigned short)(a + 1)) << 8); };
+   ASSERT_NE(0, w(0x9000)) << "no frame count";
+   const double unit = 199680.0 / w(0x9000) / 1000.0;
+   const double tracks[] = { 1, 4, 16, 32 };
+   const double step[] = { 8.19, 12.29, 16.39, 20.48 };
+   for (int i = 0; i < 4; i++)
+   {
+      double sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (int d = 0; d < 4; d++)
+      {
+         const int a = 0x9010 + i * 20 + (d + 1) * 4;
+         const double t = (w(a) + w(a + 2)) / 2.0 * unit;
+         sx += tracks[d]; sy += t; sxx += tracks[d] * tracks[d]; sxy += tracks[d] * t;
+      }
+      const double slope = (4 * sxy - sx * sy) / (4 * sxx - sx * sx);
+      const double fixed = (sy - slope * sx) / 4;
+      std::cout << "SEEK : " << slope << " ms a step, " << fixed << " ms besides" << std::endl;
+      EXPECT_NEAR(step[i], slope, 0.05);
+      EXPECT_NEAR(1.5, fixed, 0.25);
+   }
 }
 
 // A byte not read before the next one is assembled is dropped, and the sector ends on a data CRC error ; OR comes one

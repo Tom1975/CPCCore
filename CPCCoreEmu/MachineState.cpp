@@ -553,21 +553,21 @@ void MachineState::WriteFdc(Motherboard* board, std::vector<unsigned char>& out)
    out.push_back(f->mf_ ? 1 : 0);
    out.push_back(f->sk_ ? 1 : 0);
    out.push_back(f->motor_on_ ? 1 : 0);
-   out.push_back(f->first_sector_found_ ? 1 : 0);
-   PutU32(out, (unsigned int)f->sector_count_);
+   out.push_back(0);   // first_sector_found (no longer kept)
+   PutU32(out, 0);   // sector_count (no longer kept)
    PutU32(out, (unsigned int)f->nb_data_in_buffer_);
    PutU32(out, (unsigned int)f->nb_data_offset_);
    out.insert(out.end(), f->data_buffer_, f->data_buffer_ + 1);
-   out.push_back(f->recalibrate_ ? 1 : 0);
+   out.push_back(0);   // recalibrate (no longer kept)
    out.insert(out.end(), f->parameters_, f->parameters_ + 9);
    out.insert(out.end(), f->results_, f->results_ + 7);
    out.push_back(f->parameters_count_);
    out.push_back(f->results_count_);
    PutU32(out, (unsigned int)f->index_fdc_command_);
    PutU32(out, (unsigned int)f->step_rate_);
-   out.push_back(f->track_seeded_);
-   out.push_back(f->step_count_);
-   PutU32(out, (unsigned int)f->move_size_);
+   out.push_back(f->tr_);   // cylinder to reach, for the versions that kept it apart
+   out.push_back(0);   // step_count (no longer kept)
+   PutU32(out, 0);   // move_size (no longer kept)
    out.push_back(f->dma_disable_ ? 1 : 0);
    out.push_back(f->ma_ ? 1 : 0);
    out.push_back(f->nw_ ? 1 : 0);
@@ -575,29 +575,29 @@ void MachineState::WriteFdc(Motherboard* board, std::vector<unsigned char>& out)
    out.push_back(f->or_ ? 1 : 0);
    out.push_back(f->de_ ? 1 : 0);
    out.push_back(f->en_ ? 1 : 0);
-   out.push_back(f->status_0_);
-   out.push_back(f->status_1_);
+   out.push_back(0);   // status_0 (no longer kept)
+   out.push_back(0);   // status_1 (no longer kept)
    out.push_back(f->status_2_);
-   out.push_back(f->status_3_);
+   out.push_back(0);   // status_3 (no longer kept)
    out.push_back(f->hu_);
-   out.push_back(f->tp_);
+   out.push_back(f->pcn_[f->hu_]);
    out.push_back(f->tr_);
    out.push_back(f->hd_);
    out.push_back(f->sc_);
-   out.push_back(f->init_r_);
+   out.push_back(0);   // init_r (no longer kept)
    out.push_back(f->sz_);
    out.push_back(f->ls_);
    out.push_back(f->gp_);
    out.push_back(f->sl_);
    out.push_back(f->fb_);
-   out.push_back(f->nm_);
-   out.push_back(f->seek_cmd_ ? 1 : 0);
+   out.push_back(0);   // nm (no longer kept)
+   out.push_back(0);   // seek_cmd (no longer kept)
    out.push_back(f->interrupt_code_);
-   out.push_back(f->seek_end_ ? 1 : 0);
-   out.push_back(f->force_nd_ ? 1 : 0);
-   out.push_back(f->last_interrupt_result_);
-   out.push_back(f->interrupt_occured_ ? 1 : 0);
-   out.push_back(f->ready_line_changed_ ? 1 : 0);
+   out.push_back(0);   // seek_end (no longer kept)
+   out.push_back(0);   // force_nd (no longer kept)
+   out.push_back(0);   // last_interrupt_result (no longer kept)
+   out.push_back(0);   // interrupt_occured (no longer kept)
+   out.push_back(0);   // ready_line_changed (no longer kept)
    out.push_back(f->busy_);
    out.push_back(f->main_status_);
    out.push_back(f->data_register_);
@@ -606,22 +606,22 @@ void MachineState::WriteFdc(Motherboard* board, std::vector<unsigned char>& out)
    out.push_back(f->dio_ ? 1 : 0);
    out.push_back(f->exm_ ? 1 : 0);
    PutU32(out, (unsigned int)f->delay_for_instruction_);
-   PutU32(out, (unsigned int)(f->time_ & 0xFFFFFFFFu)); PutU32(out, (unsigned int)(f->time_ >> 32));
+   PutU32(out, 0); PutU32(out, 0);   // time (no longer kept)
    PutU32(out, (unsigned int)(f->time_for_bad_instruction_ & 0xFFFFFFFFu)); PutU32(out, (unsigned int)(f->time_for_bad_instruction_ >> 32));
-   out.push_back(f->rw_command_ ? 1 : 0);
-   PutU32(out, (unsigned int)f->cnt_exec_);
-   PutU32(out, (unsigned int)f->old_state_);
+   out.push_back(0);   // rw_command (no longer kept)
+   PutU32(out, 0);   // cnt_exec (no longer kept)
+   PutU32(out, 0);   // old_state (no longer kept)
    PutU32(out, (unsigned int)f->current_command_);
    PutU32(out, (unsigned int)f->index_hole_encountered_);
    out.push_back(f->read_deleted_ ? 1 : 0);
    out.push_back(f->write_deleted_ ? 1 : 0);
-   out.push_back(f->tc_ ? 1 : 0);
+   out.push_back(0);   // tc (no longer kept)
    PutU16(out, (unsigned short)f->read_crc_);
-   out.push_back(f->seek_track_ ? 1 : 0);
-   out.push_back(f->stp_);
+   out.push_back(0);   // seek_track (no longer kept)
+   out.push_back(0);   // stp (no longer kept)
    PutU32(out, (unsigned int)f->format_phase_);
    PutU32(out, (unsigned int)f->format_sector_count_);
-   PutU32(out, (unsigned int)f->seek_count_);
+   PutU32(out, 0);   // seek_count (no longer kept)
    out.insert(out.end(), f->sc_array_, f->sc_array_ + 2);
    PutU32(out, (unsigned int)f->current_drive_);
    PutU32(out, (unsigned int)f->current_command_phase_);
@@ -634,7 +634,7 @@ void MachineState::WriteFdc(Motherboard* board, std::vector<unsigned char>& out)
    PutU32(out, (unsigned int)f->data_to_return_);
    out.push_back(f->first_non_0_ ? 1 : 0);
    PutU32(out, (unsigned int)f->read_sector_state_);
-   out.push_back(f->read_track_ ? 1 : 0);
+   out.push_back(0);   // read_track (no longer kept)
    PutU32(out, (unsigned int)f->write_byte_counter_);
    out.push_back(f->byte_to_write_);
    out.push_back(f->byte_is_sync_ ? 1 : 0);
@@ -647,12 +647,12 @@ void MachineState::WriteFdc(Motherboard* board, std::vector<unsigned char>& out)
    PutU32(out, (unsigned int)f->delayed_load_drive_);
    out.push_back(f->delayed_load_container_ ? 1 : 0);
    out.push_back(f->on_index_ ? 1 : 0);
-   out.push_back(f->read_data_done_ ? 1 : 0);
+   out.push_back(0);   // read_data_done (no longer kept)
    // Head load (added later : optional when read)
    PutU32(out, f->timer_phase_);
    PutU32(out, f->start_delay_);
    out.push_back(f->head_loaded_ ? 1 : 0);
-   PutU32(out, f->head_unload_edges_);
+   PutU32(out, 0);   // head_unload_edges (no longer kept)
    out.push_back(f->hut_);
    out.push_back(f->start_dio_ ? 1 : 0);
    out.push_back(f->start_dio_pending_ ? 1 : 0);
@@ -670,7 +670,23 @@ void MachineState::WriteFdc(Motherboard* board, std::vector<unsigned char>& out)
    out.push_back(f->search_st2_);
    out.push_back(f->id_mark_seen_ ? 1 : 0);
    out.push_back(f->n0_extra_bit_ ? 1 : 0);
-   out.push_back(f->seek_not_ready_ ? 1 : 0);
+   out.push_back(0);   // seek_not_ready (no longer kept)
+
+   // Drives, timer, data commands as in the microcode of the uPD765 (added later : optional when read)
+   out.insert(out.end(), f->drive_state_, f->drive_state_ + 4);
+   out.insert(out.end(), f->pcn_, f->pcn_ + 4);
+   out.push_back(f->selected_us_);
+   out.push_back(f->timer_event_ ? 1 : 0);
+   PutU32(out, f->head_load_count_);
+   out.push_back(f->head_count_);
+   out.push_back(f->hlt_);
+   out.push_back(f->not_ready_ ? 1 : 0);
+   out.push_back(f->index_latch_ ? 1 : 0);
+   out.push_back(f->sector_cm_ ? 1 : 0);
+   out.push_back(f->scan_equal_ ? 1 : 0);
+   out.push_back(f->scan_met_ ? 1 : 0);
+   out.push_back(f->dam_zero_ ? 1 : 0);
+   PutU32(out, f->dam_zeros_);
 
    const unsigned int payload_size = (unsigned int)(out.size() - payload_at);
    out[length_at + 0] = payload_size & 0xFF;
@@ -690,21 +706,21 @@ bool MachineState::ReadFdc(Motherboard* board, const unsigned char* p, size_t si
    f->mf_ = p[at++] != 0;
    f->sk_ = p[at++] != 0;
    f->motor_on_ = p[at++] != 0;
-   f->first_sector_found_ = p[at++] != 0;
-   f->sector_count_ = GetU32(&p[at]); at += 4;
+   at++;   // first_sector_found (no longer kept)
+   at += 4;   // sector_count (no longer kept)
    f->nb_data_in_buffer_ = GetU32(&p[at]); at += 4;
    f->nb_data_offset_ = GetU32(&p[at]); at += 4;
    memcpy(f->data_buffer_, &p[at], 1); at += 1;
-   f->recalibrate_ = p[at++] != 0;
+   at++;   // recalibrate (no longer kept)
    memcpy(f->parameters_, &p[at], 9); at += 9;
    memcpy(f->results_, &p[at], 7); at += 7;
    f->parameters_count_ = p[at++];
    f->results_count_ = p[at++];
    f->index_fdc_command_ = GetU32(&p[at]); at += 4;
    f->step_rate_ = GetU32(&p[at]); at += 4;
-   f->track_seeded_ = p[at++];
-   f->step_count_ = p[at++];
-   f->move_size_ = GetU32(&p[at]); at += 4;
+   const unsigned char old_target = p[at++];
+   at++;   // step_count (no longer kept)
+   at += 4;   // move_size (no longer kept)
    f->dma_disable_ = p[at++] != 0;
    f->ma_ = p[at++] != 0;
    f->nw_ = p[at++] != 0;
@@ -712,29 +728,29 @@ bool MachineState::ReadFdc(Motherboard* board, const unsigned char* p, size_t si
    f->or_ = p[at++] != 0;
    f->de_ = p[at++] != 0;
    f->en_ = p[at++] != 0;
-   f->status_0_ = p[at++];
-   f->status_1_ = p[at++];
+   at++;   // status_0 (no longer kept)
+   at++;   // status_1 (no longer kept)
    f->status_2_ = p[at++];
-   f->status_3_ = p[at++];
+   at++;   // status_3 (no longer kept)
    f->hu_ = p[at++];
-   f->tp_ = p[at++];
+   const unsigned char old_cylinder = p[at++];
    f->tr_ = p[at++];
    f->hd_ = p[at++];
    f->sc_ = p[at++];
-   f->init_r_ = p[at++];
+   at++;   // init_r (no longer kept)
    f->sz_ = p[at++];
    f->ls_ = p[at++];
    f->gp_ = p[at++];
    f->sl_ = p[at++];
    f->fb_ = p[at++];
-   f->nm_ = p[at++];
-   f->seek_cmd_ = p[at++] != 0;
+   at++;   // nm (no longer kept)
+   at++;   // seek_cmd (no longer kept)
    f->interrupt_code_ = p[at++];
-   f->seek_end_ = p[at++] != 0;
-   f->force_nd_ = p[at++] != 0;
-   f->last_interrupt_result_ = p[at++];
-   f->interrupt_occured_ = p[at++] != 0;
-   f->ready_line_changed_ = p[at++] != 0;
+   at++;   // seek_end (no longer kept)
+   at++;   // force_nd (no longer kept)
+   at++;   // last_interrupt_result (no longer kept)
+   at++;   // interrupt_occured (no longer kept)
+   at++;   // ready_line_changed (no longer kept)
    f->busy_ = p[at++];
    f->main_status_ = p[at++];
    f->data_register_ = p[at++];
@@ -743,22 +759,22 @@ bool MachineState::ReadFdc(Motherboard* board, const unsigned char* p, size_t si
    f->dio_ = p[at++] != 0;
    f->exm_ = p[at++] != 0;
    f->delay_for_instruction_ = GetU32(&p[at]); at += 4;
-   f->time_ = GetU32(&p[at]) | ((uint64_t)GetU32(&p[at+4]) << 32); at += 8;
+   at += 8;   // time (no longer kept)
    f->time_for_bad_instruction_ = GetU32(&p[at]) | ((uint64_t)GetU32(&p[at+4]) << 32); at += 8;
-   f->rw_command_ = p[at++] != 0;
-   f->cnt_exec_ = GetU32(&p[at]); at += 4;
-   f->old_state_ = (FDC::Phase)GetU32(&p[at]); at += 4;
+   at++;   // rw_command (no longer kept)
+   at += 4;   // cnt_exec (no longer kept)
+   at += 4;   // old_state (no longer kept)
    f->current_command_ = (FDC::Commands)GetU32(&p[at]); at += 4;
    f->index_hole_encountered_ = GetU32(&p[at]); at += 4;
    f->read_deleted_ = p[at++] != 0;
    f->write_deleted_ = p[at++] != 0;
-   f->tc_ = p[at++] != 0;
+   at++;   // tc (no longer kept)
    f->read_crc_ = GetU16(&p[at]); at += 2;
-   f->seek_track_ = p[at++] != 0;
-   f->stp_ = p[at++];
+   const bool old_seek = p[at++] != 0;
+   at++;   // stp (no longer kept)
    f->format_phase_ = (FDC::MFMPhase)GetU32(&p[at]); at += 4;
    f->format_sector_count_ = GetU32(&p[at]); at += 4;
-   f->seek_count_ = GetU32(&p[at]); at += 4;
+   at += 4;   // seek_count (no longer kept)
    memcpy(f->sc_array_, &p[at], 2); at += 2;
    f->current_drive_ = GetU32(&p[at]); at += 4;
    f->current_command_phase_ = (FDC::SectorPhase)GetU32(&p[at]); at += 4;
@@ -771,7 +787,7 @@ bool MachineState::ReadFdc(Motherboard* board, const unsigned char* p, size_t si
    f->data_to_return_ = GetU32(&p[at]); at += 4;
    f->first_non_0_ = p[at++] != 0;
    f->read_sector_state_ = GetU32(&p[at]); at += 4;
-   f->read_track_ = p[at++] != 0;
+   at++;   // read_track (no longer kept)
    f->write_byte_counter_ = GetU32(&p[at]); at += 4;
    f->byte_to_write_ = p[at++];
    f->byte_is_sync_ = p[at++] != 0;
@@ -784,13 +800,13 @@ bool MachineState::ReadFdc(Motherboard* board, const unsigned char* p, size_t si
    f->delayed_load_drive_ = GetU32(&p[at]); at += 4;
    f->delayed_load_container_ = p[at++] != 0;
    f->on_index_ = p[at++] != 0;
-   f->read_data_done_ = p[at++] != 0;
+   at++;   // read_data_done (no longer kept)
    if (at + 16 <= size)
    {
       f->timer_phase_ = GetU32(&p[at]); at += 4;
       f->start_delay_ = GetU32(&p[at]); at += 4;
       f->head_loaded_ = p[at++] != 0;
-      f->head_unload_edges_ = GetU32(&p[at]); at += 4;
+      at += 4;   // head_unload_edges (no longer kept)
       f->hut_ = p[at++];
       f->start_dio_ = p[at++] != 0;
       f->start_dio_pending_ = p[at++] != 0;
@@ -816,7 +832,47 @@ bool MachineState::ReadFdc(Motherboard* board, const unsigned char* p, size_t si
       f->search_st2_ = p[at++];
       f->id_mark_seen_ = p[at++] != 0;
       f->n0_extra_bit_ = p[at++] != 0;
-      f->seek_not_ready_ = p[at++] != 0;
+      at++;   // seek_not_ready (no longer kept)
+   }
+
+   if (at + 26 <= size)
+   {
+      memcpy(f->drive_state_, &p[at], 4); at += 4;
+      memcpy(f->pcn_, &p[at], 4); at += 4;
+      f->selected_us_ = p[at++] & 3;
+      f->timer_event_ = p[at++] != 0;
+      f->head_load_count_ = GetU32(&p[at]); at += 4;
+      f->head_count_ = p[at++];
+      f->hlt_ = p[at++];
+      f->not_ready_ = p[at++] != 0;
+      f->index_latch_ = p[at++] != 0;
+      f->sector_cm_ = p[at++] != 0;
+      f->scan_equal_ = p[at++] != 0;
+      f->scan_met_ = p[at++] != 0;
+      f->dam_zero_ = p[at++] != 0;
+      f->dam_zeros_ = GetU32(&p[at]); at += 4;
+   }
+   else
+   {
+      // Older state : the drives as they were, a seek under way goes on from the next timer event
+      f->hu_ &= 3;
+      for (int d = 0; d < 4; d++)
+      {
+         f->drive_state_[d] = 0x04;
+         f->pcn_[d] = (d == f->hu_) ? old_cylinder : 0;
+      }
+      f->busy_ = 0;
+      if (old_seek)
+      {
+         f->drive_state_[f->hu_] = 0xF4;
+         f->TargetCylinder(f->hu_) = old_target;
+         f->busy_ = (unsigned char)(1 << f->hu_);
+      }
+      f->selected_us_ = f->hu_;
+      f->timer_event_ = false;
+      f->head_load_count_ = 0;
+      f->head_count_ = 0;
+      f->hlt_ = 2;
    }
 
    // Writer and reader must agree byte for byte; if they ever drift apart this

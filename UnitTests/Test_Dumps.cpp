@@ -203,6 +203,10 @@ TEST(Dumps_Disk, Barbarian2)
 }
 
 //lappend testlist[SingleTest dsk10{ 6128 } {disk} {Basun(UK) (CPM)[Copia](no funciona).dsk} { | cpm} {150} {Basun}]
+// This copy ("no funciona") does not start : its loader stops the motor, then repeats SEEK until ST0 = &20. A uPD765 whose
+// drive is not ready ends a SEEK with ST0 = &68 (microcode, 17B to 186 and 1B2 to 1BA), so it waits on the title screen. READY
+// drops less than 5 ms after the motor stops (FDCTEMPS, real 6128), before the end of the step (SRT 12 ms). It used to
+// start because a SEEK to the track where the head was gave &28 while not ready. Not checked on a real CPC.
 TEST(Dumps_Disk, Basun)
 {
    TestDump test_dump;

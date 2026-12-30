@@ -121,4 +121,5 @@ when it fails or when a reference has to be made again:
 
 - **Longshot (Serge Querné) and Logon System**, for the Amstrad CPC CRTC Compendium and SHAKER: years of measurements on real machines, without which an accurate CRTC emulation would not be possible.
 - Everyone who ran SHAKER on their own CPC and shared the results.
+- **dbalsom and InfoSecDJ**, for the [microcode of the µPD765](https://github.com/dbalsom/uPD765), read on the die: the FDC commands follow it.
 - **breiztiger**, for `FDCTOUT` and `FDCTEMPS`: 251 µPD765 tests and timing measures checked on a real 6128.
