@@ -3,6 +3,7 @@
 
 //#include <algorithm>
 #include <stdio.h>
+#include <string.h>
 #include <vector>
 #include <cmath>
 
@@ -55,54 +56,12 @@
 #define R_S3     0x008
 #define R_TR     0x010
 #define R_HD     0x020
-#define R_NM     0x040
 #define R_SZ     0x080
 #define R_LS     0x100
-#define R_TP     0x200
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // MACRO helper
 ////////////////////////////////////////////////////////////////////////////////////////
-
-// **********
-#define READ_END(EOT)\
-   status_0_ |= (tc_?0:0x40);\
-   interrupt_code_ = (tc_)?0:1;interrupt_occured_ = true;\
-   if(EOT)en_ = true;\
-   HandleResult(R_S0|R_S1|R_S2|R_TR|R_HD|R_LS|R_SZ);\
-   dio_ = true;exm_=false;rqm_=true;\
-   state_ = RESULT;\
-   break;
-
-#define READ_END_TRACK(EOT)\
-   status_0_ |= (tc_?0:0x40);\
-   interrupt_code_ = (tc_)?0:1;interrupt_occured_ = true;\
-   if(EOT)en_ = true;/*m_Status1 |= 0x80;\*/\
-   HandleResult(R_S0|R_S1|R_S2|R_TR|R_HD|R_NM|R_SZ);\
-   /*results_[0] = m_Status0;*/\
-   /*results_[1] = m_Status1;*/\
-   /*results_[2] = m_Status2;*/\
-   state_ = RESULT;\
-   break;
-
-// ********** Seek sector
-
-#define DECODE_SIDE\
-   head_select_ = (parameters_[0]&0x04)>>2;\
-   disk_[parameters_[0]&0x1].SetSide((parameters_[0]&0x04)>>2); \
-   disk_[parameters_[0] & 0x1].SetMfm(mf_ ? DiskGen::CODE_MFM : DiskGen::CODE_FM);\
-   if ( !disk_[parameters_[0]&0x1].SideValid ())\
-   {sz_= 0;status_0_= 0x44;int i =0;results_[i++] = status_0_;\
-   results_[i++] = 0x80;\
-   results_[i++] = status_2_;\
-   results_[i++] = disk_[parameters_[0]&0x1].GetCurrentTrack();\
-   results_[i++] = hd_;\
-   results_[i++] = ls_;\
-   results_[i++] = sz_;\
-   interrupt_occured_ = true;\
-   state_ = RESULT;return;\
-   }
-
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -112,17 +71,15 @@ FDC::FDC(void) : load_progress_(-1)
    delayed_load_container_ = false;
    notifier_ = NULL;
    log_ = NULL;
-   seek_cmd_ = false;
 
-   cnt_exec_ = 0;
-   old_state_ = INSTRUCTION;
-
-   // Specify values are not changed by a reset ; AMSDOS sets HUT = 1 at boot
+   // Specify values are not changed by a reset ; AMSDOS sets SRT = A, HUT = 1, HLT = 1, ND = 1 at boot
    timer_phase_ = 0;
    start_delay_ = 0;
    head_loaded_ = false;
-   head_unload_edges_ = 0;
    hut_ = 1;
+   hlt_ = 2;
+   step_rate_ = 6;
+   dma_disable_ = true;
    start_dio_ = false;
    start_dio_pending_ = false;
    data_service_ticks_ = 0;
@@ -181,8 +138,6 @@ void FDC::SetLog(ILog* log)
 
 void FDC::Reset ()
 {
-   seek_track_ = false;
-   seek_count_ = 0;
    delay_for_instruction_ = 0;
    rqm_ = true;
    dio_ = false;
@@ -195,13 +150,9 @@ void FDC::Reset ()
    instruction_ = 0;
    busy_ = 0;
 
-   status_0_ = 0x48; // No disk
-   ResetStatus1();
-   status_2_ = 0;
-   status_3_ = 0;
+   ResetStatus();
 
    hu_ = 0;
-   tp_ = 0;
    tr_ = 0;
    hd_ = 0;
 
@@ -216,13 +167,19 @@ void FDC::Reset ()
    gp_ = 0;
    sl_ = 0;
    fb_ = 0;
-   nm_ = 0;
 
-   time_ = 0;
    time_for_bad_instruction_ = 0;
-   interrupt_occured_ = false;
 
    current_command_ = C_NONE;
+
+   // uPD765 microcode, 000 to 010 : drive states and present cylinders cleared, idle timer count at 0
+   memset (drive_state_, 0, sizeof (drive_state_));
+   memset (pcn_, 0, sizeof (pcn_));
+   head_count_ = 0;
+   head_load_count_ = 0;
+   head_loaded_ = false;
+   timer_event_ = false;
+   selected_us_ = 0;
 }
 
 
@@ -249,23 +206,14 @@ void FDC::FlipDisk (unsigned int drive_number)
 
 void FDC::InsertBlankDisk ( unsigned int drive_number, IDisk::DiskType type)
 {
-   // If disk persent : Interrupt
-   if ( disk_[drive_number].IsDiskPresent())
-   {
-      ready_line_changed_ = true;
-   }
-
    disk_[drive_number].InsertBlankDisk(type);
 }
 
 void FDC::EjectDisk (unsigned int drive_number )
 {
-   // If disk persent : Interrupt
    if ( disk_[drive_number].IsDiskPresent())
    {
       if (notifier_ != NULL) notifier_->DiskEject();
-
-      ready_line_changed_ = true;
    }
 
    disk_[drive_number].Eject();
@@ -331,68 +279,26 @@ void FDC::Out (unsigned short addr, unsigned char data)
       ||((addr & 0x0581) == 0x0100))
    {
       // Data register
-      if ((state_ == INSTRUCTION )
-         &&
-         // While step pulses are sent, do not accept read/write commands
-         (  (!StepPulsesPending ())
-         || (   (fdc_command_ [data&0x1F].transfer_type != WRITE)
-         && (fdc_command_ [data&0x1F].transfer_type != READ)
-         )
-         )
-         )
+      // Every command is taken, also while a drive is seeking (uPD765 microcode, 0B1) : the seek goes on afterwards
+      if (state_ == INSTRUCTION)
       {
+         current_command_ = C_NONE;   // set by the command, once its parameters are given
          delay_for_instruction_ = DELAY_INSTR;
          rqm_ = false;
-         time_ = 0;
          result_gap_ = 0;   // a command written before the end of the result gap takes over
 
-         switch (fdc_command_[data&0x1F].seek_cmd)
-         {
-         case RECAL:
-            seek_cmd_ = true;
-            recalibrate_ = true;
-            rw_command_ = true;
-            last_interrupt_result_ = -1;
-            LOG ("Instruction : ");
-            LOGB (data);
-            LOG(" ");
-            break;
-         case READWRITE:
-            recalibrate_ = false;
-            seek_cmd_ = false;
-            rw_command_ = true;
-            LOG ("Instruction : ");
-            LOGB (data);
-            last_interrupt_result_ = -1;
-            break;
-         case SENSEINTSTATE:
-            LOG("Instruction : SENSEINTSTATE ");
-            break;
-         default:
-            LOG("Instruction : ");
-            LOGB(data);
-            last_interrupt_result_ = -1;
-            rw_command_ = true;
-         }
+         LOG ("Instruction : ");
+         LOGB (data);
+         LOG (" ");
 
          // Is this command valid ?
-         if ( (fdc_command_ [data&0x1F].func == NULL)
-            // BUSY
-            // SEEK TRACK
-            || (   (StepPulsesPending ())
-            && (   (fdc_command_ [data&0x1F].transfer_type == WRITE)
-            || (fdc_command_ [data&0x1F].transfer_type == READ)
-            )
-            )
-            )
+         if (fdc_command_ [data&0x1F].func == NULL)
          {
             // WTF ??
             results_count_ = 1;
             LOG ("FONCTION INCONNUE ! ");
             index_fdc_command_ = 0;
-            status_0_ = 0x80;
-            results_count_ = 1;
-            results_[0] = status_0_ ;
+            results_[0] = 0x80;
             state_ = RESULT;
 
             LOGB (index_fdc_command_);
@@ -407,9 +313,6 @@ void FDC::Out (unsigned short addr, unsigned char data)
          }
          else
          {
-
-            // Increment the weak cycle count
-            tc_ = false;
 
             // Set main register
             exm_ = false;
@@ -589,7 +492,6 @@ unsigned char FDC::In ( unsigned short Addr_P )
             {
                LOGEOL;
             }
-            //interrupt_occured_ = false;
             state_ = INSTRUCTION;
          }
       }
@@ -625,16 +527,14 @@ unsigned char FDC::In ( unsigned short Addr_P )
          {
             // Wtf ?!
          }
-         if ( dma_disable_)
-            exm_ = true;
-         else
-            exm_ = false;
-         data_register_ = data_buffer_[0];
+         if (nb_data_in_buffer_ > 0)
+         {
+            data_register_ = data_buffer_[0];
+            nb_data_in_buffer_--;
+         }
 #ifdef LOG_EXEC
          LOGB ( data_register_ );
 #endif
-         if (nb_data_in_buffer_>0)
-            nb_data_in_buffer_--;
          rqm_ = false;
       }
       // Otherwise (command phase, no command) : the data register is read as it is, with the last byte written or
@@ -649,15 +549,6 @@ unsigned char FDC::In ( unsigned short Addr_P )
 
 void FDC::TimingBeforePhase ()
 {
-   if ( current_command_ == C_READ_ID
-      ||current_command_ == C_READ_SECTOR
-      ||current_command_ == C_READ_TRACK
-      ||current_command_ == C_WRITE_SECTOR
-      ||current_command_ == C_FORMAT_TRACK
-      /*||m_CurrentCommand == cSeekTrack*/)
-   {
-      return;
-   }
    // Set timings
    /*m_Time = FdcCommand [m_IndexFDCCommand].TimingBefore ;
    if (m_Time == 0)*/
@@ -672,21 +563,63 @@ void FDC::TimingBeforePhase ()
 
 namespace
 {
-   const unsigned int kTimerPeriod = 1000;        // 2 ms in FDC ticks
+   // Internal timer of the uPD765 : one event every 8192 periods of the 4 MHz clock of the CPC, 2.048 ms (1 ms at 8 MHz), in
+   // FDC ticks of 2 us. It runs freely ; the microcode waits for its event (condition B0B) for the steps, the head load, the
+   // head unload and the polling of the drives.
+   const unsigned int kTimerPeriod = 1024;
    const unsigned int kLoadedStartDelay = 48;     // ~100 us (64nops : 90 to 100 NOPs)
-   const unsigned int kHutEdges = 16;             // HUT unit : 16 ms at 8 MHz, 32 ms at 4 MHz
+
+   // Drive state, as the microcode keeps it for each of the four drives (R08 to R0B) : bits 7-4 count the timer events up to
+   // the next step
+   const unsigned char kDriveInterrupt = 0x01;    // an interrupt waits for SENSE INTERRUPT STATUS
+   const unsigned char kDriveReady = 0x04;        // READY seen
+   const unsigned char kDriveRecalibrate = 0x08;  // recalibrating ; still set at the end : track 0 not found (EC)
+
+   // Bytes that go by unseen (uPD765 microcode) : after the index hole, 30 + 1 (39C, 3A0) ; after a sector, one byte after the
+   // CRC, GPL bytes, three more (1FA, 2D2, 208)
+   const unsigned int kIndexSkipBytes = 31;
+   const unsigned int kSectorSkipBytes = 4;
+   // One byte 00 is enough before the A1 of an ID (18D to 191). Daley Thompson's Olympic Challenge : after GPL (&2A), 6 of the
+   // 12 bytes 00 are left before the next ID
+   const int kIdSyncBits = 8;
+   // The index hole is forgotten until this byte after the ID (280, 281)
+   const unsigned int kDamSkipBytes = 26;
+   // First cell after the ID where a byte 00 is seen. PROVISIONAL (RealCpc README, P44), between two bounds : FDCTOUT, track 27,
+   // &C9 (real 6128) : the 00 that end on byte 28 (cell 448) are not seen ; Mike et Moko, track 37, &45 : they are seen before
+   // the index hole, on cell 462
+   const unsigned int kDamZeroCells = 456;
+}
+
+bool FDC::IsScan ()
+{
+   return current_command_ == C_SCAN_EQUAL || current_command_ == C_SCAN_LOW_OR_EQUAL || current_command_ == C_SCAN_HIGH_OR_EQUAL;
+}
+
+bool FDC::IsDataCommand ()
+{
+   return current_command_ == C_READ_ID || current_command_ == C_READ_SECTOR || current_command_ == C_READ_TRACK
+      || current_command_ == C_WRITE_SECTOR || current_command_ == C_FORMAT_TRACK || IsScan ();
 }
 
 void FDC::StartExecution()
 {
    if (state_ != EXEC && state_ != EXEC_PRECISE) return;
-   if (current_command_ != C_READ_ID && current_command_ != C_READ_SECTOR && current_command_ != C_READ_TRACK
-      && current_command_ != C_WRITE_SECTOR && current_command_ != C_FORMAT_TRACK && current_command_ != C_SCAN_EQUAL
-      && current_command_ != C_SCAN_LOW_OR_EQUAL && current_command_ != C_SCAN_HIGH_OR_EQUAL) return;
+   if (!IsDataCommand ()) return;
 
-   start_delay_ = head_loaded_ ? kLoadedStartDelay : (kTimerPeriod - timer_phase_) + kTimerPeriod;
+   if (head_loaded_)
+   {
+      start_delay_ = kLoadedStartDelay;
+      head_load_count_ = 0;
+   }
+   else
+   {
+      // Head load (microcode, 114 to 11A) : the second byte of SPECIFY without ND counts timer events (HLT x 2 ; 0 : 256).
+      // An event that came during the command phase is still latched : with HLT = 1 the wait is 1.8 to 3.8 ms (64nops)
+      start_delay_ = 0;
+      head_load_count_ = (hlt_ == 0) ? 256 : hlt_;
+   }
    head_loaded_ = true;
-   head_unload_edges_ = 0;
+   head_count_ = 0;
    // Status #10 until the execution starts ; then the direction : FDC to CPU for the reads (Read ID too)
    start_dio_ = (current_command_ == C_READ_ID || current_command_ == C_READ_SECTOR || current_command_ == C_READ_TRACK);
    start_dio_pending_ = false;
@@ -694,12 +627,43 @@ void FDC::StartExecution()
    exm_ = false;
 }
 
+// The execution starts : EXM, then DIO on the next tick
+void FDC::BeginExecution ()
+{
+   exm_ = dma_disable_;
+   start_dio_pending_ = start_dio_;
+}
+
+// Event of the internal timer : only the loops of the microcode that wait for it take it, otherwise it stays latched
+void FDC::ServiceTimer ()
+{
+   if (!timer_event_) return;
+   if (state_ == EXEC || state_ == EXEC_PRECISE)
+   {
+      if (head_load_count_ == 0) return;
+      timer_event_ = false;
+      if (--head_load_count_ == 0) BeginExecution ();
+   }
+   else if (state_ == RESULT)
+   {
+      // While the result bytes of a data command wait for the CPU, the head unload time runs (131)
+      if (results_count_ == 0 || fdc_command_[index_fdc_command_].result_number != 7) return;
+      timer_event_ = false;
+      if (--head_count_ == 0) head_loaded_ = false;
+   }
+   else if (state_ == INSTRUCTION && !cb_)
+   {
+      // Idle loop (012) : the head unload time first ; the drives are served once it is over
+      timer_event_ = false;
+      if (head_count_ == 0) ServiceDrives ();
+      else if (--head_count_ == 0) head_loaded_ = false;
+   }
+}
+
 void FDC::TimingAfterPhase ()
 {
-   // Set timings
-   if (current_command_ == C_READ_ID ||current_command_ == C_READ_SECTOR ||current_command_ == C_READ_TRACK||current_command_ == C_WRITE_SECTOR
-      ||current_command_ == C_FORMAT_TRACK/*||m_CurrentCommand == cSeekTrack*/) return;
-
+   // The end of a data command is given by EndExecution
+   if (IsDataCommand ()) return;
 
    //m_Time = FdcCommand [m_IndexFDCCommand].TimingAfter ;
    //if (m_Time == 0)
@@ -781,10 +745,7 @@ void FDC::ResultPhase ()
          LOGEOL
       }
 
-      // TO CHECK ! What about bit 1-5 ????
-      //if ( !m_bSeekEnd  || (m_bSeekCmd))
-      if (time_ == 0)
-         cb_ = false;
+      cb_ = false;
       exm_ = false;
       dio_ = false;
       //if (!m_bSeekEnd)
@@ -805,7 +766,6 @@ int FDC::LoadDisk ( unsigned int drive_number, const char* file_path, bool delay
    delayed_load_drive_ = drive_number;
    if ( disk_[delayed_load_drive_].IsDiskPresent())
    {
-      ready_line_changed_ = true;
       // Disk present : Eject, then wait a bit...
       EjectDisk (delayed_load_drive_);
    }
@@ -821,7 +781,6 @@ int FDC::LoadDisk ( unsigned int drive_number, const char* file_path, bool delay
    }
    else
    {
-      ready_line_changed_ = true;
       int ret = disk_[drive_number].LoadDisk (file_path);
       if (notifier_ != NULL) notifier_->ItemLoaded(file_path, ret, drive_number);
       return ret;
@@ -835,7 +794,6 @@ int FDC::LoadDisk ( unsigned int drive_number, DataContainer* containter, bool d
    delayed_load_drive_ = drive_number;
    if ( disk_[delayed_load_drive_].IsDiskPresent())
    {
-      ready_line_changed_ = true;
       // Disk present : Eject, then wait a bit...
       EjectDisk (delayed_load_drive_);
    }
@@ -863,8 +821,6 @@ int FDC::LoadDisk ( unsigned int drive_number, DataContainer* containter, bool d
 
 int FDC::LoadDiskDelayed ( )
 {
-   ready_line_changed_ = true;
-
    int ret =  (delayed_load_container_)?disk_[delayed_load_drive_].LoadDisk (disk_to_load_):disk_[delayed_load_drive_].LoadDisk (delayed_load_filepath_.c_str());
    delayed_load_ = false;
    load_progress_ = -1;
@@ -939,18 +895,6 @@ unsigned int FDC::Tick( )
       disk_[i].Tick ();
    }
 
-   // Seek track ?
-   if (seek_track_)
-   {
-      // TODO
-      SeekTrackNTick ();
-   }
-   if (time_>0)
-   {
-      --time_;
-      if (time_ == 0 && state_==INSTRUCTION) cb_ = false;
-   }
-
    if (time_for_bad_instruction_ > 0)
    {
       --time_for_bad_instruction_;
@@ -961,11 +905,10 @@ unsigned int FDC::Tick( )
       }
    }
 
-   // Internal timer : unloads the head HUT after the end of the last execution
    if (++timer_phase_ >= kTimerPeriod)
    {
       timer_phase_ = 0;
-      if (head_unload_edges_ > 0 && --head_unload_edges_ == 0) head_loaded_ = false;
+      timer_event_ = true;
    }
 
    // A data byte still not read one cell after the next one was dropped : overrun (kDataServiceTicks)
@@ -993,8 +936,7 @@ unsigned int FDC::Tick( )
          if (result_gap_ == 7) rqm_ = true;
          if (result_gap_ == 9)
          {
-            // special case : If Seekend but no seek command, dont do this
-            if (time_ == 0) cb_ = false;
+            cb_ = false;
             result_gap_ = 0;
          }
       }
@@ -1007,1418 +949,720 @@ unsigned int FDC::Tick( )
    }
 
    // Something to do ??
-   if ((state_ == EXEC
-      || state_ == EXEC_PRECISE)
-      && (current_command_ == C_READ_ID
-      ||current_command_ == C_READ_SECTOR
-      ||current_command_ == C_READ_TRACK
-      ||current_command_ == C_WRITE_SECTOR
-      ||current_command_ == C_FORMAT_TRACK
-      ||current_command_ == C_SCAN_EQUAL
-      ||current_command_ == C_SCAN_LOW_OR_EQUAL
-      ||current_command_ == C_SCAN_HIGH_OR_EQUAL))
+   if ((state_ == EXEC || state_ == EXEC_PRECISE) && IsDataCommand ())
    {
-      if (start_delay_ > 0)
+      if (head_load_count_ > 0)
       {
-         // Head load : the execution starts on the last tick (EXM, then DIO on the next one)
-         if (--start_delay_ == 0)
-         {
-            exm_ = dma_disable_;
-            start_dio_pending_ = start_dio_;
-         }
+         // Head load : ServiceTimer starts the execution
+      }
+      else if (start_delay_ > 0)
+      {
+         if (--start_delay_ == 0) BeginExecution ();
       }
       else
       {
-      if (start_dio_pending_)
-      {
-         start_dio_pending_ = false;
-         dio_ = true;
-      }
-
-      if (disk_[current_drive_].NewBitAvailable ())
-      {
-
-         switch (current_command_)
+         if (start_dio_pending_)
          {
-         case C_READ_ID:        ReadIdTick ();       break;
-         case C_READ_SECTOR :   ReadSectorTick ();   break;
-         case C_READ_TRACK:     ReadTrackTick ();    break;
-         case C_WRITE_SECTOR:   WriteSectorTick();   break;
-         case C_FORMAT_TRACK:   FormatTrackTick ();  break;
-         case C_SCAN_EQUAL:
-         case C_SCAN_LOW_OR_EQUAL:
-         case C_SCAN_HIGH_OR_EQUAL:   ScanTick ();  break;
-
-            //            case cSeekTrack:     SeekTrackNTick ();   break;
-            // Nothing to do !
-         case C_NONE:
-         default:
-            break;
+            start_dio_pending_ = false;
+            dio_ = true;
+         }
+         if (current_command_ != C_FORMAT_TRACK && SearchStoppedByNotReady ())
+         {
+            // The command is over
+         }
+         else if (disk_[current_drive_].NewBitAvailable ())
+         {
+            if (current_command_ == C_FORMAT_TRACK) FormatTrackTick ();
+            else DataCommandTick ();
          }
       }
-      }
-   }
-   else if (state_ == RESULT &&  ( current_command_ == C_READ_ID
-      ||current_command_ == C_READ_SECTOR
-      ||current_command_ == C_READ_TRACK
-      ||current_command_ == C_WRITE_SECTOR
-      ||current_command_ == C_FORMAT_TRACK
-      ))
-   {
-      ResultPhase ();
-      current_command_ = C_NONE;
    }
 
-   // End of an execution : the head unloads HUT later
-   if ((old_state_ == EXEC || old_state_ == EXEC_PRECISE) && state_ != EXEC && state_ != EXEC_PRECISE && head_loaded_)
-   {
-      start_delay_ = 0;
-      start_dio_pending_ = false;
-      head_unload_edges_ = hut_ * kHutEdges;
-      if (head_unload_edges_ == 0) head_loaded_ = false;
-   }
-   old_state_ = state_;
+   ServiceTimer ();
 
    return this_tick_time_ = 8;
 }
 
-
-bool FDC::CheckOverrun (bool bRead)
-{
-   if ( ((bRead==false) && (nb_data_in_buffer_ == 0))
-      ||((bRead==true) && (nb_data_in_buffer_ != 0))
-      )
-   {
-      // Overrun
-      int i = 0;
-      status_1_ |= 0x10;
-      results_[i++] = status_0_;
-      results_[i++] = status_1_;
-      results_[i++] = status_2_;
-      results_[i++] = tr_;
-      results_[i++] = hd_;
-      results_[i++] = ls_;
-      results_[i++] = sz_;
-      // The result phase is offered to the CPU, as at the other ends of a command (before, RQM / DIO stayed as in the
-      // execution phase)
-      interrupt_occured_ = true;
-      dio_ = true; exm_ = false; rqm_ = true;
-      state_ = RESULT;
-      return true;
-   }
-   return false;
-}
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // COMMANDS
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 ///////////////////////////////////////////
+// Drive and head of a command, its first parameter (uPD765 microcode, 138)
+void FDC::SelectDrive ()
+{
+   hu_ = parameters_[0]&0x3; // Drive number. US1 is not connected on the CPC ( -> Sphaira) : 2 and 3 are the drives 0 and 1
+   current_drive_ = hu_&0x1;
+   head_select_ = (parameters_[0]&0x04)>>2;
+   // Another drive than the last one selected : the head is unloaded
+   if (hu_ != selected_us_) head_loaded_ = false;
+   selected_us_ = hu_;
+   disk_[current_drive_].SetSide (head_select_);
+}
+
+// Common start of the commands that read or write the disk (0EE to 107). Returns false if the command is already over
+bool FDC::StartDataCommand (Commands command, bool write)
+{
+   current_command_ = command;
+   nb_data_in_buffer_ = 0;
+   rqm_ = false;
+   ResetStatus ();
+   SelectDrive ();
+   disk_[current_drive_].SetMfm (mf_ ? DiskGen::CODE_MFM : DiskGen::CODE_FM);
+
+   if (!disk_[current_drive_].IsDiskReady ())
+   {
+      // The interrupt waiting for this drive and the READY seen are forgotten, the head is unloaded (102 to 106)
+      drive_state_[hu_] &= ~(kDriveInterrupt | kDriveReady);
+      EndNotReady ();
+      head_loaded_ = false;
+      head_count_ = 0;
+      return false;
+   }
+   drive_state_[hu_] = (drive_state_[hu_] & ~kDriveInterrupt) | kDriveReady;
+
+   if (write && disk_[current_drive_].IsWriteProtected ())
+   {
+      nw_ = true;
+      EndExecution (1);
+      return false;
+   }
+
+   state_ = EXEC_PRECISE;
+   current_command_phase_ = R_LOAD_HEAD;
+   read_sector_state_ = 0;
+   index_hole_encountered_ = 0;
+   index_latch_ = false;
+   on_index_ = false;
+   id_mark_seen_ = false;
+   search_st2_ = 0;
+   sector_cm_ = false;
+   return true;
+}
+
+// C, H, R, N, EOT, GPL, and DTL or STP
+void FDC::TakeDataParameters ()
+{
+   tr_ = parameters_[1] ;
+   hd_ = parameters_[2] ;
+   sc_ = parameters_[3] ;
+   sz_ = parameters_[4] ;
+   ls_ = parameters_[5] ;
+   gp_ = parameters_[6] ;
+   sl_ = parameters_[7] ;
+}
+
+// Result phase of a data command : ST0 ST1 ST2 and C H R N, the registers of the FDC as they are
+void FDC::EndExecution (unsigned char interrupt_code)
+{
+   interrupt_code_ = interrupt_code;
+   HandleResult (R_S0|R_S1|R_S2|R_TR|R_HD|R_LS|R_SZ);
+   start_delay_ = 0;
+   head_load_count_ = 0;
+   start_dio_pending_ = false;
+   // Head unload time : HUT x 16 timer events, on 8 bits (2FF to 303). HUT = 0 : no count, the head stays loaded
+   head_count_ = (unsigned char)(hut_ << 4);
+   dio_ = true; exm_ = false; rqm_ = true;
+   state_ = RESULT;
+}
+
+void FDC::EndNotReady ()
+{
+   not_ready_ = true;
+   EndExecution (1);
+}
+
+// The search of an ID or of a data field hears the index hole and READY only while it waits for a byte 00 (18E, 19B)
+bool FDC::IsSearching ()
+{
+   return current_command_phase_ == R_FIND_SYNC_FIELD
+      || (current_command_phase_ == R_FIND_DAM && dam_syncs_ == 0 && !dam_zero_ && dam_bits_ >= kDamSkipBytes * 16);
+}
+
+bool FDC::SearchStoppedByNotReady ()
+{
+   if (!IsSearching () || disk_[current_drive_].IsDiskReady ()) return false;
+   drive_state_[hu_] &= ~kDriveReady;
+   EndNotReady ();
+   return true;
+}
+
+// Index hole. Returns true if it ends the command
+bool FDC::HandleIndexHole ()
+{
+   const bool on_index = disk_[current_drive_].IsHeadOnIndex ();
+   if (on_index && !on_index_) index_latch_ = true;
+   on_index_ = on_index;
+   if (!index_latch_) return false;
+
+   if (current_command_phase_ == R_FIND_INDEX_HOLE)
+   {
+      // READ TRACK starts here (399)
+      InitHandleSkipBytes (kIndexSkipBytes);
+      return false;
+   }
+   if (!IsSearching ()) return false;
+
+   index_latch_ = false;
+   if (++index_hole_encountered_ < 2)
+   {
+      // First time : the search of an ID starts again, a little after the hole (19D to 1A1, 39C). An ID that begins less than
+      // 31 bytes after the hole is not seen
+      read_sector_state_ = 0;
+      InitHandleSkipBytes (kIndexSkipBytes);
+      return false;
+   }
+   // Second time : ND if at least one ID address mark was seen since the start of the command, MA otherwise (1AD to 1B1).
+   // WC and BC tell why the sector was not found
+   if (id_mark_seen_) nd_ = true;
+   else ma_ = true;
+   status_2_ |= search_st2_;
+   EndExecution (1);
+   return true;
+}
+
+void FDC::InitHandleSkipBytes (unsigned int bytes)
+{
+   current_command_phase_ = R_SKIP_BYTES;
+   data_to_read_ = bytes * 16;
+}
+
+// Cells that go by unseen ; true at the end
+bool FDC::HandleSkipBytes ()
+{
+   disk_[current_drive_].GetCurrentBit ();
+   return --data_to_read_ == 0;
+}
+
+// The sector is done : the next one (2CD to 2E8), or the end of the command
+void FDC::NextSector ()
+{
+   if (sc_ == ls_)
+   {
+      if (!mt_ || (hd_ & 1) == 1)
+      {
+         if (IsScan ())
+         {
+            status_2_ |= 0x04;   // SN, a normal end (332)
+            EndExecution (0);
+         }
+         else
+         {
+            en_ = true;          // There is no TC on the CPC : a read or a write always ends so
+            EndExecution (1);
+         }
+         return;
+      }
+      // MT : from the first sector of the other head. ST0 gives this head
+      head_select_ ^= 1;
+      disk_[current_drive_].SetSide (head_select_);
+      sc_ = (IsScan () && (sc_ & 1) == 0) ? sl_ : 1;
+      hd_ ^= 1;
+   }
+   else
+   {
+      sc_ += IsScan () ? sl_ : 1;
+   }
+   sc_array_[current_drive_] = sc_;
+   index_hole_encountered_ = 0;
+   read_sector_state_ = 0;
+   // GAP 3 : GPL bytes go by, 0 being 256
+   InitHandleSkipBytes ((gp_ == 0 ? 256 : gp_) + kSectorSkipBytes);
+}
+
+// An ID is read, its CRC is not checked yet (263 to 270, 3A3 to 3B8)
+void FDC::HandleId (const unsigned char* id)
+{
+   if (current_command_ == C_READ_ID)
+   {
+      tr_ = id[0];
+      hd_ = id[1];
+      sc_ = id[2];
+      sz_ = id[3];
+   }
+   else if (current_command_ == C_READ_TRACK)
+   {
+      // Every sector is read, ND tells that an ID was not the one expected
+      if (id[0] != tr_ || id[1] != hd_ || id[2] != sc_ || id[3] != sz_) nd_ = true;
+   }
+   else if (id[0] != tr_)
+   {
+      // WC or BC : the C of every ID that goes by is compared first, whatever its R (FDCTOUT, real 6128, track 18 : the
+      // R = C1 not found gives BC, set by the ID C2 whose C is FF). C = FF gives BC only (29D to 2A1)
+      search_st2_ |= (id[0] == 0xFF) ? 0x02 : 0x10;
+      InitHandleSyncField ();
+      return;
+   }
+   else if (id[1] != hd_ || id[2] != sc_ || id[3] != sz_)
+   {
+      InitHandleSyncField ();
+      return;
+   }
+   InitHandleCRC ();
+}
+
+void FDC::HandleIdCrc (bool crc_ok)
+{
+   if (current_command_ == C_READ_ID)
+   {
+      if (crc_ok)
+      {
+         EndExecution (0);
+         return;
+      }
+      // READ ID gives "the first correct ID" (uPD765 datasheet), it goes on to the next one (FDCTOUT, real 6128 : on the
+      // track 15, whose first ID has a wrong CRC, READ ID always ends with ST0 = 0)
+      de_ = false;
+      InitHandleSyncField ();
+      return;
+   }
+   if (current_command_ != C_READ_TRACK)
+   {
+      if (!crc_ok)
+      {
+         // CRC error in the ID of the sector : the command ends, DE, no data, nothing written (FDCTOUT, real 6128, track 15 :
+         // &40 &20 &00 ; an ID with a wrong CRC that is not the one searched for is passed over)
+         status_2_ |= search_st2_;
+         EndExecution (1);
+         return;
+      }
+      search_st2_ = 0;
+      if (current_command_ == C_WRITE_SECTOR)
+      {
+         InitHandlePreDataWrite ();
+         return;
+      }
+   }
+   // SCAN : the first byte is asked for before the data field ; the one of a sector passed over is still there (27B)
+   if (IsScan () && !sector_cm_) rqm_ = true;
+   sector_cm_ = false;
+   read_sector_state_ = 1; // DATA phase
+   InitHandleDataMark ();
+}
+
+// The data mark is read (290 to 2B2)
+void FDC::HandleMark (unsigned char mark)
+{
+   if (mark != (read_deleted_ ? 0xF8 : 0xFB))
+   {
+      status_2_ |= 0x40;      // CM
+      sector_cm_ = true;
+      if (sk_)
+      {
+         // Skip : the data field and its CRC go by, then the next sector
+         InitHandleSkipBytes ((0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8))) + 2);
+         current_command_phase_ = R_SKIP_DATA;
+         return;
+      }
+   }
+   data_to_return_ = DataBytesToTransfer ();
+   scan_equal_ = true;
+   scan_met_ = true;
+   InitHandleReadData (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
+}
+
+// A byte of the data field is assembled
+void FDC::HandleDataByte (unsigned char assembled, bool last)
+{
+   if (IsScan ())
+   {
+      crc_.AddByteToCrc (assembled);
+      if (nb_data_in_buffer_ == 0)
+      {
+         or_ = true;
+      }
+      else
+      {
+         nb_data_in_buffer_--;
+         // A byte #FF from the CPU is a "don't care" : it matches any byte of the sector (uPD765 datasheet ; acid fdctest,
+         // "scan ... (cpu=ff, sector=pattern)" : ST2 = #08, scan hit, for the three scans). A byte #FF of the sector is
+         // compared as data ("cpu=pattern, sector=ff" passes so).
+         if (data_buffer_[0] != 0xFF)
+         {
+            if (assembled != data_buffer_[0]) scan_equal_ = false;
+            if (!scan_func_ (assembled, data_buffer_[0])) scan_met_ = false;
+         }
+      }
+      rqm_ = !last;
+      return;
+   }
+   // Only the first data_to_return_ bytes go to the CPU (N = 0 : 80), the others are read for the CRC.
+   // PROVISIONAL (RealCpc README, P49) : the sequencer of the uPD765 loads the data register and the CRC checker with the
+   // assembled byte only when the previous one was read (DRQ / RQM down). A byte assembled while the previous one is still
+   // waiting is dropped : not offered, not checked, but counted in the sector length, so the data CRC of the sector is then
+   // wrong (DE + DD), without OR. OR comes from the service timer of the offered byte only (Tick, kDataServiceTicks).
+   // FDCTEMPS, real 6128, CPU loop reading a byte every 33 or 34 us : 489 / 463 bytes, ST1 &20, ST2 &20 ; every 35 us or
+   // more : OR, &10 &00.
+   if (data_to_return_ == 0)
+   {
+      crc_.AddByteToCrc (assembled);
+      return;
+   }
+   --data_to_return_;
+   if (nb_data_in_buffer_ > 0) return;   // Dropped : the CPU has not read the byte before
+   crc_.AddByteToCrc (assembled);
+   data_buffer_[0] = assembled;
+   nb_data_in_buffer_ = 1;
+   data_service_ticks_ = kDataServiceTicks;
+   rqm_ = true;
+}
+
+// The CRC of the data field is read, or the sector is written : end of the command or next sector (2C2 to 2EB, 328 to 335)
+void FDC::EndOfSector ()
+{
+   if (IsScan ())
+   {
+      if (de_ || or_)
+      {
+         EndExecution (1);
+      }
+      else if (scan_met_)
+      {
+         // The first sector that meets the condition ends the SCAN ; SH if it is equal
+         if (scan_equal_) status_2_ |= 0x08;
+         EndExecution (0);
+      }
+      else if (sector_cm_)
+      {
+         status_2_ |= 0x04;
+         EndExecution (0);
+      }
+      else
+      {
+         NextSector ();
+      }
+      return;
+   }
+   // READ TRACK goes on after a CRC error or a sector whose mark is not the one of the command, not after an overrun
+   if (or_ || (de_ && current_command_ != C_READ_TRACK))
+   {
+      EndExecution (1);
+   }
+   else if (sector_cm_ && current_command_ == C_READ_SECTOR)
+   {
+      EndExecution (0);
+   }
+   else
+   {
+      NextSector ();
+   }
+}
+
+// One cell of the disk for READ ID, READ (DELETED) DATA, READ TRACK, WRITE (DELETED) DATA and the SCANs : one program in the
+// uPD765 (microcode extracted from the die, https://github.com/dbalsom/uPD765 ; the addresses in the comments are its own)
+void FDC::DataCommandTick ()
+{
+   if (HandleIndexHole ()) return;
+
+   unsigned char mark = 0;
+   switch (current_command_phase_)
+   {
+   case R_LOAD_HEAD:
+      if (HandleLoadHead () == 1)
+      {
+         if (current_command_ == C_READ_TRACK) InitHandleFindIndexHole ();
+         else InitHandleSyncField ();
+      }
+      break;
+   case R_SKIP_BYTES:
+      if (HandleSkipBytes ())
+      {
+         index_latch_ = false;
+         InitHandleSyncField ();
+      }
+      break;
+   case R_FIND_SYNC_FIELD:
+      if (HandleSyncField ()) InitHandleIDAM ();
+      break;
+   case R_FIND_IDAM:
+   case R_FIND_ADRESS_MARK:
+   case R_FIND_IDAM_FOUND:
+   {
+      const int found = HandleIDAM (&mark);
+      if (found == 0) break;
+      if (found == 1 && mark == 0xFE)
+      {
+         id_mark_seen_ = true;
+         InitHandleCHRN ();
+      }
+      else
+      {
+         InitHandleSyncField ();
+      }
+      break;
+   }
+   case R_READ_CHRN:
+      if (HandleCHRN (&results_[3]) == 2) HandleId (&results_[3]);
+      break;
+   case R_CHECK_CRC:
+   {
+      const int crc = HandleCRC (read_sector_state_ == 1);
+      if (crc == 0) break;
+      if (read_sector_state_ == 0) HandleIdCrc (crc == 1);
+      else EndOfSector ();
+      break;
+   }
+   case R_FIND_DAM:
+      switch (HandleDataMark (&mark))
+      {
+      case 1:
+         HandleMark (mark);
+         break;
+      case 3:
+         // The first mark seen after the ID is not a data mark, or comes too late : MA, MD (FDCTOUT, real 6128)
+         ma_ = true;
+         status_2_ |= 0x01;
+         EndExecution (1);
+         break;
+      default:
+         break;
+      }
+      break;
+   case R_SKIP_DATA:
+      if (HandleSkipBytes ()) NextSector ();
+      break;
+   case R_READ_DATA:
+   {
+      unsigned char assembled = 0;
+      const int read = HandleReadData (&assembled, false);
+      if (read == 0) break;
+      HandleDataByte (assembled, read == 2);
+      if (read == 2) InitHandleCRC ();
+      break;
+   }
+   case R_PRE_DATA_WRITE:
+      // Sync data and data mark
+      if (HandlePreDataWrite () == 1) InitHandleWriteData ();
+      break;
+   case R_WRITE_DATA:
+   {
+      const int written = HandleWriteData ();
+      if (written == 2) InitHandleWriteCrc ();
+      else if (written == 3) or_ = true;
+      break;
+   }
+   case R_WRITE_CRC:
+      if (HandleWriteCrc () == 1) EndOfSector ();
+      break;
+   default:
+      break;
+   }
+}
+
+///////////////////////////////////////////
 // Read ID
 void FDC::ReadId() // 4a
 {
-   seek_end_ = false;
-   current_command_ = C_READ_ID;
-
-   // No Index Hole encounter
-   index_hole_encountered_ = 0;
-   status_0_ = status_2_ = 0;
-   ResetStatus1();
-   ma_ = true;
-
-   // US1 not connected ( -> Sphaira)
-   hu_ = parameters_[0]&0x3; // Drive number
-   current_drive_ = hu_&0x1; // Only one drive connected !
-   status_0_ = parameters_[0] & 0x07;
-   rqm_ = false;
-   DECODE_SIDE
-
-   if (!disk_[current_drive_].IsDiskReady())
-   {
-      // No disk
-      status_0_ = 0x48;
-      int i =0;
-      results_[i++] = status_0_; // m_Status0;
-      results_[i++] = status_1_;
-      results_[i++] = status_2_;
-      results_[i++] = tr_;// disk_[current_drive_].GetCurrentTrack() /*m_CurrentTrack*/; //TR;
-      results_[i++] = hd_;
-      results_[i++] = ls_;
-      results_[i++] = sz_;
-
-      interrupt_occured_ = true;
-      sz_ = 0;
-      dio_ = true; exm_ = false; rqm_ = true;
-      state_ = RESULT;
-      return;
-   }
-
-   status_1_ = 0x01;   // MA
-
-   // Begin the command, by finding IDAM
-   InitHandleSyncField ();
-   on_index_ = false;
-
-}
-
-void FDC::ReadIdTick ()
-{
-   unsigned char car_buffer;
-   // One more tick on the Read ID command
-   bool bOnIndex = disk_[current_drive_].IsHeadOnIndex ();
-   if ( bOnIndex && (!on_index_)/*disk_[current_drive_].IsHeadOnIndex ()*/ )
-   {
-      // Yes, increment counter.
-      ++index_hole_encountered_;
-
-      // Encountered twice ?
-      if (index_hole_encountered_ == 2)
-      {
-         // Missing Adress Mark, end of command.
-         //m_Status1 = 0x01;   // MA
-
-         status_0_ &= 0x7F;
-         status_0_ |= 0x40;
-
-         results_[0] = status_0_; // m_Status0;
-         results_[1] = status_1_;
-         results_[2] = status_2_;
-         // No ID read : C is the PCN, H and N stay as they were (FDCTOUT, real 6128 : &23 after a READ DATA with C = &12 on
-         // the track 35, &1F on the track 31)
-         results_[3] = tp_;
-         // Result phase
-         interrupt_occured_ = true;
-         dio_ = true; exm_ = false; rqm_ = true;
-         state_ = RESULT;
-         return;
-      }
-   }
-   if (!disk_[current_drive_].IsDiskReady())
-   {
-      // todo
-      // No disk
-      status_0_ = 0x48;
-      status_1_ = 0x00;
-      int i = 0;
-      results_[i++] = status_0_; // m_Status0;
-      results_[i++] = status_1_;
-      results_[i++] = status_2_;
-      results_[i++] = disk_[current_drive_].GetCurrentTrack() /*m_CurrentTrack*/; //TR;
-      results_[i++] = hd_;
-      results_[i++] = ls_;
-      results_[i++] = sz_;
-      interrupt_occured_ = true;
-      dio_ = true; exm_ = false; rqm_ = true;
-      state_ = RESULT;
-      sz_ = 0;
-      return;
-   }
-   //else
-   {
-      switch (current_command_phase_)
-      {
-      case R_FIND_SYNC_FIELD:
-         if ( HandleSyncField ())
-         {
-            InitHandleIDAM ();
-         }
-         break;
-      case R_FIND_IDAM:
-      case R_FIND_ADRESS_MARK:
-      case R_FIND_IDAM_FOUND:
-         switch ( HandleIDAM (&car_buffer) )
-         {
-         case 0: // Nothing to do
-            break;
-         case 1:
-            if ( car_buffer == 0xFE)
-            {
-               ma_ = false;
-               status_1_ &= (~0x1);    // At least one is found
-               InitHandleCHRN ();
-            }
-            else
-            {
-               InitHandleSyncField ();
-            }
-            break;
-         case 2:
-            InitHandleSyncField ();
-            break;
-         };
-         break;
-      case R_READ_CHRN:
-         {
-            switch (HandleCHRN ( &results_[3] ))
-            {
-            case 0:
-            case 1: // Nothing
-               break;
-            case 2: // Check CRC
-               // Update TR, HD, LS, Sz
-               tr_ = results_[3];
-               hd_ = results_[4];
-               sc_ = results_[5];
-               sz_ = results_[6];
-               InitHandleCRC ();
-               break;
-            case 3: // Error !? TODO ??
-               break;
-            }
-         }
-         break;
-      case R_CHECK_CRC:
-         {
-            unsigned int retCrc = HandleCRC ();
-            if (retCrc == 2)
-            {
-               // CRC error in the ID : READ ID gives "the first correct ID" (uPD765 datasheet), it goes on to the next one
-               // (FDCTOUT, real 6128 : on the track 15, whose first ID has a wrong CRC, READ ID always ends with ST0 = 0)
-               de_ = false;
-               InitHandleSyncField ();
-            }
-            else if (retCrc != 0)
-            {
-               // Let's have a return !
-               results_[0] = status_0_; // m_Status0;
-               results_[1] = status_1_;
-               results_[2] = status_2_;
-
-               interrupt_code_ = 0x0;
-               interrupt_occured_ = true;
-               HandleResult(R_S0 | R_S1 | R_S2 | R_TR | R_HD | R_LS | R_SZ);
-               state_ = RESULT;
-
-            }
-         }
-         break;
-      default:
-         // ERROR !
-         return;
-      }
-   }
-   on_index_ = bOnIndex;
+   StartDataCommand (C_READ_ID, false);
 }
 
 ///////////////////////////////////////////
 // cReadSector
 void FDC::ReadSector ()   // 6
 {
-   seek_end_ = false;
-   read_deleted_  = false;
-   current_command_ = C_READ_SECTOR;
-   nb_data_in_buffer_ = 0;
-   status_0_ = status_2_ = 0;
-   ResetStatus0();
-   ResetStatus1();
-
-   rqm_ = false;
-   dio_ = true;
-   //m_Status1 = 0x4;  // ND by default - No IDAM Found by default
-   nd_ = true;
-
-   // TODO : sanity check
-   DECODE_SIDE
-   status_0_ = parameters_[0] & 0x07;
-
-   hu_ = parameters_[0]&0x3; // Drive number
-   current_drive_ = hu_&0x1;
-   tr_ = parameters_[1] ;  // TR
-   hd_ = parameters_[2] ;  // HD
-   init_r_ = sc_ = parameters_[3] ;  // Sz
-   sc_array_[current_drive_&1] = sc_;
-
-   sz_ = parameters_[4] ;  // Sz
-   ls_ = parameters_[5] ;  // LS - EOT
-   gp_ = parameters_[6] ;  // NM
-   sl_ = parameters_[7] ;  // SL
-
-   if (!disk_[current_drive_].IsDiskReady())
-   {
-      interrupt_code_ = 0x1;
-      nd_ = false;
-      HandleResult (R_S0|R_S1|R_S2|R_TR|R_HD|R_LS|R_SZ);
-      sz_ = 0;
-      state_ = RESULT;
-      return;
-
-   }
-   read_track_ = false;
-   read_sector_state_ = 0;
-   id_mark_seen_ = false;
-   search_st2_ = 0;
-   index_hole_encountered_ = 0;
-   on_index_ = false;
-   InitHandleLoadHead ();
+   read_deleted_ = false;
+   TakeDataParameters ();
+   sc_array_[parameters_[0] & 0x1] = sc_;
+   StartDataCommand (C_READ_SECTOR, false);
 }
 
-void FDC::ReadSectorTick ()   // 6
+///////////////////////////////////////////
+// cReadTrack
+void FDC::ReadTrack ()
 {
-   // One more tick on the Read ID command
-   bool bOnIndex = disk_[current_drive_].IsHeadOnIndex ();
-   if ((bOnIndex && (!on_index_)) && current_command_phase_ == R_READ_DATA)
-   {
-      LOG("[[ ** INDEX ** ]]");
-      LOGEOL;
-   }
-
-   if (bOnIndex && (!on_index_) && current_command_phase_ == R_FIND_DAM && dam_bits_ > (kDamClose + 1) * 16)
-   {
-      // The index hole while the data mark is awaited, after the window closed : the sector is not found (FDCTOUT, real
-      // 6128 : an ID with no data field after it, track 30, or whose data mark came too early to be seen and is the last of
-      // the track, track 27 C9, give ND, ST2 = 0). In the window it changes nothing : the data field of the last sector may
-      // go over the index (MikeEtMoko_FaceA.raw, track 35, sector &45 : the hole is 36 bytes after the ID, the A1 next).
-      // PROVISIONAL : that the hole is only heard once the window closed is what fits the two, not measured (RealCpc P45).
-      on_index_ = bOnIndex;
-      nd_ = true;
-      ma_ = false;
-      status_2_ &= ~0x01;
-      do { READ_END(false) } while (false);
-      return;
-   }
-   if ( ( bOnIndex && (!on_index_)) && ( current_command_phase_ != R_READ_DATA/*read_sector_state_ == 0*/) )
-   {
-
-      // Yes, increment counter.
-      ++index_hole_encountered_;
-      // Encountered twice ?
-      if (index_hole_encountered_ >= 2)
-      {
-         if (!id_mark_seen_)
-         {
-            // Not one ID address mark in two turns : MA, not ND (uPD765 datasheet ; FDCTOUT, real 6128 : a track of 4E only,
-            // track 31, and FM sectors read by the MFM data separator, track 32, give ST1 = &01)
-            ma_ = true;
-            nd_ = false;
-         }
-         else
-         {
-            ma_ = false;
-            // WC and BC go with ND (uPD765 datasheet) : they tell why the sector was not found
-            if (nd_) status_2_ |= search_st2_;
-         }
-
-         interrupt_code_ = 0x1;
-
-
-         interrupt_occured_ = true;
-         HandleResult (R_S0|R_S1|R_S2|R_TR|R_HD|R_LS|R_SZ);
-         sz_ = 0;
-
-         // Missing Adress Mark, end of command.
-         //m_Status0 &= 0x7F;
-         //if (!read_track_) // TODO :check this ??
-         //m_Status0 |= 0x40;
-         /*
-         results_[0] = m_Status0; // m_Status0;
-         results_[1] = m_Status1;
-         results_[2] = m_Status2;
-         results_[3] = disk_[current_drive_].GetCurrentTrack () ; //TR;
-         //results_[3] = TR;
-         results_[4] = HD;
-         results_[5] = SC;
-         results_[6] = Sz;
-
-         */
-         // Result phase
-         on_index_ = bOnIndex;
-         state_ = RESULT;
-         return;
-      }
-   }
-   on_index_ = bOnIndex;
-   unsigned char car_buffer;
-   switch (current_command_phase_)
-   {
-   case R_FIND_INDEX_HOLE:
-      if (bOnIndex)
-      {
-         /*if (read_track_)
-         {
-         ++index_hole_encountered_;
-         }*/
-         InitHandleSyncField ();
-      }
-      break;
-      // Load the head
-   case R_LOAD_HEAD:
-      if (HandleLoadHead () == 1)
-      {
-         // Arrived : Check now the sector
-         index_hole_encountered_ = 0;
-         if (read_track_)
-         {
-            // Waiting for index hole
-            InitHandleFindIndexHole ();
-         }
-         else
-         {
-            InitHandleSyncField ();
-         }
-      }
-      break;
-
-      //case rFindSector:
-   case R_FIND_SYNC_FIELD:
-      if ( HandleSyncField ())
-      {
-         InitHandleIDAM ();
-      }
-      break;
-   case R_FIND_DAM:
-   case R_FIND_IDAM:
-   case R_FIND_ADRESS_MARK:
-   case R_FIND_IDAM_FOUND:
-      switch ((current_command_phase_ == R_FIND_DAM) ? HandleDataMark(&car_buffer) : HandleIDAM (&car_buffer) )
-      {
-      case 0: break;
-      case 3:
-         // The first mark seen after the ID is not a data mark, or comes too late : MA, MD (FDCTOUT, real 6128)
-         ma_ = true;
-         nd_ = false;
-         status_2_ |= 0x01;
-         READ_END(false);
-      case 1:
-
-         if (read_sector_state_ == 0 && car_buffer == 0xFE)
-         {
-            id_mark_seen_ = true;
-            InitHandleCHRN ();
-         }
-         else if (read_sector_state_ == 1 )
-         {
-            if (car_buffer == 0xF8 || car_buffer == 0xFB /*|| read_track_*/)
-            {
-               if (car_buffer == 0xF8 || car_buffer == 0xFB)
-               {
-                  status_2_ &= (~0x1);
-                  //m_Status1 &= (~0x1);
-                  ma_ = false;
-
-               }
-               // TODO : Rework this
-               // It seems the following behaviour is used :
-
-               // - If Read normal and F8, or Read deleted and Fb, same behaviour occurs :
-               if (((!read_deleted_ && car_buffer == 0xF8)
-                  || (read_deleted_ && car_buffer == 0xFB)
-                  )
-                  )
-               {
-                  status_2_ |= 0x40;      // Set control mark
-                  //  - If Sk = 1 : skip.
-                  if (sk_)
-                  {
-                     //
-                     if ( results_[5] == ls_)
-                     {
-                        //results_[5] = parameters_[3]; //
-                        READ_END(true);
-                     }
-                     else
-                     {
-                        // Seek next sector
-                        sc_++;
-                        sc_array_[current_drive_&1] = sc_;
-                        index_hole_encountered_ = 0;
-                        read_sector_state_ = 0;
-                        InitHandleSyncField ();
-                     }
-                  }
-                  else
-                  {
-                     //  - Otherwise, dont skip.
-                     status_2_ |= 0x40;      // Set control mark
-                     tc_ = true;
-                     //int size = 0x80<<(( Sz == 0 )?SL:Sz);
-                     int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                     data_to_return_ = DataBytesToTransfer();
-                     InitHandleReadData ( size );
-                  }
-               }
-               else
-               {
-                  // Normal behaviour
-                  //int size = 0x80<<(( Sz == 0 )?SL:Sz);
-                  int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                  data_to_return_ = DataBytesToTransfer();
-                  InitHandleReadData ( size );
-               }
-            }
-            else
-            {
-               // No adress mark here...
-               status_2_ |= 0x1;
-               READ_END(false);
-            }
-         }
-         else
-         {
-            read_sector_state_ = 0;
-            InitHandleSyncField ();
-
-         }
-         break;
-      case 2:
-         read_sector_state_ = 0;
-         InitHandleSyncField ();
-         break;
-
-      };
-      break;
-   case R_READ_CHRN:
-      {
-         switch (HandleCHRN ( &results_[3] ))
-         {
-         case 0:
-         case 1: // Nothing
-            break;
-         case 2: // Check CRC
-            // WC, BC : the C of every ID that goes by is compared with the one of the command, whatever its R (FDCTOUT, real
-            // 6128, track 18 : the R = C1 not found gives BC, set by the ID C2 whose C is FF). They are given with ND only.
-            if (results_[3] != tr_)
-            {
-               search_st2_ |= 0x10;
-               if (results_[3] == 0xFF) search_st2_ |= 0x02;
-            }
-            // Set the next phase, if CHRN are ok :
-            if (
-               results_[4] == hd_
-               && results_[5] == sc_
-               && results_[6] == sz_
-               )
-            {
-               if (results_[3] == tr_)
-               {
-                  nd_ = false;
-                  search_st2_ = 0;
-                  InitHandleCRC ();
-               }
-               else
-               {
-                  InitHandleSyncField ();
-               }
-            }
-            else // Otherwise, back to search of sync bytes
-            {
-               InitHandleSyncField ();
-            }
-
-            break;
-         case 3: // Error !? TODO ??
-            break;
-         }
-      }
-      break;
-   case R_CHECK_CRC:
-      {
-         unsigned int retCrc = HandleCRC (read_sector_state_==1);
-         if (retCrc != 0)
-         {
-            // Let's have a return !
-            results_[0] = status_0_; // m_Status0;
-            results_[1] = status_1_;
-            results_[2] = status_2_;
-
-            if (read_sector_state_ == 0)
-            {
-               if (retCrc == 2)
-               {
-                  // CRC error in the ID of the sector : the command ends, DE, no data (FDCTOUT, real 6128, track 15 :
-                  // &40 &20 &00 ; an ID with a wrong CRC that is not the one searched for is passed over)
-                  READ_END(false);
-               }
-               read_sector_state_ = 1; // DATA phase
-               InitHandleDataMark ();
-            }
-            else
-            {
-               // How to handle end of reading ?
-               //if ( (m_Status1 & 0x20) == 0x20 && !read_track_)
-               if (de_ && !read_track_)
-               {
-                  //results_[5] = parameters_[3]; //
-
-                  READ_END(false);
-               }
-               else
-                  if ((status_2_ & 0x40) == 0x40 && !sk_)
-                  {
-                     ls_ = sc_;
-                     READ_END(false);
-                  }
-                  else if ( results_[5] == ls_ && !read_track_)
-                  {
-                     // MT ?
-                     //if (m_MT && disk_[current_drive_].GetSide () == 0)
-                     if (mt_ && ((hd_ &1)== 0))
-                     {
-                        mt_ = false;
-                        nd_ = true;
-                        // Invert head
-                        // Read sector 0 to LS-first
-                        hd_ ++;
-                        // Invert side
-
-                        disk_[current_drive_].SetSide (disk_[current_drive_].GetSide()==0?1:0);
-
-                        if (init_r_ != 1 )force_nd_ = true;
-                        sc_ = 1;
-                        //LS = LS - m_InitR+SC;
-
-                        if (!read_track_ )
-                        {
-                           index_hole_encountered_ = 0;
-                        }
-                        read_sector_state_ = 0;
-                        InitHandleSyncField ();
-                     }
-                     else
-                     {
-                        if (or_)
-                        {
-                           READ_END(false);
-                        }
-                        else
-                        {
-                           READ_END(true);
-                        }
-                     }
-                  }
-                  else
-                  {
-                     // Seek next sector
-                     sc_++;
-                     nd_ = true;
-                     sc_array_[current_drive_&1] = sc_;
-                     if (!read_track_ )
-                     {
-                        index_hole_encountered_ = 0;
-                     }
-                     read_sector_state_ = 0;
-                     InitHandleSyncField ();
-                  }
-
-            }
-         }
-      }
-      break;
-
-
-   case R_READ_DATA:
-      {
-         {
-         unsigned char assembled = 0;
-         const int read_ret = HandleReadData (&assembled, false);
-         switch ( read_ret )
-         {
-         case 0:
-            break;
-         case 1:
-         case 2:
-            // A byte is assembled. Only the first data_to_return_ bytes go to the CPU (N = 0 : 80), the others are read
-            // for the CRC.
-            // PROVISIONAL (RealCpc README, P49) : the sequencer of the uPD765 loads the data register and the CRC checker
-            // with the assembled byte only when the previous one was read (DRQ / RQM down). A byte assembled while the
-            // previous one is still waiting is dropped : not offered, not checked, but counted in the sector length, so
-            // the data CRC of the sector is then wrong (DE + DD), without OR. OR comes from the service timer of the
-            // offered byte only (Tick, kDataServiceTicks). FDCTEMPS, real 6128, CPU loop reading a byte every 33 or 34 us :
-            // 489 / 463 bytes, ST1 &20, ST2 &20 ; every 35 us or more : OR, &10 &00.
-            if (data_to_return_ == 0)
-            {
-               crc_.AddByteToCrc (assembled);
-            }
-            else if ( nb_data_in_buffer_ > 0 )
-            {
-               // Dropped : the CPU has not read the byte before
-               --data_to_return_;
-            }
-            else
-            {
-               --data_to_return_;
-               crc_.AddByteToCrc (assembled);
-               data_buffer_[0] = assembled;
-               nb_data_in_buffer_ = 1;
-               data_service_ticks_ = kDataServiceTicks;
-               state_ = EXEC_PRECISE;
-               rqm_ = true;
-            }
-            if (read_ret == 1) break;
-            // CRC Check
-            InitHandleCRC ();
-            break;
-         }
-         }
-         break;
-   default:
-      // ERROR !
-      break;
-      }
-   }
+   read_deleted_ = false;
+   TakeDataParameters ();
+   // R is not used : the sectors are counted from 1, up to EOT (uPD765 microcode, 398)
+   if (StartDataCommand (C_READ_TRACK, false)) sc_ = 1;
 }
 
 ///////////////////////////////////////////
 // cSpecifySPDDMA
-// Time between two step pulses, in ticks of 2 us. The step timer counts SRT units of 8192 periods of the 4 MHz clock of the
-// CPC (a 13 bit prescaler : the 1 ms of the datasheet at 8 MHz is 2.048 ms here) : (16 - SRT) x 2.048 ms (FDCTEMPS, real
-// 6128 : SRT C, A, 8, 6 give 8.19, 12.29, 16.39, 20.48 ms a step)
-unsigned int FDC::StepTicks ()
-{
-   return step_rate_ * 1024;
-}
-
+// The step timer counts events of 8192 periods of the 4 MHz clock of the CPC (a 13 bit prescaler : the 1 ms of the datasheet
+// at 8 MHz is 2.048 ms here) : (16 - SRT) x 2.048 ms a step (FDCTEMPS, real 6128 : SRT C, A, 8, 6 give 8.19, 12.29, 16.39,
+// 20.48 ms)
 void FDC::SpecifySpdDma()
 {
-   // b 4..7 : steprate (16-n) units of 2.048 ms (StepTicks)
+   // b 4..7 : steprate (16-n) timer events
    unsigned char n = parameters_[0] >> 4;
    step_rate_ = (16-n);
    hut_ = parameters_[0] & 0x0F;
+   hlt_ = parameters_[1] & 0xFE;
    dma_disable_ = parameters_[1]&0x1;
 
    dma_disable_  = true;
 }
 
 ///////////////////////////////////////////
-// cSenseDriveState
+// SEEK, RECALIBRATE and the polling of the drives (uPD765 microcode, 02E to 0B0 and 14F to 186)
+//
+// The FDC keeps for each of its four drives a state, the present cylinder (PCN) and the cylinder to reach (NCN). Between two
+// commands, once the head unload time is over, every event of the internal timer serves the four drives : it steps the ones
+// that seek, several at a time if asked, and watches READY on the others. A command stops this service until its end.
 
-void FDC::SenseIntState () // 08
+// The cylinder to reach shares its register with C (drive 0), H (drive 1), N (drive 2) and EOT (drive 3) of the data commands
+unsigned char& FDC::TargetCylinder (unsigned int drive)
 {
-   status_0_ = 0;
-   current_command_ = C_SENSE_INT_STATE;
-   if (!disk_[current_drive_].IsDiskReady(true) && (recalibrate_ ))
+   switch (drive)
    {
-      if (recalibrate_)
-      {
-         // Not ready during seek :
-         // -
-         tp_ = 0;
-         time_ = 0;
-         interrupt_code_ = 0x1;
-         seek_end_ = true;
-         rw_command_ = true;
-         HandleResult(R_S0 | R_TP);
-         seek_end_ = false;
-         seek_track_ = false;
-         recalibrate_ = false;
-
-         busy_ = 0;
-
-#ifdef LOG_SENSE_INT
-         if (last_interrupt_result_ != results_[0])
-         {
-            LOGEOL;
-               LOG("Instruction : 08 - Result : ");
-            last_interrupt_result_ = results_[0];
-            LOGB(last_interrupt_result_);
-
-         }
-#endif
-
-         return;
-      }
+   case 0: return tr_;
+   case 1: return hd_;
+   case 2: return sz_;
+   default: return ls_;
    }
+}
 
-   if (!interrupt_occured_)
+void FDC::StartSeek (bool recalibrate, unsigned char cylinder)
+{
+   SelectDrive ();
+   rqm_ = false;
+   current_command_ = C_NONE;
+
+   unsigned char& state = drive_state_[hu_];
+   state = recalibrate ? (0xF0 | kDriveRecalibrate) : 0xF0;   // the first step is for the next event of the timer
+   if (recalibrate) pcn_[hu_] = 0;
+   TargetCylinder (hu_) = cylinder;
+   busy_ |= (1 << hu_);
+
+   if (!disk_[current_drive_].IsDiskReady ())
    {
-      //m_Status0 |= 0x80;
-      results_count_ = 1;
-
-      index_fdc_command_ = 0;
-
-      if (!disk_[current_drive_].IsDiskReady((!seek_track_)) && !seek_track_)
-      {
-         interrupt_code_ = 0x2;
-      }
-      else
-      {
-         interrupt_code_ = 0x2;
-      }
-      state_ = RESULT;
-
-      dio_ = true;
+      state = (state & ~kDriveRecalibrate) | kDriveInterrupt;
    }
    else
    {
-      busy_ = 0;
-      //interrupt_code_ = 0x0;
-      interrupt_occured_ = false;
-      state_ = RESULT;
-
-      dio_ = true;
-      recalibrate_ = false;
+      state |= kDriveReady;
+      if (pcn_[hu_] == cylinder)
+      {
+         state |= kDriveInterrupt;
+         return;
+      }
+      if (notifier_ != NULL)
+         notifier_->TrackChanged (recalibrate ? -disk_[current_drive_].GetCurrentTrack () : cylinder - pcn_[hu_]);
    }
+   head_loaded_ = false;
+   head_count_ = 0;
+}
 
-   if (seek_end_)
+void FDC::Recalib () // 07
+{
+   // 77 steps at most
+   StartSeek (true, 77);
+}
+
+void FDC::SeekTrackN()   // 0F
+{
+   // The FDC steps the head up to the cylinder asked for, whatever the disk holds (it only counts its step pulses). The drive
+   // stops the head at its mechanical stop (DiskGen). (FDCTOUT : SEEK 33 on a 33 track disk)
+   StartSeek (false, parameters_[1]);
+}
+
+void FDC::ServiceDrives ()
+{
+   for (unsigned int drive = 0; drive < 4; drive++)
    {
-      main_status_ &= ~0x0F;
+      unsigned char& state = drive_state_[drive];
+      DiskGen& disk = disk_[drive & 1];
+      const bool ready = disk.IsDiskReady ();
+      if ((busy_ & (1 << drive)) == 0)
+      {
+         // No seek : a change of READY gives an interrupt
+         if (ready != ((state & kDriveReady) != 0)) state = (state ^ kDriveReady) | kDriveInterrupt;
+         continue;
+      }
+      if (state & kDriveInterrupt) continue;   // the seek is over, not sensed yet
+      state += 0x10;
+      if ((state & 0xF0) != 0) continue;       // step period (16 - SRT events)
+      if (!ready)
+      {
+         // Not ready during the seek : it ends with NR
+         state = (state & ~kDriveReady) | kDriveInterrupt;
+         continue;
+      }
+      int step;
+      unsigned char& target = TargetCylinder (drive);
+      if (state & kDriveRecalibrate)
+      {
+         if (disk.IsTr0 ())
+         {
+            state = (state & ~kDriveRecalibrate) | kDriveInterrupt;
+            continue;
+         }
+         if (target-- == 0)
+         {
+            state |= kDriveInterrupt;          // EC
+            continue;
+         }
+         step = -1;
+      }
+      else
+      {
+         if (pcn_[drive] == target)
+         {
+            // The period of the last step is over : seek end (FDCTEMPS, real 6128 : n x SRT, plus the time up to the first event)
+            state |= kDriveInterrupt;
+            continue;
+         }
+         step = (target > pcn_[drive]) ? 1 : -1;
+         pcn_[drive] += step;
+      }
+      disk.SetCurrentTrack (disk.GetCurrentTrack () + step);
+      state |= (unsigned char)((16 - step_rate_) << 4);
    }
+   // The last drive served stays selected
+   selected_us_ = 3;
+}
 
-   if (ready_line_changed_)
+///////////////////////////////////////////
+// cSenseIntState
+void FDC::SenseIntState () // 08
+{
+   current_command_ = C_SENSE_INT_STATE;
+   for (unsigned int drive = 0; drive < 4; drive++)
    {
-      status_0_ &= (~0xE0);
-      status_0_ |= 0x0C0;
-      ready_line_changed_ = false;
-      //interrupt_code_ = 0x3;
-
+      unsigned char& state = drive_state_[drive];
+      if ((state & kDriveInterrupt) == 0) continue;
+      unsigned char st0 = (unsigned char)drive;
+      if (busy_ & (1 << drive))
+      {
+         st0 |= 0x20;                                      // seek end
+         if (state & kDriveRecalibrate) st0 |= 0x50;       // the track 0 is not found : EC
+      }
+      else
+      {
+         st0 |= 0xC0;                                      // READY has changed
+      }
+      if ((state & kDriveReady) == 0) st0 |= 0x48;
+      state &= ~kDriveInterrupt;
+      busy_ &= ~(1 << drive);
+      results_[0] = st0;
+      results_[1] = pcn_[drive];
+      return;
    }
-
-   const bool no_interrupt = (results_count_ == 1);
-   HandleResult( R_S0|R_TP);
    // No interrupt to report : the command is invalid, ST0 is exactly #80 (uPD765 datasheet), whatever the drive,
    // the side and the ready line. A program that empties the interrupts waits for this value (acid fdctest).
-   if (no_interrupt) results_[0] = 0x80;
-   seek_end_ = false;
-
-
-#ifdef LOG_SENSE_INT
-   if (last_interrupt_result_ != results_[0])
-   {
-      LOGEOL;
-         LOG("Instruction : 08 - Result : ");
-      last_interrupt_result_ = results_[0];
-      for (int i = 0; i < results_count_; i++)
-         LOGB(results_[i]);
-
-   }
-#endif
-
+   results_count_ = 1;
+   index_fdc_command_ = 0;
+   results_[0] = 0x80;
 }
+
 ///////////////////////////////////////////
 // cWriteSector
 void FDC::WriteSector ()
 {
-   seek_end_ = false;
-   write_deleted_  = false;
-   current_command_ = C_WRITE_SECTOR;
-   current_command_phase_ = R_LOAD_HEAD;
-   nb_data_in_buffer_ = 0;
-   status_0_ = status_2_ = 0;
-   ResetStatus1();
-
-   dio_ = false;
-   rqm_ = false;
-   nd_ = true;
-
-   state_ = EXEC_PRECISE;
-   // TODO : sanity check
-   DECODE_SIDE
-
-      status_1_ |= disk_[current_drive_].IsWriteProtected()?0x02:0;
-   status_0_ = parameters_[0] & 0x07;
-   hu_ = parameters_[0]&0x3; // Drive number
-   current_drive_ = hu_&0x1;
-   tr_ = parameters_[1] ;  // TR
-   hd_ = parameters_[2] ;  // HD
-   sc_ = parameters_[3] ;  // Sz
-   sc_array_[current_drive_&1] = sc_;
-   sz_ = parameters_[4] ;  // Sz
-   ls_ = parameters_[5] ;  // LS
-   gp_ = parameters_[6] ;  // NM
-   sl_ = parameters_[7] ;  // SL
-
-   if (!disk_[current_drive_].IsDiskReady())
-   {
-      // No disk
-      status_0_ = 0x48;
-      status_1_ = 0x00;
-      int i =0;
-      results_[i++] = status_0_; // m_Status0;
-      results_[i++] = status_1_;
-      results_[i++] = status_2_;
-      results_[i++] = disk_[current_drive_].GetCurrentTrack () /*m_CurrentTrack*/; //TR;
-      results_[i++] = hd_;
-      results_[i++] = ls_;
-      results_[i++] = sz_;
-      interrupt_occured_ = true;
-      dio_ = true; exm_ = false; rqm_ = true;
-      state_ = RESULT;
-      exm_ = false;
-      sz_ = 0;
-
-   }
-   else
-      if (disk_[current_drive_].IsWriteProtected())
-      {
-         // No disk
-         status_0_ = 0x80;
-         status_1_ = 0x02;
-         int i =0;
-         results_[i++] = status_0_; // m_Status0;
-         results_[i++] = status_1_;
-         results_[i++] = status_2_;
-         results_[i++] = disk_[current_drive_].GetCurrentTrack () /*m_CurrentTrack*/; //TR;
-         results_[i++] = hd_;
-         results_[i++] = ls_;
-         results_[i++] = sz_;
-         interrupt_occured_ = true;
-         dio_ = true; exm_ = false; rqm_ = true;
-         state_ = RESULT;
-         sz_ = 0;
-
-      }
-      /*if ( TR == 0x03  && current_drive_ == 1)
-      {
-      disk_[current_drive_].DumpTrack ( 0,3);
-      }*/
-
-}
-
-
-void FDC::WriteSectorTick ()
-{
-   // 1/ Look for proper sector
-   // 2/ Get ready to write something
-   // 3/ Write it
-   // 4/ Add CRC
-   // 5/ Finish command
-
-
-   // One more tick on the Write Sector command
-   bool bOnIndex = disk_[current_drive_].IsHeadOnIndex ();
-   if ( ( bOnIndex && (!on_index_))  )
-   {
-      // Yes, increment counter.
-      LOG( " Pos = 0 ->");
-      LOGB(disk_[current_drive_].GetPos());
-      LOG( " ");
-      LOG( "index_hole_encountered_++ ");
-      ++index_hole_encountered_;
-      // Encountered twice ?
-      if (index_hole_encountered_ == 2)
-      {
-         LOG( "index_hole_encountered_ == 2");
-         // Missing Adress Mark, end of command.
-         status_1_ |= 0x04;   // No Data
-         nd_ = true;
-
-         status_0_ &= 0x7F;
-         status_0_ |= 0x40;
-
-         results_[0] = status_0_; // m_Status0;
-         results_[1] = status_1_;
-         results_[2] = status_2_;
-
-         if (!nd_)
-         {
-            status_2_ &= ~0x2;
-         }
-         interrupt_code_ = 0x1;
-         interrupt_occured_ = true;
-         HandleResult(R_S0 | R_S1 | R_S2 | R_TR | R_HD | R_LS | R_SZ);
-
-         // Result phase
-         state_ = RESULT;
-         return;
-      }
-   }
-   if (!disk_[current_drive_].IsDiskReady())
-   {
-      // todo
-      // No disk
-      status_0_ = 0x48;
-      status_1_ = 0x00;
-      int i = 0;
-      results_[i++] = status_0_; // m_Status0;
-      results_[i++] = status_1_;
-      results_[i++] = status_2_;
-      results_[i++] = disk_[current_drive_].GetCurrentTrack() /*m_CurrentTrack*/; //TR;
-      results_[i++] = hd_;
-      results_[i++] = ls_;
-      results_[i++] = sz_;
-      interrupt_occured_ = true;
-      dio_ = true; exm_ = false; rqm_ = true;
-      state_ = RESULT;
-      sz_ = 0;
-      return;
-   }
-   on_index_ = bOnIndex;
-
-   unsigned char car_buffer;
-   switch (current_command_phase_)
-   {
-      // Load the head
-   case R_LOAD_HEAD:
-      if (HandleLoadHead () == 1)
-      {
-         LOG( "HandleLoadHead");
-         // Arrived : Check now the sector
-         index_hole_encountered_ = 0;
-         InitHandleSyncField ();
-      }
-      break;
-
-      //case rFindSector:
-   case R_FIND_SYNC_FIELD:
-      if ( HandleSyncField ())
-      {
-         LOG( "Sync");
-         InitHandleIDAM ();
-      }
-      break;
-   case R_FIND_IDAM:
-   case R_FIND_ADRESS_MARK:
-   case R_FIND_IDAM_FOUND:
-      switch ( HandleIDAM (&car_buffer) )
-      {
-      case 0: break;
-      case 1:
-         if (car_buffer == 0xFE)
-         {
-            LOG( "IDAM FE");
-            InitHandleCHRN ();
-         }
-         else
-         {
-            InitHandleSyncField ();
-         }
-         break;
-      case 2:
-         InitHandleSyncField ();
-         break;
-      };
-      break;
-   case R_READ_CHRN:
-      {
-         switch (HandleCHRN ( &results_[3] ))
-         {
-         case 0:
-         case 1: // Nothing
-            break;
-         case 2: // Check CRC
-            LOG( "CHRN");
-            LOGB (results_[3]);
-            LOGB (results_[4]);
-            LOGB (results_[5]);
-            LOGB (results_[6]);
-            LOGEOL;
-            // Set the next phase, if CHRN are ok :
-            if (
-               /*results_[3] == TR
-               &&*/ results_[4] == hd_
-               && results_[5] == sc_
-               && results_[6] == sz_
-               )
-            {
-               if (results_[3] == tr_)
-               {
-                  rqm_ = true;
-                  nd_ = false;
-                  ma_ = true;
-                  LOG("Trouve");
-                  status_1_ &= (~0x4); // Remove the ND flag
-                  InitHandleCRC();
-               }
-               else
-               {
-                  if (results_[3] == 0xFF)
-                  {
-                     // BC set !
-                     status_2_ |= 0x2;
-                  }
-                  // WC is set
-                  status_2_ |= 0x10;
-                  InitHandleSyncField();
-               }
-            }
-            else // Otherwise, back to search of sync bytes
-            {
-               LOG( "Next");
-               InitHandleSyncField ();
-            }
-
-            break;
-         case 3: // Error !? TODO ??
-            break;
-         }
-      }
-      break;
-   case R_CHECK_CRC:
-      {
-         unsigned int retCrc = HandleCRC (false);
-         if (retCrc != 0)
-         {
-            // Let's have a return !
-            results_[0] = status_0_; // m_Status0;
-            results_[1] = status_1_;
-            results_[2] = status_2_;
-
-            InitHandlePreDataWrite ();
-         }
-      }
-      break;
-   case R_PRE_DATA_WRITE:
-      {
-         // Write sync data and DAM before real datas
-         switch ( HandlePreDataWrite ())
-         {
-         case 0: break;
-         case 1: // Next state
-            InitHandleWriteData ();
-            break;
-         }
-
-      }
-      break;
-   case R_WRITE_DATA:
-      {
-         // Write sync data and DAM before real datas
-         switch ( HandleWriteData ())
-         {
-         case 0: break;
-         case 1: // Next byte
-            break;
-
-         case 2: // Write CRC
-            InitHandleWriteCrc ();
-            break;
-         case 3:
-            // Error !
-            // Overrun
-            status_1_ |= 0x10;
-            or_ = true;
-            /*
-            int i = 0;
-            m_Status1 |= 0x10;
-            results_[i++] = m_Status0|0x40;
-            results_[i++] = m_Status1;
-            results_[i++] = m_Status2;
-            results_[i++] = TR;
-            results_[i++] = HD;
-            results_[i++] = LS;
-            results_[i++] = Sz;
-            interrupt_occured_ = true;
-            m_DIO = true; m_EXM = false; m_RQM = true;
-            state_ = RESULT;
-            */
-            break;
-         }
-      }
-      break;
-   case R_WRITE_CRC:
-      {
-         switch ( HandleWriteCrc () )
-         {
-         case 0: break;
-         case 1: // end of CRC : Next track ?
-            if ( (status_1_ & 0x20) == 0x20)
-            {
-               READ_END(false);
-            }
-            else if ( results_[5] == ls_)
-            {
-
-               if (mt_ && ((hd_ & 1) == 0))
-               {
-                  mt_ = false;
-                  nd_ = true;
-                  // Invert head
-                  // Read sector 0 to LS-first
-                  hd_++;
-                  // Invert side
-
-                  disk_[current_drive_].SetSide(disk_[current_drive_].GetSide() == 0 ? 1 : 0);
-
-                  if (init_r_ != 1)force_nd_ = true;
-                  sc_ = 1;
-                  //LS = LS - m_InitR+SC;
-
-                  index_hole_encountered_ = 0;
-                  read_sector_state_ = 0;
-                  rqm_ = false;
-                  InitHandleSyncField();
-               }
-               else
-               {
-                  // Yes : EOT encountered
-
-                  // S0 S1 S2 TR HD LS Sz
-                  int i = 0;
-
-                  // TEST : At the end of a successful read/write command, the program should send a Terminal Count (TC) signal to the FDC.
-                  // However, in the CPC the TC pin isn't connected to the I/O bus, making it impossible for the program to confirm a correct operation.
-                  // For that reason, the FDC will assume that the command has failed, and it'll return both Bit 6 in Status Register 0 and Bit 7 in Status Register 1 set.
-                  // The program should ignore this error message.
-                  status_0_ |= 0x40; // Instruction achevée - TA : No TC on CPC
-                  if( !or_)
-                     status_1_ |= 0x80;
-                  results_[i++] = status_0_;
-                  results_[i++] = status_1_;
-                  results_[i++] = status_2_;
-
-                  results_[i++] = tr_;
-                  results_[i++] = hd_;
-                  results_[i++] = sc_; // parameters_[3]; //LS;
-                  results_[i++] = sz_;
-
-                  // TODO : Add a question mark about the writability of disk ?
-                  interrupt_occured_ = true;
-                  dio_ = true; exm_ = false; rqm_ = true;
-                  state_ = RESULT;
-               }
-            }
-            else
-            {
-               // Seek next sector
-               sc_++;
-               sc_array_[current_drive_&1] = sc_;
-               index_hole_encountered_ = 0;
-               rqm_ = false;
-               InitHandleSyncField ();
-            }
-            break;
-         case 2: // Error....
-            break;
-         }
-      }
-      break;
-   default:
-      break;
-   }
+   write_deleted_ = false;
+   TakeDataParameters ();
+   sc_array_[parameters_[0] & 0x1] = sc_;
+   StartDataCommand (C_WRITE_SECTOR, true);
 }
 
 ///////////////////////////////////////////
-// cRecalib
-void FDC::Recalib () // 07
-{
-   status_0_ = parameters_[0] & 0x07;
-   hu_ = parameters_[0]&0x3; // Drive number
-   current_drive_ = hu_&0x1;
-   rqm_ = false;
-   DECODE_SIDE
-
-      recalibrate_ = true;
-   //if (notifier_ != NULL) notifier_->TrackChanged(disk_[current_drive_].GetCurrentTrack());
-
-   if (disk_[current_drive_].IsDiskReady(true))
-   {
-      //disk_[current_drive_].Recalib ();
-   }
-
-   tp_ = disk_[current_drive_].GetCurrentTrack();
-   /*TP = 0; // Force it !*/
-   track_seeded_ = 0;
-   time_ = 200; // to check
-
-   /*m_Status3 = (TP == 0)?0x10:0; // track 0 we are
-   m_Status3 |= disk_[current_drive_].IsWriteProtected()?0x40:0;
-
-   m_Status0  &= ~(0xC0);
-   m_Status0  |= 0x20;
-   if (!disk_[current_drive_].IsDiskReady(true))
-   {
-      m_bRecal = false;
-      interrupt_code_ = 0x1;
-      //m_Status0  |= 0x40 | NR;
-      //interrupt_code_ = 0x1;
-      //m_bSeekEnd = false;
-
-   }
-   else
-   {
-      m_bRecal = true;
-      m_CB = false;
-      m_Status3 |= 0x20; // ready
-      interrupt_code_ = 0x00;
-   }
-   m_Time = 200; // to check
-   m_CB = true;
-
-   m_bSeekEnd = true;
-   interrupt_occured_ = true;
-
-   */
-   //m_Busy = (1<<current_drive_);
-
-   if (tp_ == track_seeded_)
-   {
-      disk_[current_drive_].SetCurrentTrack(track_seeded_);
-
-      status_0_ |= 0x20; // Seek end
-      interrupt_code_ = 0x00;
-      interrupt_occured_ = true;
-      seek_end_ = true;
-      seek_track_ = false;
-
-   }
-   else
-   {
-      // Count to new track :
-      // Step speed * nb tracks
-      busy_ = ((0x1) << current_drive_); // Seek end
-                                          //m_MainStatus |= ((0x1)<<current_drive_); // Seek end
-
-
-                                          // TROP LONG : Pas ok pour blood !
-                                          // "If the time to write 3 bytes of seek command exceed 150us, the timing between the first two step pulses may be shorter
-                                          // than set  in the specify command by as much as 1 ms"
-      move_size_ = (track_seeded_ > tp_) ? 1 : -1;
-      step_count_ = abs(track_seeded_ - tp_);
-      seek_count_ = kSeekStartTicks;
-
-
-      if (notifier_ != NULL) notifier_->TrackChanged(track_seeded_ - tp_);
-
-      if (!disk_[current_drive_].IsDiskReady())
-      {
-         cb_ = true;
-         time_ = 200; // to check !
-                       //m_Status0  |= 0x40 | NR;
-                       //interrupt_code_ = 0x1;
-                       //m_bSeekEnd = false;
-         interrupt_code_ = 0x1;
-         seek_end_ = true;
-         interrupt_occured_ = true;
-         seek_cmd_ = false;
-
-      }
-      else
-      {
-         cb_ = false;
-         time_ = 200;
-         status_3_ |= 0x20; // ready
-         interrupt_occured_ = false;
-         seek_end_ = false;
-         seek_track_ = true;
-         rw_command_ = false;
-         seek_cmd_ = true;
-         interrupt_code_ = 0x2; // Not interrupted !
-      }
-   }
-   cb_ = true;
-   current_command_ = C_NONE;
-   state_ = RESULT;
-}
-
-
-///////////////////////////////////////////
-// cSenseIntState
+// cSenseDriveState
 void FDC::SenseDriveState () // 4
 {
-   //DECODE_SIDE
+   current_command_ = C_SENSE_DRIVE_STATE;
+   SelectDrive ();
    HandleResult ( R_S3 );
-   /*
-   // Unit select, Head adress
-   m_Status3 = parameters_[0]&0x7;
-   HU = parameters_[0]&0x1;
-   current_drive_ = HU&0x3;
-   m_Status3 |= disk_[current_drive_].IsWriteProtected()?0x40:0;
-
-   // 2 side (0 = yes, 1 = no)
-
-   // Track 0
-   m_Status3 |= (TP == 0)?0x10:0;
-
-   // Ready : only if a disk is present - NOT : don't try this, otherwise empty disk will not be recognized
-   m_Status3 |= (disk_[current_drive_].IsDiskPresent())?0x20:0;
-   //m_Status3 |= 0x20;   // Set to 0 if not drive B is present. - TODO :Handle existence or not of drive B.
-
-   m_Status3 |= (!disk_[current_drive_].IsDiskPresent())?0x80:0;
-   //m_Status3 = 0x10;
-
-   // Write protected
-   // Fault
-
-   results_[0] = m_Status3;*/
 }
 
 ///////////////////////////////////////////
@@ -2441,74 +1685,25 @@ void FDC::RdDeletedSec()
 // cFormatTrack
 void FDC::FormatTrack()
 {
-
-   current_command_ = C_FORMAT_TRACK;
-   current_command_phase_ = R_LOAD_HEAD;
-   nb_data_in_buffer_ = 0;
-   status_0_ = status_2_ = 0;
-   ResetStatus1();
-   dio_ = false;
-   rqm_ = false;
-   exm_ = true;
-   // HU Sz NM GP FB
-
-   status_0_ = parameters_[0] & 0x07;
-   hu_ = parameters_[0]&0x3; // Drive number
-   current_drive_ = hu_&1;
-   DECODE_SIDE
-      sz_ = parameters_[1] ;  // Sz
-   nm_ = parameters_[2] ;  // NM
-   gp_ = parameters_[3] ;  // GP
-   fb_ = parameters_[4] ;  // FB
-
+   sz_ = parameters_[1] ;  // N
+   ls_ = parameters_[2] ;  // SC
+   gp_ = parameters_[3] ;  // GPL
+   fb_ = parameters_[4] ;  // D
    format_sector_count_ = 0;
    format_index_seen_ = false;
-
-   status_1_ |= disk_[current_drive_].IsWriteProtected()?0x02:0;
-
-   disk_[current_drive_].SetWrite( tp_);
-
-   if (!disk_[current_drive_].IsDiskReady())
-   {
-      // No disk
-      status_0_ = 0x48;
-      status_1_ = 0x00;
-      int i =0;
-      results_[i++] = status_0_; // m_Status0;
-      results_[i++] = status_1_;
-      results_[i++] = status_2_;
-      // As a FORMAT done, with the track for C as no ID is given (acid fdctest, "format (not ready)" : &14 04 01 02 for
-      // N = 2, SC = 1 on the track 20)
-      results_[i++] = disk_[current_drive_].GetCurrentTrack () /*m_CurrentTrack*/; //TR;
-      results_[i++] = (unsigned char)(1 << (sz_ & 0x07));
-      results_[i++] = nm_;
-      results_[i++] = sz_;
-      interrupt_occured_ = true;
-      dio_ = true; exm_ = false; rqm_ = true;
-      state_ = RESULT;
-      sz_ = 0;
-   }
+   // H holds 2^N, on 8 bits, the data length counter
+   hd_ = (sz_ < 8) ? (unsigned char)(1 << sz_) : 0;
+   // Not ready : as a FORMAT done (acid fdctest, "format (not ready)" : &14 04 01 02 for N = 2, SC = 1 on the track 20)
+   sc_ = ls_;
+   if (StartDataCommand (C_FORMAT_TRACK, true))
+      disk_[current_drive_].SetWrite (disk_[current_drive_].GetCurrentTrack ());
 }
 
 void FDC::FormatTrackTick ()
 {
    if (!disk_[current_drive_].IsDiskReady())
    {
-      // No disk
-      status_0_ = 0x48;
-      status_1_ = 0x00;
-      int i = 0;
-      results_[i++] = status_0_; // m_Status0;
-      results_[i++] = status_1_;
-      results_[i++] = status_2_;
-      results_[i++] = disk_[current_drive_].GetCurrentTrack() /*m_CurrentTrack*/; //TR;
-      results_[i++] = (unsigned char)(1 << (sz_ & 0x07));
-      results_[i++] = nm_;
-      results_[i++] = sz_;
-      interrupt_occured_ = true;
-      dio_ = true; exm_ = false; rqm_ = true;
-      state_ = RESULT;
-      sz_ = 0;
+      EndNotReady ();
       return;
    }
 
@@ -2551,26 +1746,11 @@ void FDC::FormatTrackTick ()
       case 1: // Next
          if (next_phase_ == MFM_END)
          {
-            int i = 0;
-            status_0_ |= 0;//0x40; // Instruction achevée
-            results_[i++] = status_0_;
-            results_[i++] = status_1_;
-            results_[i++] = status_2_;
-
-            // C H R N of the result : "no meaning" for the datasheet. A real 6128 gives C = the PCN, the cylinder the head
-            // is on (FDCTOUT : IDs with C = &0A written on the track 33 give &21 ; FDCRES, track 20 with IDs C = &14, could
-            // not tell them apart), H = 2^N (the sector length in units of 128 bytes : 01 02 04 08 10, FDCRES), R = the
-            // number of sectors formatted, N = N. PROVISIONAL for H (RealCpc P48) : the register is taken as reused by the byte count,
-            // not documented.
-            results_[i++] = tp_;
-            results_[i++] = (unsigned char)(1 << (sz_ & 0x07));
-            results_[i++] = format_sector_count_;
-            results_[i++] = sz_;
-
-            // Write disk !
-            interrupt_occured_ = true;
-            dio_ = true; exm_ = false; rqm_ = true;
-            state_ = RESULT;
+            // C H R N of the result (uPD765 microcode, 336, 395) : the registers as FORMAT leaves them. C is not used : the C of
+            // the last command or, on the drive 0, the cylinder of the last SEEK, which is kept in the same register (FDCTOUT :
+            // IDs with C = &0A written on the track 33 give &21) ; H holds the data length, 2^N ; R counts the sectors.
+            sc_ = (unsigned char)format_sector_count_;
+            EndExecution (or_ ? 1 : 0);
             break;
          }
          else
@@ -2589,135 +1769,6 @@ void FDC::FormatTrackTick ()
    }
 }
 
-///////////////////////////////////////////
-// cSeekTrackN
-void FDC::SeekTrackN()   // 0F
-{
-   //unsigned char track;
-   //m_CurrentCommand = cSeekTrack;
-   recalibrate_ = false;
-   status_0_ = parameters_[0] & 0x07;
-   rqm_ = false;
-   recalibrate_ = false;
-   hu_ = parameters_[0]&0x3;
-   current_drive_ = hu_&1;
-   DECODE_SIDE
-   busy_ |= (1 << current_drive_);
-
-      if ( seek_track_ && track_seeded_ == parameters_[1])
-      {
-         // Already seeking this track !
-         return;
-      }
-
-      // NCN : the FDC steps the head up to it, whatever the disk holds (it only counts its step pulses). The drive stops the
-      // head at its mechanical stop (DiskGen). Before, the NCN was cut to the last track of the image (FDCTOUT : SEEK 33 on
-      // a 33 track disk stayed on the track 32)
-      track_seeded_ = parameters_[1]; // TP
-
-      tp_ = disk_[current_drive_].GetCurrentTrack ();
-      if ( tp_ == track_seeded_)
-      {
-         disk_[current_drive_].SetCurrentTrack( track_seeded_);
-
-         status_0_ |= 0x20; // Seek end
-         interrupt_code_ = 0x00;
-         interrupt_occured_ = true;
-         seek_end_ = true;
-         seek_track_ = false;
-
-      }
-      else
-      {
-         // Count to new track :
-         // Step speed * nb tracks
-         busy_ = ((0x1)<<current_drive_); // Seek end
-         //m_MainStatus |= ((0x1)<<current_drive_); // Seek end
-
-
-         // TROP LONG : Pas ok pour blood !
-         // "If the time to write 3 bytes of seek command exceed 150us, the timing between the first two step pulses may be shorter
-         // than set  in the specify command by as much as 1 ms"
-         move_size_ = (track_seeded_ > tp_) ? 1 : -1;
-         step_count_ = abs(track_seeded_ - tp_);
-         seek_count_ = kSeekStartTicks;
-
-
-         if (notifier_ != NULL) notifier_->TrackChanged(track_seeded_ - tp_);
-
-         if (!disk_[current_drive_].IsDiskReady(/*true*/))
-         {
-            cb_ = true;
-            time_ = 200; // to check !
-            //m_Status0  |= 0x40 | NR;
-            interrupt_code_ = 0x1;
-            //m_bSeekEnd = false;
-            interrupt_code_ = 0x1;
-            seek_end_ = true;
-            interrupt_occured_ = true;
-            seek_cmd_ = false;
-            return;
-         }
-         else
-         {
-            status_3_ |= 0x20; // ready
-            interrupt_occured_ = false;
-            seek_end_ = false;
-            seek_track_ = true;
-            rw_command_ = false;
-            seek_cmd_ = true;
-            interrupt_code_ = 0x2; // Not interrupted !
-         }
-      }
-      cb_ = true;
-      current_command_ = C_NONE;
-}
-
-void FDC::SeekTrackNTick()   // 0F
-{
-   if (--seek_count_ != 0) return;
-
-   if (track_seeded_ != tp_)
-   {
-      // A step pulse starts the step period : the head is on the next track at once, the FDC then waits for the end of the
-      // period (FDCTEMPS, real 6128 : n x SRT + 1.5 ms ; Titan : its loader sends READ 7.7 ms after a one track SEEK with
-      // SRT = A, before the end of the period, and the real 6128 reads the new track). Before, the head moved at the end.
-      tp_ += move_size_;
-      disk_[current_drive_].SetCurrentTrack(tp_);
-      if (!disk_[current_drive_].IsDiskReady())
-      {
-         // Not ready during the seek : NR, the command ends with IC = 01 (uPD765 datasheet, SEEK). Before, the step counter
-         // was left at 0 and the seek never ended (Basun : SEEK 38 from 39 while the motor spins up, looped on SEEK)
-         seek_not_ready_ = true;
-         interrupt_occured_ = true;
-         seek_end_ = true;
-         seek_track_ = false;
-         interrupt_code_ = 0x01;
-         if (state_ != EXEC && state_ != EXEC_PRECISE && state_ != TIMING_BEFORE && state_ != TIMING_AFTER) rqm_ = true;
-         return;
-      }
-      seek_count_ = StepTicks ();
-      return;
-   }
-
-   // End of the last step period : seek end
-   interrupt_occured_ = true;
-   seek_end_ = true;
-   seek_track_ = false;
-   interrupt_code_ = 0x00;
-   // A READ / WRITE accepted after the last step pulse may be running : its own request line stays as it is
-   if (state_ != EXEC && state_ != EXEC_PRECISE && state_ != TIMING_BEFORE && state_ != TIMING_AFTER) rqm_ = true;
-}
-
-// SEEK, RECALIBRATE : step pulses still to send. No other command can be issued while the FDC sends them (uPD765
-// datasheet, SEEK) ; after the last one, during the end of its step period, a READ / WRITE is taken (Titan)
-bool FDC::StepPulsesPending ()
-{
-   return seek_track_ && tp_ != track_seeded_;
-}
-
-
-
 bool CompareEqual (unsigned char Dfdd, unsigned char Dproc){ return Dfdd == Dproc;}
 bool CompareInfEqual (unsigned char Dfdd, unsigned char Dproc){ return Dfdd <= Dproc;}
 bool CompareSupEqual (unsigned char Dfdd, unsigned char Dproc){ return Dfdd >= Dproc;}
@@ -2728,8 +1779,6 @@ void FDC::ScanEqual()
 {
    scan_func_ = CompareEqual;
    current_command_ = C_SCAN_EQUAL;
-
-   status_0_ = parameters_[0] & 0x07;
    Scan ();
 }
 
@@ -2753,897 +1802,12 @@ void FDC::ScanHighOrEqual()
 
 void FDC::Scan()
 {
-   seek_end_ = false;
-   read_deleted_  = false;
-   
-   nb_data_in_buffer_ = 0;
-   status_0_ = status_2_ = 0;
-   ResetStatus0();
-   ResetStatus1();
-
-   rqm_ = false;
-   dio_ = false;
-   nd_ = true;
-
-   DECODE_SIDE
-   status_0_ = parameters_[0] & 0x07;
-
-   hu_ = parameters_[0]&0x3; // Drive number
-   current_drive_ = hu_&0x1;
-   tr_ = parameters_[1] ;  // TR
-   hd_ = parameters_[2] ;  // HD
-   init_r_ = sc_ = parameters_[3] ;  // Sz
-   sc_array_[current_drive_&1] = sc_;
-
-   sz_ = parameters_[4] ;  // Sz
-   ls_ = parameters_[5] ;  // EOT
-   gp_ = parameters_[6] ;  // NM
-   stp_ = parameters_[7] ;  // STP !
-
-   if (!disk_[current_drive_].IsDiskReady())
-   {
-      interrupt_code_ = 0x1;
-      nd_ = false;
-      HandleResult (R_S0|R_S1|R_S2|R_TR|R_HD|R_LS|R_SZ);
-      sz_ = 0;
-      // SCAN writes to the FDC (DIO = 0) : back to a read for the result phase
-      dio_ = true; exm_ = false; rqm_ = true;
-      state_ = RESULT;
-      return;
-
-   }
-   tc_ = true;
-   read_sector_state_ = 0;
-   index_hole_encountered_ = 0;
-   InitHandleLoadHead ();
+   const Commands command = current_command_;
+   read_deleted_ = false;
+   TakeDataParameters ();   // STP takes the place of DTL
+   sc_array_[parameters_[0] & 0x1] = sc_;
+   StartDataCommand (command, false);
 }
-
-void FDC::ScanTick()
-{
-   bool bOnIndex = disk_[current_drive_].IsHeadOnIndex ();
-   if ( ( bOnIndex && (!on_index_))  )
-   {
-      if (read_sector_state_ == 0)
-      {
-         // Otherwise
-         // Yes, increment counter.
-         ++index_hole_encountered_;
-
-         // Handle EOT in case we have already found the first sector (at least)
-         // TODO
-
-         // Encountered twice ?
-         if (index_hole_encountered_ >= 2)
-         {
-            if (!nd_)
-            {
-               status_2_ &= ~0x2;
-            }
-
-            interrupt_code_ = 0x1;
-
-            interrupt_occured_ = true;
-            HandleResult (R_S0|R_S1|R_S2|R_TR|R_HD|R_LS|R_SZ);
-            sz_ = 0;
-
-            // Result phase
-            on_index_ = bOnIndex;
-            dio_ = true; exm_ = false; rqm_ = true;
-            state_ = RESULT;
-            return;
-         }
-      }
-      else
-      {
-         tc_ = false;
-      }
-   }
-
-
-   on_index_ = bOnIndex;
-   unsigned char car_buffer;
-   switch (current_command_phase_)
-   {
-   case R_FIND_INDEX_HOLE:
-      if (bOnIndex)
-      {
-         /*if (read_track_)
-         {
-         ++index_hole_encountered_;
-         }*/
-         InitHandleSyncField ();
-      }
-      break;
-      // Load the head
-   case R_LOAD_HEAD:
-      if (HandleLoadHead () == 1)
-      {
-         // Arrived : Check now the sector
-         index_hole_encountered_ = 0;
-         if (read_track_)
-         {
-            // Waiting for index hole
-            InitHandleFindIndexHole ();
-         }
-         else
-         {
-            InitHandleSyncField ();
-         }
-      }
-      break;
-
-      //case rFindSector:
-   case R_FIND_SYNC_FIELD:
-      if ( HandleSyncField ())
-      {
-         InitHandleIDAM ();
-      }
-      break;
-   case R_FIND_IDAM:
-   case R_FIND_ADRESS_MARK:
-   case R_FIND_IDAM_FOUND:
-      switch ( HandleIDAM (&car_buffer) )
-      {
-      case 0: break;
-      case 1:
-
-         if (read_sector_state_ == 0 && car_buffer == 0xFE)
-         {
-            InitHandleCHRN ();
-         }
-         else if (read_sector_state_ == 1 )
-         {
-            if (car_buffer == 0xF8 || car_buffer == 0xFB /*|| read_track_*/)
-            {
-               if (car_buffer == 0xF8 || car_buffer == 0xFB)
-               {
-                  status_2_ &= (~0x1);
-                  //m_Status1 &= (~0x1);
-                  ma_ = false;
-
-               }
-               // TODO : Rework this
-               // It seems the following behaviour is used :
-
-               // - If Read normal and F8, or Read deleted and Fb, same behaviour occurs :
-               if (((!read_deleted_ && car_buffer == 0xF8)
-                  || (read_deleted_ && car_buffer == 0xFB)
-                  )
-                  )
-               {
-                  status_2_ |= 0x40;      // Set control mark
-                  //  - If Sk = 1 : skip.
-                  if (sk_)
-                  {
-                     //
-                     if ( results_[5] == ls_)
-                     {
-                        //results_[5] = parameters_[3]; //
-                        READ_END(true);
-                     }
-                     else
-                     {
-                        // Seek next sector
-                        sc_++;
-                        sc_array_[current_drive_&1] = sc_;
-                        index_hole_encountered_ = 0;
-                        read_sector_state_ = 0;
-                        InitHandleSyncField ();
-                     }
-                  }
-                  else
-                  {
-                     //  - Otherwise, dont skip.
-                     status_2_ |= 0x40;      // Set control mark
-                     tc_ = true;
-                     //int size = 0x80<<(( Sz == 0 )?SL:Sz);
-                     int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8 )));
-                     data_to_return_ = DataBytesToTransfer();
-                     InitHandleReadData ( size );
-                  }
-               }
-               else
-               {
-                  // Normal behaviour
-                  //int size = 0x80<<(( Sz == 0 )?SL:Sz);
-                  int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                  data_to_return_ = DataBytesToTransfer();
-                  //int size = (Sz == 0) ? SL : (0x80 << Sz);
-                  InitHandleReadData ( size );
-               }
-            }
-            else
-            {
-               // No adress mark here...
-               status_2_ |= 0x1;
-               READ_END(false);
-            }
-         }
-         else
-         {
-            read_sector_state_ = 0;
-            InitHandleSyncField ();
-
-         }
-         break;
-      case 2:
-         read_sector_state_ = 0;
-         InitHandleSyncField ();
-         break;
-
-      };
-      break;
-   case R_READ_CHRN:
-      {
-         switch (HandleCHRN ( &results_[3] ))
-         {
-         case 0:
-         case 1: // Nothing
-            break;
-         case 2: // Check CRC
-            // Check WC and BC flags of status 2
-            // Set the next phase, if CHRN are ok :
-            if (
-               results_[4] == hd_
-               && results_[5] == sc_
-               && results_[6] == sz_
-               )
-            {
-               if (results_[3] == tr_)
-               {
-                  //m_Status1 &= (~0x4); // Remove the ND flag
-                  nd_ = false;
-                  //m_Status1 |= 0x1;
-                  ma_ = true;
-
-                  rqm_ = true;
-                  status_2_ |= 0x08;
-                  InitHandleCRC ();
-               }
-               else
-               {
-                  if (results_[3] == 0xFF)
-                  {
-                     // BC set !
-                     status_2_ |= 0x2;
-                  }
-                  // WC is set
-                  status_2_ |= 0x10;
-
-                  InitHandleSyncField ();
-               }
-            }
-            else // Otherwise, back to search of sync bytes
-            {
-               InitHandleSyncField ();
-            }
-
-            break;
-         case 3: // Error !? TODO ??
-            break;
-         }
-      }
-      break;
-   case R_CHECK_CRC:
-      {
-         unsigned int retCrc = HandleCRC (read_sector_state_==1);
-         if (retCrc != 0)
-         {
-            // Let's have a return !
-            results_[0] = status_0_; // m_Status0;
-            results_[1] = status_1_;
-            results_[2] = status_2_;
-
-            if (read_sector_state_ == 0)
-            {
-               read_sector_state_ = 1; // DATA phase
-               InitHandleSyncField ();
-            }
-            else
-            {
-               // How to handle end of reading ?
-               //if ( (m_Status1 & 0x20) == 0x20 && !read_track_)
-               if (de_)
-               {
-                  //results_[5] = parameters_[3]; //
-
-                  READ_END(false);
-               }
-               else
-                  if ((status_2_ & 0x40) == 0x40 && !sk_)
-                  {
-                     ls_ = sc_;
-                     READ_END(false);
-                  }
-                  else if ( results_[5] == ls_)
-                  {
-                     // MT ?
-                     //if (m_MT && disk_[current_drive_].GetSide () == 0)
-                     if (mt_ && ((hd_ &1)== 0))
-                     {
-                        mt_ = false;
-                        nd_ = true;
-                        // Invert head
-                        // Read sector 0 to LS-first
-                        hd_ ++;
-                        // Invert side
-
-                        disk_[current_drive_].SetSide (disk_[current_drive_].GetSide()==0?1:0);
-
-                        if (init_r_ != 1 )force_nd_ = true;
-                        sc_ = 1;
-                        
-                        if (!read_track_ )
-                        {
-                           index_hole_encountered_ = 0;
-                        }
-                        read_sector_state_ = 0;
-                        InitHandleSyncField ();
-                     }
-                     else
-                     {
-                        if (or_)
-                        {
-                           READ_END(false);
-                        }
-                        else
-                        {
-
-                           READ_END(false);
-                        }
-                     }
-                  }
-                  else
-                  {
-                     // Seek next sector
-                     sc_ += stp_;
-                     nd_ = true;
-                     sc_array_[current_drive_&1] = sc_;
-                     if (!read_track_ )
-                     {
-                        index_hole_encountered_ = 0;
-                     }
-                     read_sector_state_ = 0;
-                     InitHandleSyncField ();
-                  }
-
-            }
-         }
-      }
-      break;
-
-
-   case R_READ_DATA:
-      // Test : Are-we on index hole ?
-      /*if ( read_track_ == true && disk_[current_drive_].IsHeadOnIndex () )
-      {
-      // Stop sending information.
-      READ_END(false)
-      }
-      else*/
-      {
-         unsigned char data_from_fdc;
-         switch ( HandleReadData (&data_from_fdc) )
-         {
-         case 0:
-            break;
-         case 1:
-
-            // One data is available ?
-            if ( nb_data_in_buffer_ == 0 )
-            {
-               // Overrun
-               or_ = true;
-               // TOCHECK : What aer we supposed to do ?
-            }
-            else
-            {
-               // A byte #FF from the CPU is a "don't care" : it matches any byte of the sector (uPD765 datasheet ; acid
-               // fdctest, "scan ... (cpu=ff, sector=pattern)" : ST2 = #08, scan hit, for the three scans). A byte #FF of the
-               // sector is compared as data ("cpu=pattern, sector=ff" passes so).
-               if (data_from_fdc != data_buffer_[0] && data_buffer_[0] != 0xFF)
-               {
-                  // Remove the Scan hit bit
-                  status_2_ &= ~0x8;
-
-                  // Set the SN if condition is not met
-                  if ( scan_func_ (data_from_fdc, data_buffer_[0]) == false)
-                  {
-                     status_2_ |= 4;
-                  }
-               }
-               // Scan not hit :
-            }
-
-            // Check the scan
-
-            if (nb_data_in_buffer_>0)
-               nb_data_in_buffer_--;
-
-            state_ = EXEC_PRECISE;
-            rqm_ = true;
-
-            // TO REMOVE ???
-            // m_EXM = true;
-
-            break;
-         case 2:
-            // One data, then go to CRC check
-            if (nb_data_in_buffer_>0)
-               nb_data_in_buffer_--;
-            state_ = EXEC_PRECISE;
-            rqm_ = false;
-            // Check for overrun - TODO
-            // CRC Check
-            InitHandleCRC ();
-            break;
-         }
-         break;
-   default:
-      // ERROR !
-      break;
-      }
-   }
-}
-
-
-///////////////////////////////////////////
-// cReadTrack
-void FDC::ReadTrack ()
-{
-   seek_end_ = false;
-   current_command_ = C_READ_TRACK;
-   nb_data_in_buffer_ = 0;
-   status_0_ = status_2_ = 0;
-   ResetStatus0();
-   ResetStatus1();
-   ma_ = true;
-   nd_ = false;
-   status_1_ = 0x5; // ND by default
-   // Default : Not found
-   rqm_ = false;
-   dio_ = true;
-
-   // TODO : sanity check
-   DECODE_SIDE
-      hu_ = parameters_[0]&0x3; // Drive number
-   current_drive_ = hu_&0x1;
-   status_0_ = parameters_[0] & 0x07;
-   tr_ = parameters_[1] ;  // TR
-   hd_ = parameters_[2] ;  // HD
-   ls_ = sc_ = parameters_[3] ;  // Sz
-   sector_count_ = 0;
-   //SC = 0; // Sector count
-   //sc_array_[current_drive_&1] = SC;
-   sz_ = parameters_[4] ;  // Sz
-   nm_ = parameters_[5] ;  // LS
-   gp_ = parameters_[6] ;  // NM
-   sl_ = parameters_[7] ;  // SL
-
-   read_data_done_ = false;
-   if (!disk_[current_drive_].IsDiskReady())
-   {
-      interrupt_code_ = 0x1;
-      nd_ = false;
-      ma_ = false;
-      HandleResult(R_S0 | R_S1 | R_S2 | R_TR | R_HD | R_LS | R_SZ);
-      sz_ = 0;
-      state_ = RESULT;
-      return;
-   }
-
-   first_sector_found_ = false;
-   read_track_ = true;
-   index_hole_encountered_ = 0;
-   read_sector_state_ = 0;
-   InitHandleLoadHead ();
-
-   if ( disk_[current_drive_].NewBitAvailable ())
-      ReadTrackTick ();
-
-}
-
-void FDC::ReadTrackTick ()
-{
-   // One more tick on the Read ID command
-   bool bOnIndex = disk_[current_drive_].IsHeadOnIndex ();
-   //if ( disk_[current_drive_].IsHeadOnIndex () && (read_sector_state_ == 0) )
-   if (  bOnIndex && (!on_index_) && (!first_sector_found_))
-   {
-      // Yes, increment counter.
-      ++index_hole_encountered_;
-
-      // Encountered twice ?
-      if ( index_hole_encountered_ >= 2 )
-      {
-         if (current_command_phase_ != R_READ_DATA)
-         {
-            if (!nd_)
-            {
-               status_2_ &= ~0x2;
-            }
-
-            interrupt_code_ = 0x1;
-
-
-            interrupt_occured_ = true;
-            HandleResult(R_S0 | R_S1 | R_S2 | R_TR | R_HD | R_LS | R_SZ);
-            sz_ = 0;
-
-
-            /*// Missing Adress Mark, end of command.
-            m_Status0 &= 0x7F;
-            m_Status0 |= 0x40;
-
-            // Remove for Hercule II
-            // CHECK THIS : End of track if data are sent
-            //if (read_data_done_)
-            //   m_Status1 |= 0x80;
-
-            // Do we have an error that ends the command ?
-            // Yes : No 'TC' is needed :
-            if ( (m_Status2 & 0x63) != 0)
-            {
-            m_Status1 &= ~0x80;
-            }
-            else
-            {
-            m_Status1 |= 0x80;
-            }
-
-            // No : TC is needed
-
-            results_[0] = m_Status0; // m_Status0;
-            results_[1] = m_Status1;
-            results_[2] = m_Status2;
-            */
-            // Result phase
-            interrupt_occured_ = true;
-            on_index_ = bOnIndex;
-            state_ = RESULT;
-            return;
-         }
-      }
-   }
-   on_index_ = bOnIndex;
-   unsigned char car_buffer;
-   switch (current_command_phase_)
-   {
-   case R_FIND_INDEX_HOLE:
-      if (bOnIndex )
-      {
-         InitHandleSyncField ();
-      }
-      break;
-      // Load the head
-   case R_LOAD_HEAD:
-      if (HandleLoadHead () == 1)
-      {
-         // Arrived : Check now the sector
-         index_hole_encountered_ = 0;
-         // Waiting for index hole
-         InitHandleFindIndexHole ();
-      }
-      break;
-
-      //case rFindSector:
-   case R_FIND_SYNC_FIELD:
-      if ( HandleSyncField ())
-      {
-         InitHandleIDAM ();
-      }
-      break;
-   case R_FIND_IDAM:
-   case R_FIND_ADRESS_MARK:
-   case R_FIND_IDAM_FOUND:
-      switch ( HandleIDAM (&car_buffer) )
-      {
-      case 0: break;
-      case 1:
-         status_1_ &= (~0x1);
-         if (ma_)
-         {
-            ma_ = false;
-            //m_ND = true;
-         }
-         if (read_sector_state_ == 0 && car_buffer == 0xFE)
-         {
-            InitHandleCHRN ();
-         }
-         else if (read_sector_state_ == 1 )
-         {
-            if (car_buffer == 0xF8 || car_buffer == 0xFB )
-            {
-               first_sector_found_ = true;
-
-               status_2_ &= (~0x1);
-               if (car_buffer == 0xF8)
-               {
-                  status_2_ |= 0x40;
-                  if (sk_)
-                  {
-                     /*                        //
-                     if (results_[5] == LS)
-                     {
-                     //results_[5] = parameters_[3]; //
-                     READ_END(true);
-                     }
-                     else*/
-
-                     {
-
-                        sector_count_++;
-
-                        if (nm_ == (sector_count_ & 0xFF))
-                        {
-                           // TC error !
-                           if (read_data_done_)
-                              status_1_ |= 0x80;
-
-                           results_[5] = nm_; //
-                           READ_END_TRACK(true);
-
-                        }
-                        else
-                        {
-                           // Seek next sector
-                           /*SC++;
-                           sc_array_[current_drive_ & 1] = SC;*/
-                           index_hole_encountered_ = 0;
-                           read_sector_state_ = 0;
-                           InitHandleSyncField();
-                        }
-                     }
-                  }
-                  else
-                  {
-                     //  - Otherwise, dont skip.
-                     //int size = 0x80<<(( Sz == 0 )?SL:Sz);
-                     int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                     data_to_return_ = DataBytesToTransfer();
-                     first_sector_found_ = true;
-                     //m_ND = (results_[5] != SC);
-                     InitHandleReadData(size);
-                  }
-               }
-               else
-               {
-                  // Normal behaviour
-                  //int size = 0x80<<(( Sz == 0 )?SL:(Sz&0x7));
-
-                  int size = (0x80 << (std::min<unsigned char>(sz_, (unsigned char)0x8)));
-                  data_to_return_ = DataBytesToTransfer();
-                  // CHANGE : USE CHRN INSTEAD !
-                  //int size = 0x80<<(( Sz == 0 )?SL:Sz); a a
-                  first_sector_found_ = true;
-                  nd_ = (results_[5] != sc_);
-                  InitHandleReadData(size);
-               }
-            }
-            else
-            {
-               // No adress mark here...
-               status_1_ |= 0x1;
-               status_2_ |= 0x1;
-               nd_ = true;
-               ma_ = true;
-               READ_END_TRACK(false);
-            }
-         }
-         else
-         {
-            read_sector_state_ = 0;
-            InitHandleSyncField ();
-
-         }
-         break;
-      case 2:
-         read_sector_state_ = 0;
-         InitHandleSyncField ();
-         break;
-
-      };
-      break;
-   case R_READ_CHRN:
-      {
-         switch (HandleCHRN ( &results_[3] ))
-         {
-         case 0:
-         case 1: // Nothing
-            break;
-         case 2: // Check CRC
-            // Set the next phase, if CHRN are ok :
-            //Sz = results_[6]&0x7;
-            /*if (results_[5] == SC)
-            {
-            //m_Status1 &= (~0x4); // Remove the ND flag
-            m_ND = false;
-            //m_Status1 |= 0x1;
-            }
-            else
-            {
-
-            }*/
-
-            /*SC = results_[5];
-            sc_array_[current_drive_&1] = SC;*/
-
-
-            // Note : Dont use the Sz value as size ! Exit will not work anymore !
-            InitHandleCRC ();
-
-            break;
-         case 3: // Error !? TODO ??
-            break;
-         }
-      }
-      break;
-   case R_CHECK_CRC:
-      {
-         unsigned int retCrc = HandleCRC (read_sector_state_==1);
-         if (retCrc != 0)
-         {
-            // Let's have a return !
-            results_[0] = status_0_; // m_Status0;
-            results_[1] = status_1_;
-            results_[2] = status_2_;
-
-            if (read_sector_state_ == 0)
-            {
-               if (retCrc==2)
-               {
-                  if (results_[5] == sc_)
-                  {
-                     nd_ = true;
-                  }
-               }
-               read_sector_state_ = 1; // DATA phase
-               InitHandleSyncField ();
-            }
-            else
-            {
-               if (retCrc == 2)
-               {
-                  if (results_[5] == sc_)
-                  {
-                     nd_ = true;
-                  }
-               }
-               sector_count_++;
-
-               if (or_)
-               {
-                  READ_END_TRACK(nm_ == (sector_count_ & 0xFF));
-               }
-               else
-               if ( nm_ == (sector_count_&0xFF))
-               {
-                  if (mt_ && ((hd_ & 1) == 0))
-                  {
-                     mt_ = false;
-                     nd_ = true;
-                     // Invert head
-                     // Read sector 0 to LS-first
-                     hd_++;
-                     // Invert side
-
-                     disk_[current_drive_].SetSide(disk_[current_drive_].GetSide() == 0 ? 1 : 0);
-
-                     if (init_r_ != 1)force_nd_ = true;
-                     sc_ = 1;
-                     sector_count_ = 0;
-                     
-                     index_hole_encountered_ = 0;
-                     read_sector_state_ = 0;
-                     InitHandleSyncField();
-                  }
-                  else
-                  {
-                     // TC error !
-                     if (read_data_done_)
-                        status_1_ |= 0x80;
-
-                     results_[5] = nm_; //
-                     READ_END_TRACK(true);
-                  }
-               }
-               else
-               {
-                  //SC++;
-                  //sc_array_[current_drive_&1] = SC;
-
-                  // Seek next sector
-                  if (!read_track_ )
-                  {
-                     index_hole_encountered_ = 0;
-                  }
-                  read_sector_state_ = 0;
-                  InitHandleSyncField ();
-               }
-
-            }
-         }
-      }
-      break;
-
-
-   case R_READ_DATA:
-      // Test : Are-we on index hole ?
-      /*if ( read_track_ == true && disk_[current_drive_].IsHeadOnIndex () )
-      {
-      // Stop sending information.
-      READ_END(false)
-      }
-      else*/
-      {
-         switch ( HandleReadData (data_buffer_) )
-         {
-         case 0:
-            break;
-         case 1:
-
-            // One data is available
-            if ( nb_data_in_buffer_ > 0 )
-            {
-               // Overrun
-               status_1_ |= 0x10;
-               or_ = true;
-               if ( !read_track_ )
-               {
-                  interrupt_occured_ = true;
-                  READ_END_TRACK(false);
-               }
-#ifdef LOG_EXEC
-               LOG("(");
-               LOGB(data_buffer_[0]);
-               LOG(")");
-#endif
-            }
-            if ( data_to_return_ > 0)
-            {
-               nb_data_in_buffer_ = 1;
-               data_service_ticks_ = kDataServiceTicks;   // to be read within 26 us
-
-               state_ = EXEC_PRECISE;
-               rqm_ = true;
-               data_to_return_--;
-            }
-
-            break;
-         case 2:
-            // One data, then go to CRC check
-            /*if (Sz == 0)
-            {
-            // TC error !
-            if (read_data_done_)
-            m_Status1 |= 0x80;
-
-            results_[5] = NM; //
-            READ_END_TRACK(true);
-            }
-            else*/
-            {
-            if (data_to_return_ > 0)
-            {
-               nb_data_in_buffer_ = 1;
-               data_service_ticks_ = kDataServiceTicks;   // to be read within 26 us
-               state_ = EXEC_PRECISE;
-               rqm_ = true;
-            }
-               // Check for overrun - TODO
-               // CRC Check
-               InitHandleCRC();
-            }
-            break;
-         }
-         break;
-   default:
-      // ERROR !
-      break;
-      }
-   }
-}
-
 
 void FDC::InitHandleCRC ()
 {
@@ -3793,9 +1957,12 @@ int FDC::HandleIDAM (unsigned char *next_byte)
 
          // If waiting for Adress mark :
             // Otherwise check for sync
-         if (disk_[current_drive_].IsSync()
-            || (bit_count_ == 8 && current_command_phase_ == R_FIND_IDAM_FOUND) )
+         if (current_command_phase_ != R_FIND_ADRESS_MARK && (disk_[current_drive_].IsSync()
+            || (bit_count_ == 8 && current_command_phase_ == R_FIND_IDAM_FOUND)) )
          {
+            // The three bytes must be A1 (225 to 229) : a sync pattern met in a data field, C2 out of phase, starts the search
+            // again (Ace of Aces, track 12)
+            if (current_data_byte_ != 0xA1) return 2;
 #ifdef LOG_MAX
             LOG("MFM Sync Byte = ");
             LOGB(current_data_byte_); LOGEOL;
@@ -3861,6 +2028,9 @@ void FDC::InitHandleDataMark ()
    dam_last_sync_ = 0;
    dam_run_start_ = 0;
    dam_mark_ = 0;
+   dam_zero_ = false;
+   dam_zeros_ = 0;
+   previous_bit_ = 0;
 }
 
 // 0 : nothing yet ; 1 : a data mark (F8, FB) in the window, in *mark ; 3 : the first mark is another one, or too late (MA)
@@ -3870,7 +2040,12 @@ int FDC::HandleDataMark (unsigned char* mark)
    const unsigned char c = disk_[current_drive_].GetCurrentBit ();
    // Position from the end of the ID, in cells (16 a byte), whatever the clock / data phase
    ++dam_bits_;
+   if (dam_bits_ == kDamSkipBytes * 16) index_latch_ = false;
+   const unsigned char previous_cell = previous_bit_;
+   previous_bit_ = c;
    if (!disk_[current_drive_].IsDataBit ()) return 0;
+   // Data bits 0 with their clock, in a row : 8 make a byte 00
+   dam_zeros_ = (c == 0 && previous_cell == 1) ? dam_zeros_ + 1 : 0;
    // Data shift register : the last 8 data bits
    dam_mark_ = (unsigned char)((dam_mark_ << 1) | (c & 0x01));
 
@@ -3893,6 +2068,13 @@ int FDC::HandleDataMark (unsigned char* mark)
          crc_.Reset ();
          crc_.AddByteToCrc (dam_mark_);
       }
+      // A byte 00 ends the first part of the search (microcode, 18D), the only one that hears the index hole
+      else if (dam_zeros_ >= 8 && dam_bits_ >= kDamZeroCells)
+      {
+         dam_zero_ = true;
+      }
+      // Then the sync must come in time, or MA, MD (213 to 218)
+      if (dam_zero_ && dam_syncs_ == 0 && dam_bits_ > (kDamClose + 2) * 16) return 3;
       return 0;
    }
    // Data bits since the last byte
@@ -3918,14 +2100,15 @@ int FDC::HandleDataMark (unsigned char* mark)
 // bytes, &FF gives 128, no overrun)
 unsigned int FDC::WriteBytesFromCpu ()
 {
-   if (sz_ == 0) return (sl_ == 0 || sl_ > 0x80) ? 0x80 : sl_;
+   if (sz_ == 0) return (sl_ > 0x80) ? 0x80 : sl_;
    return 0x80u << std::min<unsigned char>(sz_, (unsigned char)0x8);
 }
 
 // Bytes of a data field given to the CPU. N = 0 is not a MFM sector size (FDC9266 technical note 66 : "in MFM mode FDC cannot
 // perform a Read/Write/format operation with 128 bytes sector (N=00)"). A real 6128 gives 80 bytes, whatever DTL (&30, &40,
 // &80, &FF), and checks the CRC after 128 bytes (FDCTOUT : 128 byte fields are read without error, 80 byte ones with DE, DD ;
-// READ TRACK gives 80 bytes too). PROVISIONAL : the counter that stops at 80 is not identified (RealCpc P46). Before, DTL odd gave 40.
+// READ TRACK gives 80 bytes too). The microcode (1E0, 226, 2B7) tells why : the N = 0 counter (R16) takes DTL in FM only (29B) ;
+// in MFM it still holds the clock pattern of the last A1, &50.
 unsigned int FDC::DataBytesToTransfer ()
 {
    return (sz_ == 0) ? 0x50 : (0x80u << std::min<unsigned char>(sz_, (unsigned char)0x8));
@@ -3943,7 +2126,7 @@ void FDC::InitHandleSyncField ()
 bool FDC::HandleSyncField ()
 {
    bool next_step = false;
-   // Wait for 12 0 ( 10 - try to sync on first found)
+   // One byte 00, clock bits included
    if (!disk_[current_drive_].NewBitAvailable () ) return 0;
    const unsigned char c = disk_[current_drive_].GetCurrentBit ();
 
@@ -3955,12 +2138,11 @@ bool FDC::HandleSyncField ()
          {
             // Sync is ok. Count.
             ++sync_count_;
-            // CHECK THIS !!!!!
-            if (sync_count_ == SYNC_BIT_NUMBER/*SYNC_COUNT*/) // 72 min
+            if (sync_count_ == kIdSyncBits)
             {
                // Next step
 #ifdef LOG_MAX
-               LOG( "Sync over (72 sync bits detected).\r\n");
+               LOG( "Sync over (sync bits detected).\r\n");
 #endif
                next_step = true;
             }
@@ -3993,7 +2175,6 @@ void FDC::InitHandleReadData (int size)
    current_command_phase_ = R_READ_DATA;
    data_to_read_ = size;
    bit_count_ = 0;
-   read_data_done_ = true;
 }
 
 // 0 : Nothing to process
@@ -4100,11 +2281,13 @@ int FDC::HandlePreDataWrite ()
             crc_.Reset ();
          disk_[current_drive_].Write (0xA1, true);
          crc_.AddByteToCrc ( 0xA1 );
+         // The first data byte is asked for at the end of the sync (microcode, 3C7, 3C8, 240), taken two bytes later
+         if ( write_byte_counter_ == 36 && WriteBytesFromCpu () > 0) rqm_ = true;
       }
       // N = 0 : one data bit 1 more after the third A1 (FDCTOUT, track 25 sector C1 written by a real 6128 : A1 A1 A1,
       // the cells 01, then FB, 128 bytes and their CRC, right but one cell late : the field reads FD AA.., MA MD). It is
-      // not in the CRC. PROVISIONAL (RealCpc P46) : the counter of the serializer that gives it is not identified ; TN-66 : N = 0 is not
-      // a MFM size.
+      // not in the CRC. PROVISIONAL (RealCpc P46) : for N = 0 the microcode runs three more instructions between the third A1
+      // and the mark (23B to 240) ; that they make the serializer one bit late is not proved.
       else if ( sz_ == 0 && write_byte_counter_ == 37 && !n0_extra_bit_)
       {
          n0_extra_bit_ = true;
@@ -4134,11 +2317,12 @@ void FDC::InitHandleWriteData ()
    current_command_phase_ = R_WRITE_DATA;
    write_byte_counter_ = 0;
 
+   // N = 0, DTL = 0 : no byte is asked for, the field is filled with 00 (uPD765 microcode, 23B to 246, 3CF)
+   if (WriteBytesFromCpu () == 0) data_buffer_[0] = 0;
+   else if (nb_data_in_buffer_ > 0) nb_data_in_buffer_--;
+   else or_ = true;
    disk_[current_drive_].Write( data_buffer_[0] );
    crc_.AddByteToCrc ( data_buffer_[0] );
-   if (nb_data_in_buffer_>0)
-      nb_data_in_buffer_--;
-   state_ = EXEC_PRECISE;
 
    // Next byte requested, if the CPU has more to give (N = 0, DTL = 1 : one byte)
    if (WriteBytesFromCpu () > 1)
@@ -4235,10 +2419,15 @@ int FDC::HandleWriteCrc ()
    if ( disk_[current_drive_].IsWriteOver ())
    {
       ++write_byte_counter_;
-      if ( write_byte_counter_ == 2)
+      if ( write_byte_counter_ == 3)
       {
          // End
          ret = 1;
+      }
+      else if ( write_byte_counter_ == 2)
+      {
+         // One byte of gap after the CRC (microcode, 3DF to 3E3)
+         disk_[current_drive_].Write (0x4E);
       }
       else
       {
@@ -4311,42 +2500,18 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
 
       break;
    case MFM_CHRN:
-      if (!CheckOverrun (false))
       {
+         // A byte not given in time : OR, and the FORMAT goes on to its end with the last one (uPD765 microcode, 394)
+         if (nb_data_in_buffer_ > 0) nb_data_in_buffer_--;
+         else or_ = true;
+         // The index latch is cleared at each ID (34C) : only an index hole after the last ID ends the track
+         if (chrn_byte_count_ == 0) format_index_seen_ = false;
          chrn_byte_count_ ++;
          byte_is_sync_ = false;
-         // Get byte from data in
-         // TODO : Overflow check
          byte_to_write_ = data_buffer_[0] ;
-         nb_data_in_buffer_--;
          write_byte_counter_ = 1;
 
-         // This should be checked...
-         if (chrn_byte_count_ == 1)
-         {
-            rqm_ = true;
-         }
-         else if (chrn_byte_count_ == 2)
-         {
-            hd_ = (byte_to_write_&1)<<2;
-            rqm_ = true;
-         }
-         else
-         if (chrn_byte_count_ == 3)
-         {
-            tr_ = byte_to_write_+1;
-            rqm_ = true;
-         }
-         else  if (chrn_byte_count_ == 4)
-         {
-            //Sz = byte_to_write_;
-            rqm_ = false;
-
-         }
-         else
-         {
-            rqm_ = true;
-         }
+         rqm_ = (chrn_byte_count_ < 4);
 
          next_phase_ = (chrn_byte_count_  <4)?MFM_CHRN:MFM_CRC;
          crc_cyte_ = 0;
@@ -4417,27 +2582,20 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
       else
       {
          byte_to_write_ = (crc_.GetCRC()&0xFF);
-         next_phase_ = MFM_GAP3;
+         // SC is compared for equality, after the sector (36B) : SC = 0 gives 256 sectors. After the last one there is no
+         // GAP 3, the 4E go up to the index hole, one byte if it has already gone by (38A to 38F)
+         ++format_sector_count_;
+         next_phase_ = ((format_sector_count_ & 0xFF) == ls_) ? MFM_GAB4_B : MFM_GAP3;
       }
       break;
 
    case MFM_GAP3:
       byte_is_sync_ = false;
-      // GPL = 0 : the byte counter of the FDC is 8 bits, taken as 256 bytes (PROVISIONAL, not measured). Before, the counter
+      // GPL = 0 : the byte counter of the FDC is 8 bits, so 256 bytes (microcode, 232 to 235). Before, the counter
       // wrapped to 2^32 and the FORMAT never ended (acid fdctest, "format (all GPL)")
       write_byte_counter_ = (gp_ == 0) ? 256 : gp_;
       byte_to_write_ = 0x4E;
-      if ( ++format_sector_count_ >= nm_)
-      {
-         // Track size
-         //int sizeOfTrack = disk_[current_drive_].GetSizeOfTrack(HU, TP);
-
-         next_phase_ = format_index_seen_ ? MFM_END : MFM_GAB4_B;
-      }
-      else
-      {
-         next_phase_ = MFM_SYNC2;
-      }
+      next_phase_ = MFM_SYNC2;
       break;
    case MFM_GAB4_B:
       // GAP 4B : the 4E bytes up to the index hole, which ends the command (uPD765 datasheet, FORMAT). Without it the end
@@ -4445,7 +2603,7 @@ void FDC::InitHandleFormat ( MFMPhase formatPhase )
       // found them (disquettes de test FDCRES, photo of a real CPC : READ ID gives the first new sector, C1, with the new N)
       // (the index pulse ends it, in FormatTrackTick ; the count is only a bound)
       byte_is_sync_ = false;
-      write_byte_counter_ = disk_[current_drive_].GetSizeOfCurrentTrack() / 16 + 1;
+      write_byte_counter_ = format_index_seen_ ? 1 : disk_[current_drive_].GetSizeOfCurrentTrack() / 16 + 1;
       byte_to_write_ = 0x4E;
       next_phase_ = MFM_END;
       break;
@@ -4497,59 +2655,24 @@ IDisk::AutorunType FDC::GetAutorun(unsigned int driveNumber, char * buffer, unsi
    return disk_[driveNumber].GetAutorun (buffer, size_of_buffer);
 }
 
-void FDC::ResetStatus0()
-{
-}
-
 unsigned char FDC::GetStatus0 ()
 {
-   unsigned char st0 = 0;
-   // US0
-   //if (current_drive_)st0|= 0x01;
-   // US1 - Not connected
-   st0 |= hu_;
-
-   // HD : the head of the command, also on a single sided drive, where the side stays 0 (acid fdctest, "format (ss)" :
-   // READ ID with HD = 1 gives ST0 = #04)
-   if (head_select_ == 1)st0|= 0x04;
-   // NR (a seek ended by the drive not ready keeps it until it is sensed)
-   if (seek_not_ready_)
-   {
-      st0 |= 0x08;
-      seek_not_ready_ = false;
-   }
-   else if (( !disk_[current_drive_].IsDiskReady() && rw_command_)
-      ||(!disk_[current_drive_].IsDiskReady(true) && recalibrate_))
-      st0|= 0x08;
-
-   // Equipement check :
-   // If recal, use TR0
-   if (recalibrate_ && disk_[current_drive_].IsDiskReady(true) && seek_end_)
-   {
-      if ( disk_[current_drive_].GetCurrentTrack() != 0  ) st0 |= 0x10;
-   }
-   else
-   {
-      // FLT : todo
-      //if ( !disk_[current_drive_].IsDiskReady() ) st0|= 0x10;
-   }
-   // Seek end
-   if ( seek_end_) st0 |= 0x20;
-
-   // Interrupt Code
+   // US0, US1 and HD of the command (HD also on a single sided drive, where the side stays 0 : acid fdctest, "format (ss)",
+   // READ ID with HD = 1 gives ST0 = #04), NR, interrupt code
+   unsigned char st0 = hu_ | (head_select_ << 2);
+   if (not_ready_) st0 |= NR;
    st0 |= (interrupt_code_<<6);
-   interrupt_occured_ = false;
-
    return st0;
 }
 
-void FDC::ResetStatus1()
+void FDC::ResetStatus()
 {
-   status_1_ = 0;
+   interrupt_code_ = 0;
+   status_2_ = 0;
+   not_ready_ = false;
    ma_ = false;
    nw_ = false;
    nd_ = false;
-   force_nd_ = false;
    or_ = false;
    de_ = false;
    en_ = false;
@@ -4565,7 +2688,7 @@ unsigned char FDC::GetStatus1()
    // NW : Not Writeable
    if (nw_) st1|= 0x02;
    // ND : No Data
-   if (nd_ || force_nd_) st1|= 0x04;
+   if (nd_) st1|= 0x04;
    // Not used (0)
    // OR : Over run
    if (or_) st1|= 0x10;
@@ -4587,11 +2710,8 @@ unsigned char FDC::GetStatus2()
 unsigned char FDC::GetStatus3 ()
 {
    unsigned char st3 = 0;
-   // US0
-   if (current_drive_)st3|= 0x01;
-   // US1 - Not connected
-   // HD
-   if (disk_[current_drive_].GetCurrentSide())st3|= 0x04;
+   // US0, US1, HD : as given by the command (uPD765 microcode, 022)
+   st3 |= hu_ | (head_select_ << 2);
    // TS
    if (disk_[current_drive_].DoubleSided () == false) st3|= 0x8;
    // T0
@@ -4643,11 +2763,6 @@ void FDC::HandleResult ( int resultNeeded )
       results_[index_result++] = hd_;//disk_[current_drive_].GetSide();
    }
 
-   if ( resultNeeded&R_NM)
-   {
-      results_[index_result++] = nm_;
-   }
-
    if ( resultNeeded&R_LS)
    {
       results_[index_result++] = sc_;//LS;
@@ -4656,11 +2771,6 @@ void FDC::HandleResult ( int resultNeeded )
    if ( resultNeeded&R_SZ)
    {
       results_[index_result++] = sz_;
-   }
-
-   if ( resultNeeded&R_TP)
-   {
-      results_[index_result++] = tp_; //disk_[current_drive_].GetCurrentTrack();
    }
 }
 

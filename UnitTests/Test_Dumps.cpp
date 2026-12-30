@@ -203,6 +203,8 @@ TEST(Dumps_Disk, Barbarian2)
 }
 
 //lappend testlist[SingleTest dsk10{ 6128 } {disk} {Basun(UK) (CPM)[Copia](no funciona).dsk} { | cpm} {150} {Basun}]
+// Runs on a real CPC, whatever its name says. Its loader stops the motor just before a SEEK of one track, and repeats it until
+// ST0 = &20 : READY must last until the end of the step (DiskGen.h, kReadyOffTicks)
 TEST(Dumps_Disk, Basun)
 {
    TestDump test_dump;

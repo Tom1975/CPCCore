@@ -108,7 +108,8 @@ public:
       ReadResults();
    }
 
-   void Run(unsigned int ticks) { for (unsigned int i = 0; i < ticks; i++) fdc_.Tick(); }
+   void Tick() { fdc_.Tick(); ticks_++; }
+   void Run(unsigned int ticks) { for (unsigned int i = 0; i < ticks; i++) Tick(); }
    unsigned char Status() { return fdc_.In(0xFB7E); }
 
    void Command(std::initializer_list<unsigned char> bytes)
@@ -117,7 +118,7 @@ public:
       {
          WaitStatus(0xC0, 0x80);
          fdc_.Out(0xFB7F, b);
-         fdc_.Tick();
+         Tick();
       }
    }
 
@@ -125,7 +126,7 @@ public:
    unsigned int WaitStatus(unsigned char mask, unsigned char value)
    {
       unsigned int ticks = 0;
-      while ((Status() & mask) != value && ticks < 1000000) { fdc_.Tick(); ticks++; }
+      while ((Status() & mask) != value && ticks < 1000000) { Tick(); ticks++; }
       return ticks;
    }
 
@@ -136,7 +137,7 @@ public:
          const unsigned char s = Status();
          if ((s & 0xD0) == 0xD0) fdc_.In(0xFB7F);
          else if ((s & 0x90) == 0x80) return;
-         fdc_.Tick();
+         Tick();
       }
       ADD_FAILURE() << "no end of the result phase";
    }
@@ -150,6 +151,7 @@ public:
       return ticks;
    }
 
+   unsigned int ticks_ = 0;    // since the start
    DskTypeManager types_;
    FDC fdc_;
 };
@@ -198,8 +200,8 @@ TEST(FDC_HeadLoad, ReadIdWithTheHeadUnloadedWaitsTwoToFourMilliseconds)
       bench.Run(50000 + i * 137);    // 100 ms : the head is unloaded
       const unsigned int ticks = bench.ReadIdStart();
       SCOPED_TRACE(testing::Message() << "read id " << i);
-      EXPECT_GE(ticks, 1000u);       // 2 ms
-      EXPECT_LE(ticks, 2000u);       // 4 ms
+      EXPECT_GE(ticks, 900u);        // 1.8 ms : a timer event of the command phase counts
+      EXPECT_LE(ticks, 2048u);       // two periods of the timer, 2.048 ms each
       shortest = std::min(shortest, ticks);
       longest = std::max(longest, ticks);
    }
@@ -554,3 +556,285 @@ TEST(FDC_Format, IdsNotGivenEndInOverrunWithAResultPhase)
    EXPECT_EQ(0x10, results[1] & 0x10);
 }
 
+/////////////////////////////////////////////////////////////
+// Microcode of the uPD765, read on the die (https://github.com/dbalsom/uPD765, December 2026)
+namespace
+{
+// Any command : gives 'cpu' to every byte asked for, returns the results, and the data read
+std::vector<unsigned char> RunCommand(FdcBench& bench, std::initializer_list<unsigned char> command,
+                                      unsigned char cpu = 0xE5, std::vector<unsigned char>* data = nullptr,
+                                      unsigned int* asked = nullptr)
+{
+   bench.Command(command);
+   std::vector<unsigned char> results;
+   for (unsigned int g = 0; g < 4000000; g++)
+   {
+      const unsigned char st = bench.Status();
+      if ((st & 0xF0) == 0xB0) { bench.fdc_.Out(0xFB7F, cpu); if (asked) ++*asked; }
+      else if ((st & 0xF0) == 0xF0) { const unsigned char b = bench.fdc_.In(0xFB7F); if (data) data->push_back(b); }
+      else if ((st & 0xC0) == 0xC0) results.push_back(bench.fdc_.In(0xFB7F));
+      else if (!results.empty() && (st & 0x10) == 0) break;
+      bench.Tick();
+   }
+   return results;
+}
+
+typedef std::vector<unsigned char> Bytes;
+
+Bytes SenseInterrupt(FdcBench& bench) { return RunCommand(bench, { 0x08 }); }
+
+// SENSE INTERRUPT until a seek ends ; ticks since the call
+unsigned int WaitSeekEnd(FdcBench& bench, Bytes& result)
+{
+   const unsigned int start = bench.ticks_;
+   while (bench.ticks_ - start < 1000000)
+   {
+      result = SenseInterrupt(bench);
+      if (result.size() == 2) return bench.ticks_ - start;
+   }
+   return 0;
+}
+}
+
+// 08B, 16F to 179, 1B2 : between two commands the FDC polls READY ; a change gives an interrupt with IC = 11. US1 is not
+// connected on the CPC, the drive 2 answers as the drive 0
+TEST(FDC_Microcode, AChangeOfReadyGivesAnInterruptForTheDrivesZeroAndTwo)
+{
+   FdcBench bench;
+   for (int i = 0; i < 5; i++) SenseInterrupt(bench);
+   EXPECT_EQ(Bytes({ 0x80 }), SenseInterrupt(bench));
+   bench.fdc_.Out(0xFA7E, 0);
+   bench.Run(600000);
+   EXPECT_EQ(Bytes({ 0xC8, 0x00 }), SenseInterrupt(bench));
+   EXPECT_EQ(Bytes({ 0xCA, 0x00 }), SenseInterrupt(bench));
+   EXPECT_EQ(Bytes({ 0x80 }), SenseInterrupt(bench));
+   bench.fdc_.Out(0xFA7E, 1);
+   bench.Run(600000);
+   EXPECT_EQ(Bytes({ 0xC0, 0x00 }), SenseInterrupt(bench));
+   EXPECT_EQ(Bytes({ 0xC2, 0x00 }), SenseInterrupt(bench));
+   EXPECT_EQ(Bytes({ 0x80 }), SenseInterrupt(bench));
+}
+
+// 17B, 14F : the drives seek together, each has its present cylinder
+TEST(FDC_Microcode, TwoDrivesSeekAtTheSameTime)
+{
+   FdcBench bench;
+   for (int i = 0; i < 5; i++) SenseInterrupt(bench);
+   bench.Command({ 0x0F, 0x00, 0x05 });
+   bench.Command({ 0x0F, 0x02, 0x03 });
+   bench.Run(100);
+   EXPECT_EQ(0x85, bench.Status());
+   bench.Run(100000);
+   EXPECT_EQ(Bytes({ 0x20, 0x05 }), SenseInterrupt(bench));
+   EXPECT_EQ(0x84, bench.Status() & 0x8F);
+   EXPECT_EQ(Bytes({ 0x22, 0x03 }), SenseInterrupt(bench));
+   EXPECT_EQ(0x80, bench.Status());
+}
+
+// 012, 14F : the steps follow the free running timer (2.048 ms) : the first one waits for its next event, 0 to 2.048 ms
+// after the command, then (16 - SRT) events a step, the last one included
+TEST(FDC_Microcode, ASeekLastsItsStepsPlusTheWaitForTheTimer)
+{
+   FdcBench bench;   // SRT = A : 6 events
+   for (int i = 0; i < 5; i++) SenseInterrupt(bench);
+   unsigned int shortest = 0xFFFFFFFF, longest = 0;
+   for (unsigned int i = 0; i < 12; i++)
+   {
+      bench.Run(1000 + i * 171);
+      const unsigned char target = (i & 1) ? 0 : 3;
+      bench.Command({ 0x0F, 0x00, target });
+      Bytes r;
+      const unsigned int ticks = WaitSeekEnd(bench, r);
+      EXPECT_EQ(Bytes({ 0x20, target }), r);
+      EXPECT_GE(ticks, 3 * 6 * 1024u);
+      EXPECT_LE(ticks, (3 * 6 + 1) * 1024u + 200);
+      shortest = std::min(shortest, ticks);
+      longest = std::max(longest, ticks);
+   }
+   EXPECT_GT(longest - shortest, 400u);
+}
+
+// Basun (runs on a real CPC) : a SEEK of one track just after the motor is stopped ends normally, READY lasts long enough.
+// Later the drive is not ready : NR, the head does not move
+TEST(FDC_Microcode, ASeekJustAfterTheMotorStopsEndsNormally)
+{
+   FdcBench bench;
+   for (int i = 0; i < 5; i++) SenseInterrupt(bench);
+   bench.fdc_.Out(0xFA7E, 0);
+   bench.Run(20);
+   bench.Command({ 0x0F, 0x00, 0x01 });
+   Bytes r;
+   WaitSeekEnd(bench, r);
+   EXPECT_EQ(Bytes({ 0x20, 0x01 }), r);
+   bench.Run(600000);
+   bench.Command({ 0x0F, 0x00, 0x02 });
+   bench.Run(20000);
+   EXPECT_EQ(Bytes({ 0x68, 0x01 }), SenseInterrupt(bench));
+}
+
+// 181 : a SEEK that moves the head unloads it, one to the present cylinder does not
+TEST(FDC_Microcode, ASeekUnloadsTheHead)
+{
+   FdcBench bench;
+   bench.ReadIdStart();
+   EXPECT_LE(bench.ReadIdStart(), 50u);
+   bench.Command({ 0x0F, 0x00, 0x01 });
+   EXPECT_GE(bench.ReadIdStart(), 900u);
+}
+
+// 114 : the head load time is the HLT of SPECIFY
+TEST(FDC_Microcode, TheHeadLoadTimeComesFromSpecify)
+{
+   FdcBench bench;
+   bench.Command({ 0x03, 0xA1, 0x0B });   // HLT = 5 : 10 events
+   bench.Run(50000);
+   const unsigned int ticks = bench.ReadIdStart();
+   EXPECT_GE(ticks, 9 * 1024u - 100);
+   EXPECT_LE(ticks, 10 * 1024u + 100);
+}
+
+// 021 : SENSE DRIVE STATUS answers for the drive it is given, not for the last one used
+TEST(FDC_Microcode, SenseDriveStatusAnswersForItsOwnDrive)
+{
+   FdcBench bench;
+   EXPECT_EQ(0x30, RunCommand(bench, { 0x04, 0x00 })[0] & 0x37);
+   EXPECT_EQ(0x01, RunCommand(bench, { 0x04, 0x01 })[0] & 0x27);   // no disk in B : not ready
+   EXPECT_EQ(0x36, RunCommand(bench, { 0x04, 0x06 })[0] & 0x37);   // drive 2 : the drive 0
+}
+
+// 102 : a drive not ready gives ST0 = &48 with the drive and the head, ST1 = ST2 = 0, C H R N as given
+TEST(FDC_Microcode, ADriveNotReadyGivesTheParametersBack)
+{
+   FdcBench bench;
+   EXPECT_EQ(Bytes({ 0x49, 0, 0, 1, 2, 3, 4 }), RunCommand(bench, { 0x46, 0x01, 1, 2, 3, 4, 5, 0x2A, 0xFF }));
+   EXPECT_EQ(Bytes({ 0x49, 0, 0, 1, 2, 3, 4 }), RunCommand(bench, { 0x45, 0x01, 1, 2, 3, 4, 5, 0x2A, 0xFF }));
+}
+
+// 0F6 to 0FD : write protected, WRITE and FORMAT end at once with ST0 = &40, ST1 = NW
+TEST(FDC_Microcode, AWriteProtectedDiskIsNotWritten)
+{
+   FdcBench bench;
+   bench.fdc_.SetWriteProtection(true, 0);
+   unsigned int asked = 0;
+   EXPECT_EQ(Bytes({ 0x40, 0x02, 0, 0, 0, 0x41, 2 }),
+             RunCommand(bench, { 0x45, 0, 0, 0, 0x41, 2, 0x42, 0x2A, 0xFF }, 0x55, nullptr, &asked));
+   const Bytes f = RunCommand(bench, { 0x4D, 0, 2, 9, 0x2A, 0xE5 }, 0x55, nullptr, &asked);
+   ASSERT_EQ(7u, f.size());
+   EXPECT_EQ(0x40, f[0]);
+   EXPECT_EQ(0x02, f[1]);
+   EXPECT_EQ(0u, asked);
+}
+
+// 29D to 2A1 : C = &FF gives BC alone, another C gives WC ; WRITE as READ
+TEST(FDC_Microcode, WrongAndBadCylinderAreExclusive)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   for (unsigned char cmd : { 0x46, 0x45 })
+   {
+      SCOPED_TRACE(testing::Message() << "command " << std::hex << (int)cmd);
+      ASSERT_EQ(7u, FormatIds(bench, 2, 0x52, { 0xFF, 0, 1, 2 }).size());
+      Bytes r = RunCommand(bench, { cmd, 0, 0x14, 0, 1, 2, 1, 0x2A, 0xFF });
+      EXPECT_EQ(Bytes({ 0x40, 0x04, 0x02 }), Bytes(r.begin(), r.begin() + 3));
+      ASSERT_EQ(7u, FormatIds(bench, 2, 0x52, { 0x15, 0, 1, 2 }).size());
+      r = RunCommand(bench, { cmd, 0, 0x14, 0, 1, 2, 1, 0x2A, 0xFF });
+      EXPECT_EQ(Bytes({ 0x40, 0x04, 0x10 }), Bytes(r.begin(), r.begin() + 3));
+   }
+}
+
+// 294 to 2B0, 2CA, 2EB : a deleted sector met by READ DATA is read and ends the command normally (CM) ; with SK it is passed
+// over, the next one is read
+TEST(FDC_Microcode, DeletedSectors)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   ASSERT_EQ(7u, FormatIds(bench, 2, 0x52, { 0x14, 0, 1, 2, 0x14, 0, 2, 2, 0x14, 0, 3, 2 }).size());
+   EXPECT_EQ(Bytes({ 0x40, 0x80, 0, 0x14, 0, 2, 2 }), RunCommand(bench, { 0x49, 0, 0x14, 0, 2, 2, 2, 0x2A, 0xFF }, 0x77));
+   Bytes data;
+   EXPECT_EQ(Bytes({ 0x00, 0x00, 0x40, 0x14, 0, 2, 2 }), RunCommand(bench, { 0x46, 0, 0x14, 0, 1, 2, 3, 0x2A, 0xFF }, 0, &data));
+   EXPECT_EQ(1024u, data.size());
+   data.clear();
+   EXPECT_EQ(Bytes({ 0x40, 0x80, 0x40, 0x14, 0, 3, 2 }), RunCommand(bench, { 0x66, 0, 0x14, 0, 1, 2, 3, 0x2A, 0xFF }, 0, &data));
+   EXPECT_EQ(1024u, data.size());
+   EXPECT_EQ(0, std::count(data.begin(), data.end(), 0x77));
+   // The sector after the one passed over is not there : ND
+   ASSERT_EQ(7u, FormatIds(bench, 2, 0x52, { 0x14, 0, 2, 2 }).size());
+   RunCommand(bench, { 0x49, 0, 0x14, 0, 2, 2, 2, 0x2A, 0xFF });
+   EXPECT_EQ(Bytes({ 0x40, 0x04, 0x40, 0x14, 0, 3, 2 }), RunCommand(bench, { 0x66, 0, 0x14, 0, 2, 2, 4, 0x2A, 0xFF }));
+}
+
+// 2D2 : between two sectors GPL bytes go by unseen. With a GPL longer than the GAP 3 the next ID is missed on the first turn
+TEST(FDC_Microcode, GplIsPassedOverBetweenTwoSectors)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   ASSERT_EQ(7u, FormatIds(bench, 2, 0x52, { 0x14, 0, 1, 2, 0x14, 0, 2, 2 }).size());
+   unsigned int ticks[2] = { 0, 0 };
+   const unsigned char gpl[2] = { 0x2A, 0x70 };
+   for (int i = 0; i < 2; i++)
+   {
+      bench.Command({ 0x46, 0, 0x14, 0, 1, 2, 2, gpl[i], 0xFF });
+      unsigned int bytes = 0;
+      while (bytes < 1024 && ticks[i] < 1000000)
+      {
+         if ((bench.Status() & 0xF0) == 0xF0) { bench.fdc_.In(0xFB7F); ++bytes; }
+         bench.fdc_.Tick();
+         if (bytes >= 512) ++ticks[i];
+      }
+      EXPECT_EQ(1024u, bytes);
+      bench.ReadResults();
+   }
+   EXPECT_LT(ticks[0], 20000u);
+   EXPECT_GT(ticks[1], 100000u);   // one turn later
+}
+
+// 3C4, 23B, 3CF : N = 0, DTL = 0 : WRITE asks for no byte
+TEST(FDC_Microcode, WriteWithNZeroAndDtlZeroAsksForNoByte)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   ASSERT_EQ(7u, FormatIds(bench, 0, 0x52, { 0x14, 0, 1, 0 }).size());
+   for (unsigned char dtl : { 0x00, 0x01, 0x40 })
+   {
+      unsigned int asked = 0;
+      EXPECT_EQ(0x80, RunCommand(bench, { 0x45, 0, 0x14, 0, 1, 0, 1, 0x2A, dtl }, 0x55, nullptr, &asked)[1]);
+      EXPECT_EQ(dtl, asked);
+   }
+}
+
+// 328 to 335 : a SCAN ends on the first sector that meets its condition, SH if equal ; otherwise SN after the last sector.
+// Both are normal ends
+TEST(FDC_Microcode, AScanEndsOnTheFirstSectorThatMatches)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   ASSERT_EQ(7u, FormatIds(bench, 2, 0x52, { 0x14, 0, 1, 2, 0x14, 0, 2, 2, 0x14, 0, 3, 2 }).size());
+   RunCommand(bench, { 0x45, 0, 0x14, 0, 2, 2, 2, 0x2A, 0xFF }, 0x20);
+   EXPECT_EQ(Bytes({ 0x00, 0x00, 0x08, 0x14, 0, 2, 2 }), RunCommand(bench, { 0x51, 0, 0x14, 0, 1, 2, 3, 0x2A, 1 }, 0x20));
+   EXPECT_EQ(Bytes({ 0x00, 0x00, 0x00, 0x14, 0, 2, 2 }), RunCommand(bench, { 0x59, 0, 0x14, 0, 1, 2, 3, 0x2A, 1 }, 0x21));
+   EXPECT_EQ(Bytes({ 0x00, 0x00, 0x04, 0x14, 0, 3, 2 }), RunCommand(bench, { 0x51, 0, 0x14, 0, 1, 2, 3, 0x2A, 2 }, 0x20));
+}
+
+// 398, 3A5 to 3AD : READ TRACK counts the sectors from 1 up to EOT, whatever R ; ND if an ID is not the one expected
+TEST(FDC_Microcode, ReadTrackCountsFromOne)
+{
+   FdcBench bench;
+   SeekTrack20(bench);
+   ASSERT_EQ(7u, FormatIds(bench, 1, 0x52, { 0x14, 0, 1, 1, 0x14, 0, 2, 1 }).size());
+   Bytes data;
+   EXPECT_EQ(Bytes({ 0x40, 0x80, 0x00, 0x14, 0, 2, 1 }), RunCommand(bench, { 0x42, 0, 0x14, 0, 9, 1, 2, 0x2A, 0xFF }, 0, &data));
+   EXPECT_EQ(512u, data.size());
+   ASSERT_EQ(7u, FormatIds(bench, 1, 0x52, { 0x14, 0, 0xC1, 1, 0x14, 0, 0xC2, 1 }).size());
+   EXPECT_EQ(Bytes({ 0x40, 0x84, 0x00, 0x14, 0, 2, 1 }), RunCommand(bench, { 0x42, 0, 0x14, 0, 0xC1, 1, 2, 0x2A, 0xFF }));
+}
+
+// 1AD to 1B1 : no ID address mark in two turns gives MA, for WRITE too
+TEST(FDC_Microcode, ATrackWithoutIdGivesMissingAddressMark)
+{
+   FdcBench bench;
+   bench.Command({ 0x0F, 0x00, 0x29 });   // past the last track of the image
+   bench.Run(400000);
+   SenseInterrupt(bench);
+   for (unsigned char cmd : { 0x46, 0x45 })
+      EXPECT_EQ(Bytes({ 0x40, 0x01, 0x00, 0x29, 0, 1, 2 }), RunCommand(bench, { cmd, 0, 0x29, 0, 1, 2, 1, 0x2A, 0xFF }));
+}
